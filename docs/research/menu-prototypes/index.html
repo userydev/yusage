@@ -4,26 +4,80 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>YUsage · 双窗清单</title>
+  <title>YUsage · 菜单栏图标</title>
   <link rel="stylesheet" href="ledger.css">
   <link rel="stylesheet" href="ledger-icons.css">
   <style>
     html { color-scheme: light dark; }
     body { margin: 0; background: light-dark(#f1f3f0, #151b1a); }
-    main { width: min(100% - 24px, 612px); margin: clamp(12px, 5vh, 52px) auto; }
+    main { width: min(100% - 24px, 632px); margin: clamp(12px, 5vh, 52px) auto; }
+    .prototype-switch { display: flex; justify-content: center; gap: 5px; margin: 0 0 10px; }
+    .prototype-switch button { font: 600 12px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; color: light-dark(#405249,#bfccc4); padding: 6px 10px; border: 1px solid transparent; border-radius: 7px; background: none; }
+    .prototype-switch button[aria-pressed="true"] { color: light-dark(#245a48,#b7e4cd); border-color: light-dark(#d9e5dc,#45584c); background: light-dark(#e7eee7,#2a3830); }
     @media (max-width: 430px) { main { width: calc(100% - 8px); } }
   </style>
 </head>
 <body>
 <main>
+<nav class="prototype-switch" aria-label="菜单栏方案">
+  <button type="button" data-select-mode="pinned">自选常驻</button>
+  <button type="button" data-select-mode="rotate">单格轮询</button>
+  <button type="button" data-select-mode="events">事件优先</button>
+</nav>
 <!-- Begin YUsage fragment -->
-<div id="yu-agent-ledger" lang="zh-CN">
-  <div class="yl-stage viz-dotted-background" aria-label="YUsage 菜单栏与额度清单">
-    <div class="yl-bar" role="group" aria-label="macOS 菜单栏">
-      <div class="yl-signals" data-signals role="group" aria-label="各 agent 的当前状态"></div>
-      <div class="yl-system" aria-hidden="true"><i data-lucide="battery-full"></i><time data-clock>14:12</time></div>
+<div id="yu-agent-ledger" lang="zh-CN" aria-label="YUsage 菜单栏图标" data-motion="on">
+  <div class="yl-stage viz-dotted-background">
+    <div class="viz-carousel" data-modes aria-label="紧凑菜单栏方案" data-previous-label="上一个方案" data-next-label="下一个方案">
+      <section class="yl-mode" data-mode="pinned" data-variant="自选常驻" aria-label="自选常驻">
+        <div class="yl-desktop">
+          <div class="yl-bar" role="group" aria-label="macOS 菜单栏">
+            <div class="yl-space" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="yl-signals" data-signals role="group" aria-label="菜单栏额度"></div>
+            <div class="yl-system" aria-hidden="true"><i data-lucide="battery-full"></i><time data-clock>14:12</time></div>
+          </div>
+          <div class="yl-pocket" data-pocket></div>
+        </div>
+        <div class="yl-settings">
+          <div class="yl-guide"><strong>上短条 5 小时 · 下长条周额度</strong><span>常驻 1–2 个</span></div>
+          <div class="yl-choose-row">
+            <div class="yl-choices" data-choices role="group" aria-label="自选常驻的 agent 选择"></div>
+          </div>
+        </div>
+      </section>
+      <section class="yl-mode" data-mode="rotate" data-variant="单格轮询" aria-label="单格轮询" hidden>
+        <div class="yl-desktop">
+          <div class="yl-bar" role="group" aria-label="macOS 菜单栏">
+            <div class="yl-space" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="yl-signals" data-signals role="group" aria-label="菜单栏额度"></div>
+            <div class="yl-system" aria-hidden="true"><i data-lucide="battery-full"></i><time data-clock>14:12</time></div>
+          </div>
+          <div class="yl-pocket" data-pocket></div>
+        </div>
+        <div class="yl-settings">
+          <div class="yl-guide"><strong>左短柱 5 小时 · 右长柱周额度</strong><span>每 4 秒切换</span></div>
+          <div class="yl-choose-row">
+            <div class="yl-choices" data-choices role="group" aria-label="单格轮询的 agent 选择"></div><div class="yl-rotation"><button class="yl-smallbtn cursor-interaction" type="button" data-cycle>开始轮询</button><button class="yl-smallbtn cursor-interaction" type="button" data-step>下一个</button></div>
+          </div>
+        </div>
+      </section>
+      <section class="yl-mode" data-mode="events" data-variant="事件优先" aria-label="事件优先" hidden>
+        <div class="yl-desktop">
+          <div class="yl-bar" role="group" aria-label="macOS 菜单栏">
+            <div class="yl-space" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="yl-signals" data-signals role="group" aria-label="菜单栏额度"></div>
+            <div class="yl-system" aria-hidden="true"><i data-lucide="battery-full"></i><time data-clock>14:12</time></div>
+          </div>
+          <div class="yl-pocket" data-pocket></div>
+        </div>
+        <div class="yl-settings">
+          <div class="yl-guide"><strong>上排 5 小时 · 下排周额度</strong><span>新卡留到查看</span></div>
+          <div class="yl-choose-row">
+            <div class="yl-choices" data-choices role="group" aria-label="事件优先的 agent 选择"></div>
+          </div>
+        </div>
+      </section>
     </div>
-    <section class="yl-panel" id="yu-quota-panel" aria-label="双窗额度清单">
+    <section class="yl-panel" id="yu-quota-panel" aria-label="双窗额度清单" hidden>
       <header class="yl-header">
         <div class="yl-brand"><span class="yl-monogram" aria-hidden="true"><b></b><b></b></span><span>YUsage</span></div>
         <div class="yl-head-actions">
@@ -34,7 +88,7 @@
       <h1>额度一览</h1>
       <div class="yl-columns" aria-hidden="true"><span>Agent</span><span>5 小时剩余</span><span>周额度剩余</span></div>
       <div class="yl-rows" data-rows></div>
-      <footer class="yl-foot"><span>短条 5 小时 · 长条周额度</span><span>洛杉矶 · PST</span></footer>
+      <footer class="yl-foot"><span>额度按各自周期重置</span><span>洛杉矶 · PST</span></footer>
     </section>
     <div class="yl-notice" data-notice role="status" hidden></div>
   </div>
@@ -42,14 +96,17 @@
     <div class="yl-demo-head"><span>事件演示</span><small>示例数据</small></div>
     <div class="yl-inputs">
       <select class="cursor-interaction" name="target" aria-label="演示哪个 agent"><option value="codex">Codex</option><option value="claude" selected>Claude Code</option><option value="ag">Antigravity</option></select>
-      <select class="cursor-interaction" name="event" aria-label="选择演示事件">
-        <option value="credit">新卡到账</option><option value="announce">官方发卡公告</option>
-        <option value="recoverFive">5 小时额度恢复</option><option value="recoverWeek">周额度恢复</option>
-        <option value="low">5 小时余量偏低</option><option value="emptyFive">5 小时额度用尽</option><option value="emptyWeek">周额度用尽</option>
+      <button type="button" data-fire="recoverFive" class="yl-apply cursor-interaction">5 小时重置</button>
+      <button type="button" data-fire="recoverWeek" class="yl-smallbtn cursor-interaction">周额度重置</button>
+      <button type="button" data-fire="credit" class="yl-smallbtn yl-credit-action cursor-interaction">新卡到账</button>
+    </div>
+    <div class="yl-inputs yl-more">
+      <select class="cursor-interaction" name="event" aria-label="其他演示事件">
+        <option value="announce">官方发卡公告</option><option value="low">5 小时余量偏低</option><option value="emptyFive">5 小时额度用尽</option><option value="emptyWeek">周额度用尽</option>
         <option value="wait">到点待确认</option><option value="unknown">周读数暂缺</option>
       </select>
-      <button type="button" data-fire class="yl-apply cursor-interaction">触发</button>
-      <button type="button" class="yl-restart cursor-interaction" data-restart>还原</button>
+      <button type="button" data-fire="custom" class="yl-smallbtn cursor-interaction">触发</button>
+      <button type="button" class="yl-restart cursor-interaction" data-restart>还原示例</button>
     </div>
   </div>
   <span class="yl-sr" data-live aria-live="polite" aria-atomic="true"></span>
@@ -57,5 +114,16 @@
 <!-- End YUsage fragment -->
 </main>
 <script src="ledger.js"></script>
+<script>
+  const modeTabs = [...document.querySelectorAll('[data-select-mode]')];
+  function showMode(requested) {
+    const name = modeTabs.some(item => item.dataset.selectMode === requested) ? requested : 'pinned';
+    for (const item of modeTabs) item.setAttribute('aria-pressed', String(item.dataset.selectMode === name));
+    for (const section of document.querySelectorAll('[data-mode]')) section.hidden = section.dataset.mode !== name;
+  }
+  modeTabs.forEach(item => item.addEventListener('click', () => { location.hash = item.dataset.selectMode; }));
+  window.addEventListener('hashchange', () => showMode(location.hash.slice(1)));
+  showMode(location.hash.slice(1));
+</script>
 </body>
 </html>
