@@ -23,17 +23,20 @@
   const quotaGridSide = 5;
   const quotaGridCells = quotaGridSide ** 2;
   const shadesPerCell = 100 / quotaGridCells;
-  const quotaCells = '<span class="yl-mosaic-cell"></span>'.repeat(quotaGridCells);
-  // Add one percentage point per step. Neighboring cells start filling before the earlier ones reach full shade.
-  const quotaSteps = Array.from({ length: 100 }, (_, index) => {
-    const cell = Math.floor(index / shadesPerCell);
-    const row = Math.floor(cell / quotaGridSide);
-    const column = cell % quotaGridSide;
-    const shade = index % shadesPerCell;
-    const fromBottom = quotaGridSide - 1 - row;
-    const order = 4 * fromBottom + 2 * column + (row + 2 * column) % 3 + 4 * shade;
-    return { cell, order };
-  }).sort((a, b) => a.order - b.order);
+  const quotaCells = '<span class="yl-cell yl-mosaic-cell"></span>'.repeat(quotaGridCells);
+  const heatRows = 6;
+  const heatWindows = {
+    five: { columns: 5, minutes: 10, span: '近 5 小时', interval: '10 分钟', caption: '10 分/格' },
+    week: { columns: 7, minutes: 240, span: '近 7 天', interval: '4 小时', caption: '4 时/格' }
+  };
+  // Each group is one chronological column of example activity levels.
+  const activity = {
+    codex: { five: '000100 020003 121001 104241 243134', week: '000010 100010 200021 001202 312120 023204 442231' },
+    claude: { five: '000003 010410 130221 042132 343442', week: '100000 000002 021000 013021 120010 040102 324023' },
+    ag: { five: '010000 100020 033012 140321 213430', week: '000003 200010 120011 031020 142320 324012 434243' }
+  };
+  const sampleRate = [0, 100, 300, 650, 1100];
+  const tokenCount = new Intl.NumberFormat('zh-CN');
   const cardLifetime = 3 * 1440;
   const demo = root.querySelector('[data-demo]');
   const targetPicker = demo.querySelector('[name="target"]');
@@ -380,7 +383,7 @@
     if (state.target === id) motion(inspector.querySelector(target), key, 650);
     if (state.panelOpen) {
       const n = nodes.get(id);
-      const element = card ? n.summary.querySelector('.yl-ticket-mini') : n.metrics[effect.kind].querySelector('.yl-mosaic');
+      const element = card ? n.summary.querySelector('.yl-ticket-mini') : n.metrics[effect.kind].reserve.querySelector('.yl-mosaic');
       motion(element, key, 650);
     }
   }
@@ -390,22 +393,34 @@
     row.className = 'yl-agent';
     row.dataset.id = meta.id;
     row.setAttribute('aria-labelledby', 'yl-name-' + meta.id);
-    const metric = key => `<div class="yl-metric" data-win="${key}" role="group" aria-label="${slots[key]}额度">
+    const metric = (key, view) => {
+      const heat = heatWindows[key];
+      const graphic = view === 'reserve'
+        ? `<div class="yl-mosaic" aria-hidden="true">${quotaCells}</div>`
+        : `<div class="yl-heatmap" style="--heat-columns:${heat.columns}" role="img">
+          ${'<span class="yl-cell yl-heat-cell"></span>'.repeat(heat.columns * heatRows)}</div>
+          <span class="yl-interval">${heat.caption}</span>`;
+      return `<div class="yl-metric" data-win="${key}" role="group" aria-label="${slots[key]}额度">
       <div class="yl-readout">
-        <div class="yl-mosaic" aria-hidden="true">${quotaCells}</div>
+        <span class="yl-window-label">${slots[key]}额度</span>
+        <div class="yl-graphic">${graphic}</div>
         <div class="yl-figures">
-          <span class="yl-window-label">${slots[key]}额度</span>
           <div class="yl-remaining"><strong class="yl-value"></strong><span class="yl-remaining-label">剩余</span></div>
           <span class="yl-used-label"></span>
         </div>
-      </div>
-      <div class="yl-timing"><time class="yl-reset"></time><span class="yl-countdown"></span></div></div>`;
+        <div class="yl-timing"><time class="yl-reset"></time><span class="yl-countdown"></span></div>
+      </div></div>`;
+    };
+    const variant = (view, title, legend) => `<div class="yl-variant" data-view="${view}" role="group" aria-label="${title}">
+      <div class="yl-view-caption yl-mobile-caption"><h3>${title}</h3><span>${legend}</span></div>
+      <div class="yl-metrics">${slotKeys.map(key => metric(key, view)).join('')}</div></div>`;
     row.innerHTML = `<div class="yl-agent-head">
       <div class="yl-identity"><span aria-hidden="true" class="yl-mark">${icon(meta.icon)}</span>
         <div><h2 id="yl-name-${meta.id}">${meta.name}</h2>${meta.id === 'ag' ? '<span class="yl-scope">Gemini 模型组</span>' : ''}</div></div>
       <span class="yl-state"><span class="yl-state-label"></span></span></div>
-      <div class="yl-metrics">
-      ${metric('five')}${metric('week')}</div>
+      <div class="yl-comparison">
+      ${variant('reserve', '余量方阵', '有色剩余 · 空白已用')}
+      ${variant('heat', '时段热图', '时间从左往右 · 色深表示用量')}</div>
       <div class="yl-account"><details class="yl-cards"><summary class="yl-summary cursor-interaction">
         <span class="yl-account-icon" aria-hidden="true"><span class="yl-empty-ticket">${icon('ticket')}</span><span class="yl-ticket-mini" hidden></span></span>
         <span class="yl-card-label">充值卡</span><strong class="yl-count"></strong><span class="yl-card-hint"></span><i class="yl-chevron" data-lucide="chevron-right" aria-hidden="true"></i>
@@ -416,7 +431,12 @@
     const summary = row.querySelector('summary');
     const bell = row.querySelector('.yl-bell');
     const n = { row, details, summary, bell, metrics: {} };
-    for (const key of Object.keys(slots)) n.metrics[key] = row.querySelector(`[data-win="${key}"]`);
+    for (const key of slotKeys) {
+      n.metrics[key] = {
+        reserve: row.querySelector(`[data-view="reserve"] [data-win="${key}"]`),
+        heat: row.querySelector(`[data-view="heat"] [data-win="${key}"]`)
+      };
+    }
     nodes.set(meta.id, n);
 
     summary.addEventListener('click', e => {
@@ -434,31 +454,58 @@
     });
   }
 
-  function renderMetric(el, reading, key) {
+  function renderHeatmap(map, id, key) {
+    const { columns, minutes, span, interval } = heatWindows[key];
+    const length = columns * heatRows;
+    const duration = minutes * minute;
+    const nowBucket = Math.floor(now() / duration);
+    if (map.dataset.bucket === String(nowBucket)) return;
+    map.dataset.bucket = nowBucket;
+    map.setAttribute('aria-label', `${span}用量，每格 ${interval}，按列从早到近`);
+
+    const source = activity[id][key].replaceAll(' ', '');
+    const sampleStart = Math.floor(base / duration) - length;
+    Array.from(map.children).forEach((cell, index) => {
+      const bucket = nowBucket - length + index;
+      const shade = Number(source[bucket - sampleStart] ?? 0);
+      cell.dataset.shade = shade;
+      const from = bucket * duration;
+      const to = from + duration;
+      const firstDay = day.format(from);
+      const lastDay = day.format(to);
+      const end = (lastDay === firstDay ? '' : lastDay + ' ') + clock.format(to);
+      cell.dataset.tooltip = `${firstDay} ${clock.format(from)}–${end} · ${tokenCount.format(sampleRate[shade] * minutes)} tokens`;
+    });
+  }
+
+  function renderMetric({ reserve, heat }, reading, key, id) {
     const { pct, at } = reading;
     const used = pct === null ? null : 100 - pct;
     const time = countdown(key, at);
-    el.dataset.level = level(pct);
-    el.dataset.timer = time.phase;
-    const shades = Array(quotaGridCells).fill(0);
-    for (let i = 0; i < (used ?? 0); i++) shades[quotaSteps[i].cell]++;
-    el.querySelectorAll('.yl-mosaic-cell').forEach((cell, index) => {
-      cell.dataset.shade = shades[index];
+    reserve.querySelectorAll('.yl-mosaic-cell').forEach((cell, index) => {
+      const rowFromBottom = quotaGridSide - 1 - Math.floor(index / quotaGridSide);
+      const rank = rowFromBottom * quotaGridSide + index % quotaGridSide;
+      cell.dataset.shade = Math.max(0, Math.min(shadesPerCell, (pct ?? 0) - rank * shadesPerCell));
     });
-    el.querySelector('.yl-value').innerHTML = pct === null ? '—' : `${pct}<small>%</small>`;
-    el.querySelector('.yl-used-label').textContent = used === null ? '用量未知' : `已用 ${used}%`;
-    const reset = el.querySelector('.yl-reset');
-    reset.hidden = at === null;
-    if (at !== null) {
-      const date = day.format(at) === day.format(now()) ? '今天' : day.format(at);
-      reset.textContent = '重置 ' + date + ' ' + clock.format(at);
-      reset.dateTime = new Date(at).toISOString();
-    }
+    renderHeatmap(heat.querySelector('.yl-heatmap'), id, key);
+
     const detail = time.phase === 'running' ? '剩 ' + durationLabel(time.remaining) : time.label;
-    el.querySelector('.yl-countdown').textContent = detail;
     const usage = used === null ? '用量未知' : `剩余 ${pct}%，已用 ${used}%`;
-    const timing = at === null ? detail : reset.textContent + '，' + detail;
-    el.setAttribute('aria-label', `${slots[key]}额度，${usage}，${timing}`);
+    const date = at === null ? '' : day.format(at) === day.format(now()) ? '今天' : day.format(at);
+    const resetLabel = at === null ? '' : `重置 ${date} ${clock.format(at)}`;
+    const timing = resetLabel ? `${resetLabel}，${detail}` : detail;
+    for (const el of [reserve, heat]) {
+      el.dataset.level = level(pct);
+      el.dataset.timer = time.phase;
+      el.querySelector('.yl-value').innerHTML = pct === null ? '—' : `${pct}<small>%</small>`;
+      el.querySelector('.yl-used-label').textContent = used === null ? '用量未知' : `已用 ${used}%`;
+      const reset = el.querySelector('.yl-reset');
+      reset.hidden = at === null;
+      reset.textContent = resetLabel;
+      reset.dateTime = at === null ? '' : new Date(at).toISOString();
+      el.querySelector('.yl-countdown').textContent = detail;
+      el.setAttribute('aria-label', `${slots[key]}额度，${usage}，${timing}`);
+    }
   }
 
   function durationLabel(minutes) {
@@ -514,7 +561,7 @@
       n.row.dataset.active = String(state.panelOpen && state.active === m.id);
       n.row.dataset.tone = status.tone;
       n.row.querySelector('.yl-state-label').textContent = status.full;
-      for (const key of slotKeys) renderMetric(n.metrics[key], a[key], key);
+      for (const key of slotKeys) renderMetric(n.metrics[key], a[key], key, m.id);
       renderCards(m, a, n);
       n.bell.innerHTML = icon(a.muted ? 'bell-off' : 'bell');
       n.bell.setAttribute('aria-pressed', String(!a.muted));
