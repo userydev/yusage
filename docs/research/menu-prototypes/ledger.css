@@ -67,12 +67,15 @@
 #yu-agent-ledger .yl-rail { stroke: color-mix(in srgb, currentColor 48%, transparent); }
 #yu-agent-ledger .yl-used { stroke: currentColor; stroke-dasharray: 100; stroke-dashoffset: var(--stroke-gap,100); }
 #yu-agent-ledger .yl-quota[data-used="unknown"] .yl-rail { stroke-dasharray: 4 3; }
-#yu-agent-ledger .yl-pixel {
-  fill: transparent; stroke: color-mix(in srgb, currentColor 54%, transparent);
-  stroke-width: 1; paint-order: stroke fill;
+#yu-agent-ledger .yl-pixel { shape-rendering: crispEdges; }
+#yu-agent-ledger .yl-pixel-solid { fill: currentColor; opacity: 0; }
+#yu-agent-ledger .yl-pixel-hollow {
+  fill: none; stroke: color-mix(in srgb, currentColor 54%, transparent);
+  stroke-width: 1;
 }
-#yu-agent-ledger .yl-pixel[data-solid="true"] { fill: currentColor; stroke: transparent; }
-#yu-agent-ledger .yl-quota[data-timer="unknown"] .yl-pixel { stroke-dasharray: 1 1; }
+#yu-agent-ledger .yl-pixel[data-solid="true"] .yl-pixel-solid { opacity: 1; }
+#yu-agent-ledger .yl-pixel[data-solid="true"] .yl-pixel-hollow { opacity: 0; }
+#yu-agent-ledger .yl-quota[data-timer="unknown"] .yl-pixel-hollow { stroke-dasharray: 1 1; }
 #yu-agent-ledger .yl-badge-slot {
   width: 8px; flex: none; display: grid; place-items: center; height: 22px; position: relative;
 }
@@ -218,9 +221,7 @@
 @keyframes yl-agent-in { from { transform: translateY(2px); opacity: .56; } to { transform: none; opacity: 1; } }
 @keyframes yl-sync { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: no-preference) {
-  #yu-agent-ledger[data-motion="on"] .yl-pixel {
-    transition: transform .29s cubic-bezier(.2,.7,.25,1), fill .18s ease, stroke .18s ease;
-  }
+  #yu-agent-ledger[data-motion="on"] .yl-pixel > rect { transition: opacity .18s ease; }
   #yu-agent-ledger[data-motion="on"] .yl-used { transition: stroke-dashoffset .32s ease; }
   #yu-agent-ledger[data-motion="on"] .yl-quota[data-refill] { animation: yl-reset-check .42s ease-out; }
   #yu-agent-ledger[data-motion="on"] .yl-ticket-mini[data-drop] { animation: yl-card-drop .55s cubic-bezier(.23,.65,.36,1); }

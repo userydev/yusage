@@ -131,20 +131,23 @@
   }
 
   function squareMarkup(key) {
-    const pixels = '<rect class="yl-pixel" width="4" height="4"></rect>'.repeat(windows[key].cells);
+    const pixel = `<g class="yl-pixel">
+      <rect class="yl-pixel-solid" width="4" height="4"></rect>
+      <rect class="yl-pixel-hollow" x=".5" y=".5" width="3" height="3"></rect>
+    </g>`;
+    const pixels = pixel.repeat(windows[key].cells);
     return `<svg class="yl-quota" data-slot="${key}" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
       <path class="yl-rail" d="M1 1H21V21H1Z" pathLength="100"></path>
       <path class="yl-used" d="M1 1H21V21H1Z" pathLength="100"></path>${pixels}</svg>`;
   }
 
   function stackPositions(count, bottom) {
-    // Recenter each row. The last full solid row always rests on the bottom.
+    // Both stacks share one three-column grid. The solid stack rests on the bottom row.
     const positions = [];
     for (let row = 0; count > 0; row += 1) {
       const inRow = Math.min(3, count);
-      const left = Math.floor((22 - (inRow * 5 - 1)) / 2);
-      const y = bottom ? 14 - row * 5 : 4 + row * 5;
-      const points = Array.from({ length: inRow }, (_, i) => [left + i * 5, y]);
+      const y = 4 + (bottom ? 2 - row : row) * 5;
+      const points = Array.from({ length: inRow }, (_, column) => [4 + column * 5, y]);
       if (bottom) positions.unshift(...points);
       else positions.push(...points);
       count -= inRow;
@@ -175,7 +178,7 @@
     marker.querySelectorAll('.yl-pixel').forEach((pixel, i) => {
       const [x, y] = positions[i];
       pixel.dataset.solid = String(i >= empty);
-      pixel.style.transform = `translate(${x}px, ${y}px)`;
+      pixel.setAttribute('transform', `translate(${x} ${y})`);
     });
     return time;
   }
