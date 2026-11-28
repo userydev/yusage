@@ -33,11 +33,10 @@ extension Agent {
 struct MenuGlyph {
     let agent: Agent
     let group: QuotaGroup?
-    let ticket: Bool
-    let unread: Bool
+    let creditMessage: Bool
     let notice: UsageNotice?
 
-    var width: CGFloat { ticket ? 62 : 48 }
+    var width: CGFloat { creditMessage ? 62 : 48 }
 }
 
 @MainActor
@@ -55,15 +54,15 @@ enum MenuGlyphImage {
                 let reset = flash && glyph.notice?.kind == .reset
                 let fade = reset ? 0.6 + 0.4 * min(1, elapsed / 0.6) : 1
                 let palette = glyph.agent.menuInks(dark: dark).map(\.cgColor)
+                if glyph.creditMessage {
+                    let offset = flash && !reset ? -5 * max(0, 1 - elapsed / 0.48) : 0
+                    drawTicket(context, dark: dark, offset: offset)
+                    context.translateBy(x: 14, y: 0)
+                }
                 square(context, window: glyph.group?.windows[.fiveHours], period: .fiveHours, palette: palette, now: now, opacity: fade)
                 context.translateBy(x: 24, y: 0)
                 square(context, window: glyph.group?.windows[.week], period: .week, palette: palette, now: now, opacity: fade)
                 context.translateBy(x: 24, y: 0)
-                if glyph.ticket {
-                    let offset = flash && glyph.notice?.kind == .arrival ? -5 * max(0, 1 - elapsed / 0.48) : 0
-                    drawTicket(context, unread: glyph.unread, dark: dark, offset: offset)
-                    context.translateBy(x: 14, y: 0)
-                }
                 context.translateBy(x: 5, y: 0)
             }
             context.restoreGState()
@@ -146,7 +145,7 @@ enum MenuGlyphImage {
         context.restoreGState()
     }
 
-    private nonisolated static func drawTicket(_ context: CGContext, unread: Bool, dark: Bool, offset: CGFloat) {
+    private nonisolated static func drawTicket(_ context: CGContext, dark: Bool, offset: CGFloat) {
         context.saveGState()
         context.translateBy(x: 0, y: offset)
         let color = CGColor(red: dark ? 1 : 0.68, green: dark ? 0.61 : 0.18, blue: dark ? 0.77 : 0.40, alpha: 1)
@@ -158,7 +157,6 @@ enum MenuGlyphImage {
         context.closePath()
         context.setFillColor(color)
         context.fillPath()
-        if unread { context.fill(CGRect(x: 10, y: 3, width: 3, height: 3)) }
         context.restoreGState()
     }
 }

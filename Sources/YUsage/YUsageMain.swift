@@ -81,8 +81,8 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
     private var tick: Timer?
     private var animation: Timer?
     private var wake: NSObjectProtocol?
-    private var cycle = 0
-    private var lastRotated = Date.now
+    private var activation: NSObjectProtocol?
+    private var menuSelection = MenuSelection()
     private var lastMinute = Int.min
     private var animatedNotice: String?
 
@@ -101,6 +101,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         popover.contentViewController = NSHostingController(rootView: QuotaPanel(store: store) { [weak self] in
             self?.popover.performClose(nil)
         })
+        refreshFrontmostApplication()
         updateGlyph()
         changes = store.objectWillChange.sink { [weak self] _ in
             Task { @MainActor in
@@ -114,7 +115,15 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         wake = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in await self?.store.refresh(forceCredits: true) }
+            Task { @MainActor in
+                self?.refreshFrontmostApplication()
+                await self?.store.refresh(forceCredits: true)
+            }
+        }
+        activation = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshFrontmostApplication() }
         }
         store.start()
         if CommandLine.arguments.contains("--show-panel") {
@@ -134,6 +143,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         tick?.invalidate()
         animation?.invalidate()
         if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) }
+        if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
     }
 
     @objc private func togglePanel() {
@@ -152,27 +162,24 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
     }
 
     private func visibleAgents(at now: Date) -> [Agent] {
-        let pinned = store.settings.pinned
-        switch store.settings.mode {
-        case .pinned:
-            return pinned.isEmpty ? [.codex] : pinned
-        case .rotate:
-            return [Agent.allCases[cycle % Agent.allCases.count]]
-        case .events:
-            let pending = store.credit.activity.first { store.credit.unread.contains($0.id) }
-            let recent = store.lastNotice.flatMap { now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
-            return [pending?.agent ?? recent ?? pinned.first ?? .codex]
+        let pending = store.credit.activity.first { store.credit.unread.contains($0.id) }
+        let recent = store.lastNotice.flatMap { now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
+        return menuSelection.agents(mode: store.settings.mode, pinned: store.settings.pinned, pendingEvent: pending?.agent ?? recent)
+    }
+
+    private func refreshFrontmostApplication() {
+        let app = NSWorkspace.shared.frontmostApplication
+        guard app?.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        if menuSelection.setFrontmost(bundleIdentifier: app?.bundleIdentifier, now: .now) {
+            updateGlyph()
         }
     }
 
     private func tickMenu() {
         let now = Date.now
         let minute = Int(now.timeIntervalSince1970 / 60)
-        if store.settings.mode == .rotate, !popover.isShown, now.timeIntervalSince(lastRotated) >= 4 {
-            cycle = (cycle + 1) % Agent.allCases.count
-            lastRotated = now
-            updateGlyph()
-        } else if store.settings.mode == .events || minute != lastMinute {
+        let changed = menuSelection.advance(mode: store.settings.mode, panelOpen: popover.isShown, now: now)
+        if changed || store.settings.mode == .events || minute != lastMinute {
             updateGlyph()
         }
         lastMinute = minute
@@ -199,8 +206,8 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         let now = Date.now
         let glyphs = visibleAgents(at: now).map { agent in
             MenuGlyph(
-                agent: agent, group: store.group(for: agent), ticket: (store.receiptCount(for: agent, at: now) ?? 0) > 0,
-                unread: store.credit.hasUnread(agent: agent), notice: store.lastNotice?.agent == agent ? store.lastNotice : nil
+                agent: agent, group: store.group(for: agent), creditMessage: store.credit.hasUnread(agent: agent),
+                notice: store.lastNotice?.agent == agent ? store.lastNotice : nil
             )
         }
         let appearance = item?.button?.effectiveAppearance ?? NSApp.effectiveAppearance
@@ -213,7 +220,8 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
                 return period.name + (value.map { "剩余 \($0)%" } ?? "暂无额度")
             }.joined(separator: "，")
             let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? "，上次读数" : ""
-            return glyph.agent.name + " " + windows + stale
+            let unread = glyph.creditMessage ? "，有未读重置卡消息" : ""
+            return glyph.agent.name + " " + windows + stale + unread
         }.joined(separator: " · ")
         item?.button?.toolTip = text
         item?.button?.setAccessibilityLabel("YUsage " + text)

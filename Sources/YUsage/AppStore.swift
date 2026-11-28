@@ -23,18 +23,6 @@ enum PixelShape: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-enum MenuMode: String, CaseIterable, Codable, Identifiable {
-    case pinned, rotate, events
-    var id: Self { self }
-    var name: String {
-        switch self {
-        case .pinned: "自选常驻"
-        case .rotate: "单格轮询"
-        case .events: "事件优先"
-        }
-    }
-}
-
 struct UsageSettings: Codable {
     var shape: PixelShape = .square
     var mode: MenuMode = .pinned

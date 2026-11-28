@@ -156,6 +156,44 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertTrue(try CodexPublicCreditFeed.decode(feed, now: start.addingTimeInterval(86_400)).isEmpty)
     }
 
+    func testFrontmostDesktopAgentTakesPrecedenceOverEveryMenuMode() {
+        var selection = MenuSelection()
+        let supported: [(String, Agent)] = [
+            ("com.openai.codex", .codex),
+            ("com.anthropic.claudefordesktop", .claude),
+            ("com.google.antigravity", .antigravity)
+        ]
+        for (bundle, agent) in supported {
+            XCTAssertTrue(selection.setFrontmost(bundleIdentifier: bundle, now: start))
+            for mode in MenuMode.allCases {
+                XCTAssertEqual(selection.agents(mode: mode, pinned: [.claude, .codex], pendingEvent: .codex), [agent])
+            }
+        }
+        XCTAssertTrue(selection.setFrontmost(bundleIdentifier: "com.google.antigravity.helper", now: start))
+        XCTAssertEqual(selection.agents(mode: .pinned, pinned: [.claude, .codex], pendingEvent: .codex), [.claude, .codex])
+        XCTAssertEqual(selection.agents(mode: .events, pinned: [.claude, .codex], pendingEvent: .antigravity), [.antigravity])
+    }
+
+    func testRotationUsesTwelveSecondsAndResumesAfterFrontmostOverride() {
+        var selection = MenuSelection()
+        func advance(_ seconds: Double, panelOpen: Bool = false) -> Bool {
+            selection.advance(mode: .rotate, panelOpen: panelOpen, now: start.addingTimeInterval(seconds))
+        }
+        XCTAssertFalse(advance(0))
+        XCTAssertFalse(advance(11))
+        XCTAssertTrue(advance(12))
+        XCTAssertEqual(selection.agents(mode: .rotate, pinned: [], pendingEvent: nil), [.claude])
+        selection.setFrontmost(bundleIdentifier: "com.google.antigravity", now: start.addingTimeInterval(13))
+        XCTAssertFalse(advance(36))
+        XCTAssertEqual(selection.agents(mode: .rotate, pinned: [], pendingEvent: nil), [.antigravity])
+        selection.setFrontmost(bundleIdentifier: "com.apple.finder", now: start.addingTimeInterval(37))
+        XCTAssertFalse(advance(48))
+        XCTAssertTrue(advance(49))
+        XCTAssertFalse(advance(62, panelOpen: true))
+        XCTAssertFalse(advance(63))
+        XCTAssertTrue(advance(75))
+    }
+
     private func quota(used: Double, reset: Date?, time: Date) -> QuotaReading {
         QuotaReading(agent: .codex, account: "account", source: .codexAppServer, capturedAt: time,
                      groups: [QuotaGroup(id: "core", name: "Codex", windows: [.fiveHours: QuotaWindow(used: used, resetAt: reset)!])])
