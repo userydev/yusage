@@ -136,9 +136,10 @@
       <rect class="yl-pixel-hollow" x=".5" y=".5" width="3" height="3"></rect>
     </g>`;
     const pixels = pixel.repeat(windows[key].cells);
+    const frame = 'M1.5 1.5H20.5V20.5H1.5Z';
     return `<svg class="yl-quota" data-slot="${key}" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
-      <path class="yl-rail" d="M1 1H21V21H1Z" pathLength="100"></path>
-      <path class="yl-used" d="M1 1H21V21H1Z" pathLength="100"></path>${pixels}</svg>`;
+      <path class="yl-rail" d="${frame}" pathLength="100"></path>
+      <path class="yl-used" d="${frame}" pathLength="100"></path>${pixels}</svg>`;
   }
 
   function stackPositions(count, bottom) {

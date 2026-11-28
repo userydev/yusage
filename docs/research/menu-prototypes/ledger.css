@@ -63,10 +63,18 @@
 #yu-agent-ledger [data-id="ag"] { --agent-color: light-dark(#5457a1,#bfcaff); --agent-tint: light-dark(#e9e9fa,#323d56); }
 #yu-agent-ledger .yl-dual { display: flex; align-items: center; gap: 5px; }
 #yu-agent-ledger .yl-quota { width: 22px; height: 22px; flex: none; color: var(--agent-color); }
-#yu-agent-ledger .yl-rail, #yu-agent-ledger .yl-used { fill: none; stroke-width: 2; stroke-linejoin: miter; }
-#yu-agent-ledger .yl-rail { stroke: color-mix(in srgb, currentColor 48%, transparent); }
-#yu-agent-ledger .yl-used { stroke: currentColor; stroke-dasharray: 100; stroke-dashoffset: var(--stroke-gap,100); }
-#yu-agent-ledger .yl-quota[data-used="unknown"] .yl-rail { stroke-dasharray: 4 3; }
+#yu-agent-ledger .yl-rail, #yu-agent-ledger .yl-used {
+  fill: none; stroke-linejoin: miter; shape-rendering: crispEdges;
+}
+#yu-agent-ledger .yl-rail {
+  stroke-width: 1; stroke: color-mix(in srgb, currentColor 31%, transparent);
+}
+#yu-agent-ledger .yl-used {
+  stroke-width: 3; stroke: currentColor; stroke-dasharray: 100; stroke-dashoffset: var(--stroke-gap,100);
+}
+#yu-agent-ledger .yl-quota[data-used="unknown"] .yl-rail {
+  stroke: color-mix(in srgb, currentColor 49%, transparent); stroke-dasharray: 4 3;
+}
 #yu-agent-ledger .yl-pixel { shape-rendering: crispEdges; }
 #yu-agent-ledger .yl-pixel-solid { fill: currentColor; opacity: 0; }
 #yu-agent-ledger .yl-pixel-hollow {
