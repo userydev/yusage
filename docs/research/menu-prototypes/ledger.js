@@ -20,9 +20,12 @@
   const findAgent = id => agents.find(a => a.id === id);
   const slots = { five: '5 小时', week: '周' };
   const slotKeys = Object.keys(slots);
+  const windows = { five: { cells: 5, minutes: 60 }, week: { cells: 7, minutes: 1440 } };
+  const cardLifetime = 3 * 1440;
   const demo = root.querySelector('[data-demo]');
   const targetPicker = demo.querySelector('[name="target"]');
   const eventPicker = demo.querySelector('[name="event"]');
+  const inspector = demo.querySelector('[data-inspect]');
   const panel = root.querySelector('.yl-panel');
   const notice = root.querySelector('[data-notice]');
   const live = root.querySelector('[data-live]');
@@ -44,7 +47,7 @@
     for (const a of agents) {
       accounts[a.id] = {
         five: { ...a.five }, week: { ...a.week }, lastReset: null, muted: false,
-        grants: 0, seen: 0, recent: [], announcedAt: 0, readAnnouncement: false
+        receipts: [], announcedAt: 0, readAnnouncement: false
       };
     }
     return {
@@ -59,11 +62,9 @@
     (day.format(at) === day.format(now()) ? '今天' : weekday.format(at)) + ' ' + clock.format(at);
   const expiryLabel = at => day.format(at) + ' ' + clock.format(at);
   const icon = name => `<i data-lucide="${name}" aria-hidden="true"></i>`;
-  const unread = a => a.grants - a.seen;
+  const liveReceipts = a => a.receipts.filter(receipt => receipt.until > state.tick);
+  const unread = a => liveReceipts(a).reduce((sum, receipt) => sum + receipt.pending, 0);
   const level = pct => pct === null ? 'unknown' : pct === 0 ? 'empty' : pct <= 10 ? 'low' : 'normal';
-  const slotState = (pct, at) => pct === 0 && at !== null && at <= now() ? 'waiting' : level(pct);
-  const visibleFill = pct => pct > 0 ? Math.max(pct / 100, .17) : 0;
-  const dotCount = pct => pct > 0 ? Math.ceil(pct * .03) : 0;
   const shownMode = () => activeMode.dataset.mode;
 
   function signalFor(a) {
@@ -90,8 +91,11 @@
   const activeMenu = () => menus.get(shownMode());
 
   function priorityId() {
-    const pending = agents.filter(meta => unread(state.accounts[meta.id]) > 0);
-    pending.sort((a, b) => state.accounts[b.id].recent[0] - state.accounts[a.id].recent[0]);
+    const pending = agents.flatMap(meta => {
+      const latest = liveReceipts(state.accounts[meta.id]).find(receipt => receipt.pending);
+      return latest ? [{ id: meta.id, tick: latest.tick }] : [];
+    });
+    pending.sort((a, b) => b.tick - a.tick);
     return pending[0]?.id ?? resetReveal ?? state.focus;
   }
 
@@ -126,6 +130,88 @@
     save();
   }
 
+  function squareMarkup(key) {
+    const pixels = '<rect class="yl-pixel" width="4" height="4"></rect>'.repeat(windows[key].cells);
+    return `<svg class="yl-quota" data-slot="${key}" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
+      <path class="yl-rail" d="M1 1H21V21H1Z" pathLength="100"></path>
+      <path class="yl-used" d="M1 1H21V21H1Z" pathLength="100"></path>${pixels}</svg>`;
+  }
+
+  function stackPositions(count, bottom) {
+    // Recenter each row. The last full solid row always rests on the bottom.
+    const positions = [];
+    for (let row = 0; count > 0; row += 1) {
+      const inRow = Math.min(3, count);
+      const left = Math.floor((22 - (inRow * 5 - 1)) / 2);
+      const y = bottom ? 14 - row * 5 : 4 + row * 5;
+      const points = Array.from({ length: inRow }, (_, i) => [left + i * 5, y]);
+      if (bottom) positions.unshift(...points);
+      else positions.push(...points);
+      count -= inRow;
+    }
+    return positions;
+  }
+
+  function countdown(key, at) {
+    const { cells, minutes } = windows[key];
+    if (at === null) return { count: 0, phase: 'unknown', label: '重置时间未知' };
+    const remaining = Math.ceil((at - now()) / minute);
+    if (remaining <= 0) return { count: 0, phase: 'waiting', label: '到点待确认' };
+    const steps = Math.ceil(remaining / minutes);
+    const label = key === 'five' && remaining < 60 ? '剩 ' + remaining + ' 分钟'
+      : '≤' + steps + (key === 'five' ? ' 小时' : ' 天') + '重置';
+    return { count: Math.min(cells, steps), phase: 'running', label };
+  }
+
+  function readSquare(marker, reading, key) {
+    const time = countdown(key, reading.at);
+    const empty = windows[key].cells - time.count;
+    const positions = [...stackPositions(empty, false), ...stackPositions(time.count, true)];
+    const used = reading.pct === null ? null : 100 - reading.pct;
+    marker.dataset.solid = time.count;
+    marker.dataset.used = used ?? 'unknown';
+    marker.dataset.timer = time.phase;
+    marker.style.setProperty('--stroke-gap', 100 - (used ?? 0));
+    marker.querySelectorAll('.yl-pixel').forEach((pixel, i) => {
+      const [x, y] = positions[i];
+      pixel.dataset.solid = String(i >= empty);
+      pixel.style.transform = `translate(${x}px, ${y}px)`;
+    });
+    return time;
+  }
+
+  function markTicket(node, available, pending) {
+    node.hidden = available === 0;
+    node.toggleAttribute('data-unread', pending > 0);
+  }
+
+  function buildInspector() {
+    inspector.innerHTML = slotKeys.map(key => `<div class="yl-inspect-reading">
+      <b>${key === 'five' ? '5 小时' : '周额度'}</b>${squareMarkup(key)}
+      <span class="yl-inspect-detail" data-detail="${key}"><span data-usage></span><span data-reset-label></span></span></div>`).join('') +
+      `<div class="yl-inspect-cards"><b>充值卡</b><span class="yl-inspect-ticket" aria-hidden="true"><span class="yl-ticket-mini" hidden></span></span>
+      <span data-card-total></span></div>`;
+  }
+
+  function renderInspector() {
+    const meta = findAgent(state.target), a = state.accounts[meta.id];
+    const { total } = inventory(meta, a);
+    inspector.dataset.id = meta.id;
+    inspector.setAttribute('aria-label', meta.name + ' 的菜单栏图标放大');
+    demo.querySelector('[data-sim-clock]').textContent = day.format(now()) + ' ' + clock.format(now());
+    for (const key of slotKeys) {
+      const reading = a[key];
+      const marker = inspector.querySelector(`[data-slot="${key}"]`);
+      const time = readSquare(marker, reading, key);
+      const usage = reading.pct === null ? '用量未知' : '已用 ' + (100 - reading.pct) + '%';
+      const detail = inspector.querySelector(`[data-detail="${key}"]`);
+      detail.querySelector('[data-usage]').textContent = usage;
+      detail.querySelector('[data-reset-label]').textContent = time.label;
+    }
+    markTicket(inspector.querySelector('.yl-ticket-mini'), total, unread(a));
+    inspector.querySelector('[data-card-total]').textContent = total ? total + ' 张可用' : '暂无可用卡';
+  }
+
   function buildMenu(section) {
     const mode = section.dataset.mode;
     const group = section.querySelector('[data-signals]');
@@ -138,10 +224,7 @@
       button.className = 'yl-signal cursor-interaction';
       button.dataset.id = meta.id;
       button.setAttribute('aria-controls', panel.id);
-      const slot = key => `<span class="yl-mini" data-slot="${key}">
-        <span class="yl-fill"></span><span class="yl-dot"></span><span class="yl-dot"></span><span class="yl-dot"></span></span>`;
-      button.innerHTML = `<span class="yl-glyph" aria-hidden="true">${icon(meta.icon)}</span>
-        <span class="yl-dual" aria-hidden="true">${slot('five')}${slot('week')}</span>
+      button.innerHTML = `<span class="yl-dual" aria-hidden="true">${squareMarkup('five')}${squareMarkup('week')}</span>
         <span class="yl-badge-slot" aria-hidden="true"><span class="yl-ticket-mini" hidden></span></span>`;
       group.append(button);
       const markers = Object.fromEntries(slotKeys.map(key => [key, button.querySelector(`[data-slot="${key}"]`)]));
@@ -180,10 +263,8 @@
   }
 
   function describeReading(key, reading) {
-    const status = slotState(reading.pct, reading.at);
-    if (status === 'unknown') return slots[key] + '额度未知';
-    if (status === 'waiting') return slots[key] + '额度 0%，到点待确认';
-    return slots[key] + '额度 ' + reading.pct + '%';
+    const used = reading.pct === null ? '用量未知' : '已用 ' + (100 - reading.pct) + '%';
+    return slots[key] + '额度 ' + used + '，' + countdown(key, reading.at).label;
   }
 
   function renderMenus() {
@@ -200,19 +281,14 @@
         n.button.hidden = !shown.includes(meta.id);
         n.button.dataset.selected = String(isSelected);
         n.button.setAttribute('aria-expanded', String(isSelected));
-        const cardText = unread(a) ? '，未读充值卡 ' + unread(a) + ' 张' : '';
+        const available = inventory(meta, a).total;
+        const pending = unread(a);
+        const cardText = '，充值卡 ' + available + ' 张' + (pending ? '，未读 ' + pending + ' 张' : '');
         const summary = `${meta.name} · ${describeReading('five', a.five)} · ${describeReading('week', a.week)}${cardText}`;
         n.button.setAttribute('aria-label', summary + (isSelected ? '，收起清单' : '，查看清单'));
         n.button.dataset.tooltip = summary;
-        n.ticket.hidden = unread(a) === 0;
-        for (const key of slotKeys) {
-          const { pct, at } = a[key], marker = n.markers[key];
-          marker.dataset.level = slotState(pct, at);
-          marker.style.setProperty('--fill', visibleFill(pct));
-          marker.querySelectorAll('.yl-dot').forEach((dot, i) => {
-            dot.toggleAttribute('data-lit', i < dotCount(pct));
-          });
-        }
+        markTicket(n.ticket, available, pending);
+        for (const key of slotKeys) readSquare(n.markers[key], a[key], key);
         choice.setAttribute('aria-pressed', String(chosen.includes(meta.id)));
         choice.setAttribute('aria-disabled', String(mode !== 'events' && chosen.length === 1 && chosen.includes(meta.id)));
       }
@@ -279,15 +355,11 @@
 
   function animateEvent(id, effect) {
     const menu = activeMenu().buttons.get(id);
-    if (menu.button.hidden) return;
-    if (effect.kind === 'credit') return motion(menu.ticket, 'drop', 600);
-    const marker = menu.markers[effect.kind];
-    marker.style.setProperty('--from', visibleFill(effect.previous));
-    marker.querySelectorAll('.yl-dot').forEach((dot, i) => {
-      dot.toggleAttribute('data-new', i >= dotCount(effect.previous));
-      dot.style.setProperty('--delay', i * 85 + 'ms');
-    });
-    motion(marker, 'refill', 720);
+    const card = effect.kind === 'credit';
+    const key = card ? 'drop' : 'refill';
+    const target = card ? '.yl-ticket-mini' : `[data-slot="${effect.kind}"]`;
+    if (!menu.button.hidden) motion(menu.button.querySelector(target), key, 650);
+    if (state.target === id) motion(inspector.querySelector(target), key, 650);
   }
 
   function buildAgent(meta) {
@@ -336,9 +408,12 @@
     el.setAttribute('aria-label', `${slots[key]}额度，${pct === null ? '读数未知' : '剩余 ' + pct + '%'}，${at === null ? '重置时间未知' : '常规重置 ' + resetLabel(at)}`);
   }
   function inventory(meta, account) {
-    const total = meta.cards + account.grants;
-    const expires = [meta.expiry, account.grants ? meta.newExpiry : null].filter(Number.isFinite);
-    return { total, firstExpiry: expires.length ? Math.min(...expires) : null };
+    const initial = meta.expiry !== null && meta.expiry > now() ? meta.cards : 0;
+    const receipts = liveReceipts(account);
+    const total = receipts.reduce((sum, item) => sum + item.quantity, initial);
+    const expiries = receipts.map(item => base + item.until * minute);
+    if (initial) expiries.push(meta.expiry);
+    return { total, firstExpiry: expiries.length ? Math.min(...expiries) : null };
   }
   function renderCards(meta, account, n) {
     const { total, firstExpiry } = inventory(meta, account);
@@ -351,7 +426,9 @@
     n.summary.setAttribute('aria-label', `${meta.name} 的充值卡，库存 ${total} 张，${hint.textContent}`);
     n.details.open = state.panelOpen && state.expanded === meta.id;
     n.row.querySelector('[data-expiry]').textContent = firstExpiry ? '最早 ' + expiryLabel(firstExpiry) + ' 到期' : '无到期卡';
-    const entries = account.recent.map(tick => ({ tick, from: '账户到账', text: '新增 1 张充值卡' }));
+    const entries = account.receipts.slice(0, 4).map(item => ({
+      tick: item.tick, from: '账户到账', text: '新增 ' + item.quantity + ' 张充值卡'
+    }));
     if (account.announcedAt) entries.push({ tick: account.announcedAt, from: '官方公告', text: '已发布发卡公告' });
     entries.push({ tick: 0, from: '首次同步', text: `持有 ${meta.cards} 张` });
     entries.sort((a,b) => b.tick - a.tick);
@@ -367,6 +444,7 @@
     const pocket = activeMode.querySelector('[data-pocket]');
     if (panel.parentElement !== pocket) pocket.append(panel);
     renderMenus();
+    renderInspector();
     for (const m of agents) {
       const a = state.accounts[m.id], n = nodes.get(m.id);
       const status = signalFor(a);
@@ -389,7 +467,7 @@
   }
   function acknowledge(id) {
     const a = state.accounts[id];
-    a.seen = a.grants;
+    for (const receipt of a.receipts) receipt.pending = 0;
     a.readAnnouncement = Boolean(a.announcedAt);
   }
   function clearNotice() {
@@ -406,13 +484,20 @@
     noticeTimer = setTimeout(clearNotice, 4000);
   }
 
-  // The synthetic feed supplies a monotonically increasing receipt number per account.
-  function acceptGrant(a, tick) {
-    if (!tick || tick <= (a.recent[0] ?? 0)) return false;
-    a.grants += 1;
-    a.recent = [tick, ...a.recent].slice(0, 4);
-    return true;
+  function advance(minutes) {
+    clearNotice();
+    clearTimeout(revealTimer);
+    resetReveal = null;
+    state.tick += minutes;
+    // Retain recent history and every card that can still be used.
+    for (const account of Object.values(state.accounts)) {
+      account.receipts = account.receipts.filter((item, index) => index < 4 || item.until > state.tick);
+    }
+    render();
+    live.textContent = '模拟时间 ' + day.format(now()) + ' ' + clock.format(now());
+    save();
   }
+
   function applyEvent(id, event) {
     const a = state.accounts[id], meta = findAgent(id);
     clearNotice();
@@ -420,7 +505,7 @@
     state.tick += 1;
     let fx, message, alert;
     if (event === 'credit') {
-      if (!acceptGrant(a, state.tick)) return;
+      a.receipts.unshift({ tick: state.tick, until: state.tick + cardLifetime, quantity: 1, pending: 1 });
       fx = { kind: 'credit' };
       message = '新到账 1 张充值卡';
       alert = message;
@@ -429,9 +514,9 @@
       message = '官方发卡公告，账户库存 ' + inventory(meta, a).total + ' 张';
     } else if (event === 'recoverFive' || event === 'recoverWeek') {
       const key = event === 'recoverFive' ? 'five' : 'week';
-      if (a[key].pct !== 100) {
-        fx = { kind: key, previous: a[key].pct };
-        a[key] = win(100, now() + (key === 'five' ? 5 * 60 : 7 * 24 * 60) * minute);
+      if (a[key].pct !== 100 || a[key].at === null || a[key].at <= now()) {
+        fx = { kind: key };
+        a[key] = win(100, now() + windows[key].cells * windows[key].minutes * minute);
         a.lastReset = null;
         const after = signalFor(a);
         if (after.tone === 'ready') {
@@ -466,13 +551,14 @@
       return { agent: m.name, status: signalFor(a).full, cards: inventory(m,a).total };
     });
     globalThis.openai?.setWidgetState?.({
-      modelContent: { design: activeMode.dataset.variant, panelOpen: state.panelOpen, agents: statuses },
-      privateContent: { version: 'compact-ledger-1', state }
+      modelContent: { design: '方框额度', mode: activeMode.dataset.variant, agents: statuses },
+      privateContent: { version: 'square-ledger-1', state }
     })?.catch?.(() => {});
   }
   function restore(snapshot) {
     const saved = snapshot?.privateContent;
-    if (!['compact-ledger-1','agent-ledger-1'].includes(saved?.version) || !saved.state) return;
+    const legacy = ['compact-ledger-1','agent-ledger-1'].includes(saved?.version);
+    if ((!legacy && saved?.version !== 'square-ledger-1') || !saved.state) return;
     const raw = saved.state, next = initial();
     const integer = (v, max) => Number.isSafeInteger(v) && v >= 0 && v <= max;
     if (!integer(raw.tick, 1_000_000)) return;
@@ -498,9 +584,22 @@
         if (!w || (w.pct !== null && !integer(w.pct,100)) || (w.at !== null && !integer(w.at, 8.64e15))) return;
         a[key] = win(w.pct, w.at);
       }
-      if (!integer(rawA.grants,raw.tick) || !integer(rawA.seen,rawA.grants) || !integer(rawA.announcedAt,raw.tick) || !Array.isArray(rawA.recent)) return;
-      a.grants = rawA.grants; a.seen = rawA.seen; a.announcedAt = rawA.announcedAt;
-      a.recent = rawA.recent.filter(t => t > 0 && integer(t, raw.tick)).slice(0,4);
+      if (!integer(rawA.announcedAt, raw.tick)) return;
+      a.announcedAt = rawA.announcedAt;
+      if (legacy) {
+        if (!integer(rawA.grants, raw.tick) || !integer(rawA.seen, rawA.grants) || !Array.isArray(rawA.recent)) return;
+        const until = Math.round((m.newExpiry - base) / minute);
+        const recent = [...new Set(rawA.recent.filter(t => t > 0 && integer(t, raw.tick)))].sort((a, b) => b - a).slice(0, Math.min(4, rawA.grants));
+        const pending = rawA.grants - rawA.seen;
+        a.receipts = recent.map((tick, i) => ({ tick, until, quantity: 1, pending: Number(i < pending) }));
+        const older = rawA.grants - recent.length;
+        if (older) a.receipts.push({ tick: recent.at(-1) ?? 0, until, quantity: older, pending: Math.max(0, pending - recent.length) });
+      } else {
+        if (!Array.isArray(rawA.receipts) || !rawA.receipts.every(item => item && integer(item.tick, raw.tick) &&
+          integer(item.until, 1_100_000) && integer(item.quantity, raw.tick) && integer(item.pending, item.quantity))) return;
+        a.receipts = rawA.receipts.map(({ tick, until, quantity, pending }) => ({ tick, until, quantity, pending }))
+          .sort((a, b) => b.tick - a.tick);
+      }
       a.lastReset = ['restored', 'routine'].includes(rawA.lastReset) ? rawA.lastReset : null;
       for (const key of ['muted','readAnnouncement']) a[key] = rawA[key] === true;
     }
@@ -508,6 +607,7 @@
     render();
   }
 
+  buildInspector();
   for (const m of agents) buildAgent(m);
   const modeSections = modeRoot.querySelectorAll('[data-mode]');
   for (const section of modeSections) buildMenu(section);
@@ -524,7 +624,8 @@
   document.addEventListener('visibilitychange', armRotation);
   root.querySelector('[data-close]').addEventListener('click', closePanel);
   demo.addEventListener('change', () => {
-    state.target = targetPicker.value; state.event = eventPicker.value; save();
+    state.target = targetPicker.value; state.event = eventPicker.value;
+    renderInspector(); save();
   });
   for (const button of demo.querySelectorAll('[data-fire]')) {
     button.addEventListener('click', () => {
@@ -532,8 +633,10 @@
       applyEvent(targetPicker.value, key === 'custom' ? eventPicker.value : key);
     });
   }
+  for (const button of demo.querySelectorAll('[data-advance]')) {
+    button.addEventListener('click', () => advance(Number(button.dataset.advance)));
+  }
   refresh.addEventListener('click', () => {
-    for (const a of Object.values(state.accounts)) acceptGrant(a, a.recent[0]);
     render();
     clearTimeout(refreshTimer); refresh.dataset.syncing = '';
     refreshTimer = setTimeout(() => delete refresh.dataset.syncing, 700);

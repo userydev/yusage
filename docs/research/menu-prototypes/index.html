@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>YUsage · 菜单栏图标</title>
+  <title>YUsage · 方框额度</title>
   <link rel="stylesheet" href="ledger.css">
   <link rel="stylesheet" href="ledger-icons.css">
   <style>
@@ -27,7 +27,7 @@
 <!-- Begin YUsage fragment -->
 <div id="yu-agent-ledger" lang="zh-CN" aria-label="YUsage 菜单栏图标" data-motion="on">
   <div class="yl-stage viz-dotted-background">
-    <div class="viz-carousel" data-modes aria-label="紧凑菜单栏方案" data-previous-label="上一个方案" data-next-label="下一个方案">
+    <div class="viz-carousel" data-modes aria-label="方框图标的显示方式" data-previous-label="上一个方案" data-next-label="下一个方案">
       <section class="yl-mode" data-mode="pinned" data-variant="自选常驻" aria-label="自选常驻">
         <div class="yl-desktop">
           <div class="yl-bar" role="group" aria-label="macOS 菜单栏">
@@ -38,7 +38,7 @@
           <div class="yl-pocket" data-pocket></div>
         </div>
         <div class="yl-settings">
-          <div class="yl-guide"><strong>上短条 5 小时 · 下长条周额度</strong><span>常驻 1–2 个</span></div>
+          <div class="yl-guide"><strong>左框 5 小时 · 右框周额度</strong><span>常驻 1–2 个</span></div>
           <div class="yl-choose-row">
             <div class="yl-choices" data-choices role="group" aria-label="自选常驻的 agent 选择"></div>
           </div>
@@ -54,7 +54,7 @@
           <div class="yl-pocket" data-pocket></div>
         </div>
         <div class="yl-settings">
-          <div class="yl-guide"><strong>左短柱 5 小时 · 右长柱周额度</strong><span>每 4 秒切换</span></div>
+          <div class="yl-guide"><strong>左框 5 小时 · 右框周额度</strong><span>每 4 秒切换</span></div>
           <div class="yl-choose-row">
             <div class="yl-choices" data-choices role="group" aria-label="单格轮询的 agent 选择"></div><div class="yl-rotation"><button class="yl-smallbtn cursor-interaction" type="button" data-cycle>开始轮询</button><button class="yl-smallbtn cursor-interaction" type="button" data-step>下一个</button></div>
           </div>
@@ -70,7 +70,7 @@
           <div class="yl-pocket" data-pocket></div>
         </div>
         <div class="yl-settings">
-          <div class="yl-guide"><strong>上排 5 小时 · 下排周额度</strong><span>新卡留到查看</span></div>
+          <div class="yl-guide"><strong>左框 5 小时 · 右框周额度</strong><span>优先显示有未读到账的 agent</span></div>
           <div class="yl-choose-row">
             <div class="yl-choices" data-choices role="group" aria-label="事件优先的 agent 选择"></div>
           </div>
@@ -93,21 +93,30 @@
     <div class="yl-notice" data-notice role="status" hidden></div>
   </div>
   <div class="yl-demo" data-demo role="group" aria-label="用示例数据演示状态变化">
-    <div class="yl-demo-head"><span>事件演示</span><small>示例数据</small></div>
+    <div class="yl-demo-head"><span>图标放大 3×</span><small>模拟时间 <time data-sim-clock></time></small></div>
+    <div class="yl-inspector" data-inspect></div>
+    <div class="yl-legend">外框深色段表示已用 · 实心格数表示距重置</div>
     <div class="yl-inputs">
       <select class="cursor-interaction" name="target" aria-label="演示哪个 agent"><option value="codex">Codex</option><option value="claude" selected>Claude Code</option><option value="ag">Antigravity</option></select>
-      <button type="button" data-fire="recoverFive" class="yl-apply cursor-interaction">5 小时重置</button>
+      <button type="button" data-advance="60" class="yl-apply cursor-interaction">快进 1 小时</button>
+      <button type="button" data-advance="1440" class="yl-smallbtn cursor-interaction">快进 1 天</button>
+      <button type="button" class="yl-restart cursor-interaction" data-restart>还原示例</button>
+    </div>
+    <div class="yl-inputs yl-more">
+      <button type="button" data-fire="recoverFive" class="yl-smallbtn cursor-interaction">5 小时重置</button>
       <button type="button" data-fire="recoverWeek" class="yl-smallbtn cursor-interaction">周额度重置</button>
       <button type="button" data-fire="credit" class="yl-smallbtn yl-credit-action cursor-interaction">新卡到账</button>
     </div>
-    <div class="yl-inputs yl-more">
-      <select class="cursor-interaction" name="event" aria-label="其他演示事件">
+    <details class="yl-extra">
+      <summary class="cursor-interaction">其他场景</summary>
+      <div class="yl-inputs yl-more">
+        <select class="cursor-interaction" name="event" aria-label="其他演示事件">
         <option value="announce">官方发卡公告</option><option value="low">5 小时余量偏低</option><option value="emptyFive">5 小时额度用尽</option><option value="emptyWeek">周额度用尽</option>
         <option value="wait">到点待确认</option><option value="unknown">周读数暂缺</option>
       </select>
-      <button type="button" data-fire="custom" class="yl-smallbtn cursor-interaction">触发</button>
-      <button type="button" class="yl-restart cursor-interaction" data-restart>还原示例</button>
-    </div>
+        <button type="button" data-fire="custom" class="yl-smallbtn cursor-interaction">触发</button>
+      </div>
+    </details>
   </div>
   <span class="yl-sr" data-live aria-live="polite" aria-atomic="true"></span>
 </div>
