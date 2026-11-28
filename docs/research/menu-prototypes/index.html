@@ -2,77 +2,60 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>YUsage · Mac 菜单栏原型</title>
-  <link rel="stylesheet" href="prototype.css">
-  <link rel="stylesheet" href="icons.css">
+  <title>YUsage · 双窗清单</title>
+  <link rel="stylesheet" href="ledger.css">
+  <link rel="stylesheet" href="ledger-icons.css">
   <style>
-    :root { color-scheme: light dark; font-family: -apple-system,BlinkMacSystemFont,"Inter","PingFang SC","Noto Sans CJK SC",sans-serif; }
-    body { margin: 0; color: light-dark(#253c32,#d4e6dc); background: light-dark(#f0f3ed,#101913); }
-    main { width: min(100% - 24px, 670px); margin: max(18px,5vh) auto; }
-    .prototype-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 0 0 17px; }
-    .prototype-head h1 { font-size: 19px; margin: 0; letter-spacing: -.045em; }
-    .prototype-nav { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: light-dark(#dce4da,#233126); border-radius: 10px; }
-    .prototype-nav a { font-size: 12px; padding: 6px 9px; border-radius: 7px; color: inherit; text-decoration: none; }
-    .prototype-nav a[aria-current="page"] { background: light-dark(#fff,#3b4b3e); box-shadow: 0 1px 3px #17281a1c; }
-    .prototype-nav a:focus-visible { outline: 2px solid light-dark(#24634d,#ade3ad); outline-offset: 1px; }
-    .prototype-views { background-image: radial-gradient(light-dark(#bcc8bb,#394c3d) .65px,transparent .85px); background-size: 10px 10px; border-radius: 12px; }
-    @media (max-width:480px) { main { width: calc(100% - 16px); margin: 12px auto; } .prototype-head { gap: 7px; } }
+    html { color-scheme: light dark; }
+    body { margin: 0; background: light-dark(#f1f3f0, #151b1a); }
+    main { width: min(100% - 24px, 612px); margin: clamp(12px, 5vh, 52px) auto; }
+    @media (max-width: 430px) { main { width: calc(100% - 8px); } }
   </style>
 </head>
 <body>
 <main>
-  <header class="prototype-head">
-    <h1>YUsage 原型</h1>
-    <nav class="prototype-nav" aria-label="选择界面原型">
-      <a href="#ledger" aria-current="page">双窗清单</a><a href="#time">重置时刻表</a><a href="#focus">猫咪值班</a>
-    </nav>
-  </header>
-  <!-- Prototype fragment -->
-  <div id="yu-studio" lang="zh-CN" data-motion="on">
-    <div class="yu-demo">
-      <label class="yu-lab" for="yu-case">演示场景</label>
-      <select id="yu-case" data-scenario>
-        <option value="initial">首次读取</option>
-        <option value="announce">官方宣布发卡</option>
-        <option value="credit">账户确认到账</option>
-        <option value="clock">到点待确认</option>
-        <option value="recover">确认额度恢复</option>
-        <option value="offline">部分读数缺失</option>
-      </select>
-      <span class="yu-demo-note">示例数据 · 洛杉矶时间</span>
+<!-- Begin YUsage fragment -->
+<div id="yu-agent-ledger" lang="zh-CN">
+  <div class="yl-stage viz-dotted-background" aria-label="YUsage 菜单栏与额度清单">
+    <div class="yl-bar" role="group" aria-label="macOS 菜单栏">
+      <div class="yl-signals" data-signals role="group" aria-label="各 agent 的当前状态"></div>
+      <div class="yl-system" aria-hidden="true"><i data-lucide="battery-full"></i><time data-clock>14:12</time></div>
     </div>
-    <div class="prototype-views viz-carousel viz-dotted-background" aria-label="YUsage 菜单栏原型" data-previous-label="上一个" data-next-label="下一个">
-      <section class="yu-stage" data-variant="双窗清单" aria-label="双窗清单">
-        <div class="yu-shell yu-ledger" data-kind="ledger" aria-label="双窗清单"></div>
-      </section>
-      <section class="yu-stage" data-variant="重置时刻表" aria-label="重置时刻表" hidden>
-        <div class="yu-shell yu-time" data-kind="time" aria-label="重置时刻表"></div>
-      </section>
-      <section class="yu-stage" data-variant="猫咪值班" aria-label="猫咪值班" hidden>
-        <div class="yu-shell yu-night" data-kind="focus" aria-label="猫咪值班"></div>
-      </section>
-    </div>
-    <span class="yu-sr" aria-live="polite" aria-atomic="true"></span>
+    <section class="yl-panel" id="yu-quota-panel" aria-label="双窗额度清单">
+      <header class="yl-header">
+        <div class="yl-brand"><span class="yl-monogram" aria-hidden="true"><b></b><b></b></span><span>YUsage</span></div>
+        <div class="yl-head-actions">
+          <button type="button" class="yl-refresh cursor-interaction" data-refresh aria-label="刷新示例读数"><i data-lucide="refresh-cw" aria-hidden="true"></i></button>
+          <button type="button" class="yl-collapse cursor-interaction" data-close>收起<span aria-hidden="true">⌃</span></button>
+        </div>
+      </header>
+      <h1>额度一览</h1>
+      <div class="yl-columns" aria-hidden="true"><span>Agent</span><span>5 小时剩余</span><span>周额度剩余</span></div>
+      <div class="yl-rows" data-rows></div>
+      <footer class="yl-foot"><span>短条 5 小时 · 长条周额度</span><span>洛杉矶 · PST</span></footer>
+    </section>
+    <div class="yl-notice" data-notice role="status" hidden></div>
   </div>
-  <!-- End prototype fragment -->
+  <div class="yl-demo" data-demo role="group" aria-label="用示例数据演示状态变化">
+    <div class="yl-demo-head"><span>事件演示</span><small>示例数据</small></div>
+    <div class="yl-inputs">
+      <select class="cursor-interaction" name="target" aria-label="演示哪个 agent"><option value="codex">Codex</option><option value="claude" selected>Claude Code</option><option value="ag">Antigravity</option></select>
+      <select class="cursor-interaction" name="event" aria-label="选择演示事件">
+        <option value="credit">新卡到账</option><option value="announce">官方发卡公告</option>
+        <option value="recoverFive">5 小时额度恢复</option><option value="recoverWeek">周额度恢复</option>
+        <option value="low">5 小时余量偏低</option><option value="emptyFive">5 小时额度用尽</option><option value="emptyWeek">周额度用尽</option>
+        <option value="wait">到点待确认</option><option value="unknown">周读数暂缺</option>
+      </select>
+      <button type="button" data-fire class="yl-apply cursor-interaction">触发</button>
+      <button type="button" class="yl-restart cursor-interaction" data-restart>还原</button>
+    </div>
+  </div>
+  <span class="yl-sr" data-live aria-live="polite" aria-atomic="true"></span>
+</div>
+<!-- End YUsage fragment -->
 </main>
-<script>
-  function showVariant() {
-    const links = Array.from(document.querySelectorAll('.prototype-nav a'));
-    const active = links.find(a => a.hash === location.hash) || links[0];
-    for (const a of links) {
-      if (a === active) a.setAttribute('aria-current', 'page');
-      else a.removeAttribute('aria-current');
-    }
-    for (const stage of document.querySelectorAll('[data-variant]')) {
-      stage.hidden = stage.querySelector('[data-kind]').dataset.kind !== active.hash.slice(1);
-    }
-  }
-  window.addEventListener('hashchange', showVariant);
-  showVariant();
-</script>
-<script src="prototype.js"></script>
+<script src="ledger.js"></script>
 </body>
 </html>

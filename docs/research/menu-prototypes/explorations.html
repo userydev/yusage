@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>YUsage · Mac 菜单栏原型</title>
+  <link rel="stylesheet" href="prototype.css">
+  <link rel="stylesheet" href="icons.css">
+  <style>
+    :root { color-scheme: light dark; font-family: -apple-system,BlinkMacSystemFont,"Inter","PingFang SC","Noto Sans CJK SC",sans-serif; }
+    body { margin: 0; color: light-dark(#253c32,#d4e6dc); background: light-dark(#f0f3ed,#101913); }
+    main { width: min(100% - 24px, 670px); margin: max(18px,5vh) auto; }
+    .prototype-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 0 0 17px; }
+    .prototype-head h1 { font-size: 19px; margin: 0; letter-spacing: -.045em; }
+    .prototype-nav { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: light-dark(#dce4da,#233126); border-radius: 10px; }
+    .prototype-nav a { font-size: 12px; padding: 6px 9px; border-radius: 7px; color: inherit; text-decoration: none; }
+    .prototype-nav a[aria-current="page"] { background: light-dark(#fff,#3b4b3e); box-shadow: 0 1px 3px #17281a1c; }
+    .prototype-nav a:focus-visible { outline: 2px solid light-dark(#24634d,#ade3ad); outline-offset: 1px; }
+    .prototype-views { background-image: radial-gradient(light-dark(#bcc8bb,#394c3d) .65px,transparent .85px); background-size: 10px 10px; border-radius: 12px; }
+    @media (max-width:480px) { main { width: calc(100% - 16px); margin: 12px auto; } .prototype-head { gap: 7px; } }
+  </style>
+</head>
+<body>
+<main>
+  <header class="prototype-head">
+    <h1>YUsage 原型</h1>
+    <nav class="prototype-nav" aria-label="选择界面原型">
+      <a href="#ledger" aria-current="page">双窗清单</a><a href="#time">重置时刻表</a><a href="#focus">猫咪值班</a>
+    </nav>
+  </header>
+  <!-- Prototype fragment -->
+  <div id="yu-studio" lang="zh-CN" data-motion="on">
+    <div class="yu-demo">
+      <label class="yu-lab" for="yu-case">演示场景</label>
+      <select id="yu-case" data-scenario>
+        <option value="initial">首次读取</option>
+        <option value="announce">官方宣布发卡</option>
+        <option value="credit">账户确认到账</option>
+        <option value="clock">到点待确认</option>
+        <option value="recover">确认额度恢复</option>
+        <option value="offline">部分读数缺失</option>
+      </select>
+      <span class="yu-demo-note">示例数据 · 洛杉矶时间</span>
+    </div>
+    <div class="prototype-views viz-carousel viz-dotted-background" aria-label="YUsage 菜单栏原型" data-previous-label="上一个" data-next-label="下一个">
+      <section class="yu-stage" data-variant="双窗清单" aria-label="双窗清单">
+        <div class="yu-shell yu-ledger" data-kind="ledger" aria-label="双窗清单"></div>
+      </section>
+      <section class="yu-stage" data-variant="重置时刻表" aria-label="重置时刻表" hidden>
+        <div class="yu-shell yu-time" data-kind="time" aria-label="重置时刻表"></div>
+      </section>
+      <section class="yu-stage" data-variant="猫咪值班" aria-label="猫咪值班" hidden>
+        <div class="yu-shell yu-night" data-kind="focus" aria-label="猫咪值班"></div>
+      </section>
+    </div>
+    <span class="yu-sr" aria-live="polite" aria-atomic="true"></span>
+  </div>
+  <!-- End prototype fragment -->
+</main>
+<script>
+  function showVariant() {
+    const links = Array.from(document.querySelectorAll('.prototype-nav a'));
+    const active = links.find(a => a.hash === location.hash) || links[0];
+    for (const a of links) {
+      if (a === active) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    }
+    for (const stage of document.querySelectorAll('[data-variant]')) {
+      stage.hidden = stage.querySelector('[data-kind]').dataset.kind !== active.hash.slice(1);
+    }
+  }
+  window.addEventListener('hashchange', showVariant);
+  showVariant();
+</script>
+<script src="prototype.js"></script>
+</body>
+</html>
