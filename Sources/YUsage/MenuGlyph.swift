@@ -8,6 +8,12 @@ extension Agent {
         case .codex: "terminal"
         case .claude: "asterisk"
         case .antigravity: "circle.hexagongrid"
+        case .cursor: "cursorarrow.rays"
+        case .grok: "bolt"
+        case .opencode: "chevron.left.slash.chevron.right"
+        case .kimi: "sparkle"
+        case .copilot: "chevron.left.forwardslash.chevron.right"
+        case .deepseek: "waveform"
         }
     }
 
@@ -16,6 +22,10 @@ extension Agent {
         case .codex: NSColor(srgbRed: dark ? 0.75 : 0.36, green: dark ? 0.70 : 0.28, blue: dark ? 1 : 0.77, alpha: 1)
         case .claude: NSColor(srgbRed: dark ? 1 : 0.64, green: dark ? 0.66 : 0.29, blue: dark ? 0.51 : 0.18, alpha: 1)
         case .antigravity: NSColor(srgbRed: dark ? 0.52 : 0.16, green: dark ? 0.71 : 0.36, blue: dark ? 1 : 0.74, alpha: 1)
+        case .cursor: NSColor(white: dark ? 0.89 : 0.19, alpha: 1)
+        case .grok: NSColor(srgbRed: dark ? 0.67 : 0.19, green: dark ? 0.80 : 0.34, blue: dark ? 0.87 : 0.41, alpha: 1)
+        case .opencode: NSColor(white: dark ? 0.83 : 0.34, alpha: 1)
+        case .kimi, .copilot, .deepseek: .secondaryLabelColor
         }
     }
 
@@ -36,7 +46,12 @@ struct MenuGlyph {
     let creditMessage: Bool
     let notice: UsageNotice?
 
-    var width: CGFloat { creditMessage ? 62 : 48 }
+    var periods: [QuotaPeriod] {
+        let configured = agent.periods(in: group)
+        return configured.isEmpty ? [.week] : configured
+    }
+
+    var width: CGFloat { CGFloat(periods.count * 24 + (creditMessage ? 14 : 0)) }
 }
 
 @MainActor
@@ -59,10 +74,10 @@ enum MenuGlyphImage {
                     drawTicket(context, dark: dark, offset: offset)
                     context.translateBy(x: 14, y: 0)
                 }
-                square(context, window: glyph.group?.windows[.fiveHours], period: .fiveHours, palette: palette, now: now, opacity: fade)
-                context.translateBy(x: 24, y: 0)
-                square(context, window: glyph.group?.windows[.week], period: .week, palette: palette, now: now, opacity: fade)
-                context.translateBy(x: 24, y: 0)
+                for period in glyph.periods {
+                    square(context, window: glyph.group?.windows[period], period: period, palette: palette, now: now, opacity: fade)
+                    context.translateBy(x: 24, y: 0)
+                }
                 context.translateBy(x: 5, y: 0)
             }
             context.restoreGState()
@@ -80,13 +95,17 @@ enum MenuGlyphImage {
         let rim = CGPath(rect: bounds, transform: nil)
         let remaining = window?.resetAt.map { max(0, $0.timeIntervalSince(now)) } ?? 0
         let capacity = period == .fiveHours ? 5 : 7
-        let seconds = period == .fiveHours ? 3_600.0 : 86_400.0
+        let seconds: Double = switch period {
+        case .fiveHours: 3_600
+        case .week: 86_400
+        case .month: 5 * 86_400
+        }
         let solid = min(capacity, Int(ceil(remaining / seconds)))
         let hollow = capacity - solid
-        let used = (window?.used ?? 0) / 100
+        let remainingQuota = (window?.remaining ?? 0) / 100
         stroke(context, path: rim, width: 1, palette: palette, alpha: window == nil ? 0.24 : 0.44)
-        if used > 0 {
-            let progress = used >= 1 ? rim : perimeter(used)
+        if remainingQuota > 0 {
+            let progress = remainingQuota >= 1 ? rim : perimeter(remainingQuota)
             stroke(context, path: progress, width: 3, palette: palette, alpha: opacity)
         }
         for i in 0..<hollow {

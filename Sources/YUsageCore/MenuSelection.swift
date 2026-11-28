@@ -23,11 +23,8 @@ public struct MenuSelection {
 
     @discardableResult
     public mutating func setFrontmost(bundleIdentifier: String?, now: Date) -> Bool {
-        let agent: Agent? = switch bundleIdentifier {
-        case "com.openai.codex": .codex
-        case "com.anthropic.claudefordesktop": .claude
-        case "com.google.antigravity": .antigravity
-        default: nil
+        let agent = bundleIdentifier.flatMap { identifier in
+            Agent.allCases.first { $0.desktopBundleIdentifier == identifier }
         }
         guard agent != frontmost else { return false }
         frontmost = agent
@@ -35,8 +32,11 @@ public struct MenuSelection {
         return true
     }
 
-    public mutating func advance(mode: MenuMode, panelOpen: Bool, now: Date) -> Bool {
-        guard mode == .rotate, frontmost == nil, !panelOpen else {
+    public mutating func advance(
+        mode: MenuMode, panelOpen: Bool, now: Date,
+        eligible: [Agent] = Agent.allCases.filter(\.monitorsQuota)
+    ) -> Bool {
+        guard mode == .rotate, eligible.count > 1, frontmost.map(eligible.contains) != true, !panelOpen else {
             rotationAt = nil
             return false
         }
@@ -45,17 +45,22 @@ public struct MenuSelection {
             return false
         }
         guard now >= rotationAt else { return false }
-        cycleIndex = (cycleIndex + 1) % Agent.allCases.count
+        cycleIndex = (cycleIndex + 1) % eligible.count
         self.rotationAt = now.addingTimeInterval(Self.dwell)
         return true
     }
 
-    public func agents(mode: MenuMode, pinned: [Agent], pendingEvent: Agent?) -> [Agent] {
-        if let frontmost { return [frontmost] }
+    public func agents(
+        mode: MenuMode, pinned: [Agent], pendingEvent: Agent?,
+        eligible: [Agent] = Agent.allCases.filter(\.monitorsQuota)
+    ) -> [Agent] {
+        if let frontmost, eligible.contains(frontmost) { return [frontmost] }
+        guard let first = eligible.first else { return [] }
+        let favorites = pinned.filter(eligible.contains)
         switch mode {
-        case .pinned: return pinned.isEmpty ? [.codex] : pinned
-        case .rotate: return [Agent.allCases[cycleIndex]]
-        case .events: return [pendingEvent ?? pinned.first ?? .codex]
+        case .pinned: return favorites.isEmpty ? [first] : favorites
+        case .rotate: return [eligible[cycleIndex % eligible.count]]
+        case .events: return [pendingEvent.flatMap { eligible.contains($0) ? $0 : nil } ?? favorites.first ?? first]
         }
     }
 }

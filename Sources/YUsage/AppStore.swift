@@ -30,6 +30,32 @@ struct UsageSettings: Codable {
     var group: [Agent: String] = [:]
     var resets: Set<Agent> = []
     var credits: Set<Agent> = []
+    var paused: Set<Agent>?
+}
+
+struct LocalAgentClient {
+    let app: URL?
+    let cli: URL?
+    var installed: Bool { app != nil || cli != nil }
+}
+
+enum AccountStatus: Equatable {
+    case connected, localConfiguration, missing, signIn, permission, cached, noQuota, waiting, unavailable, inClient
+
+    var label: String {
+        switch self {
+        case .connected: "额度已连接"
+        case .localConfiguration: "已发现鉴权配置"
+        case .missing: "未安装"
+        case .signIn: "待登录"
+        case .permission: "待读取授权"
+        case .cached: "仅有上次读数"
+        case .noQuota: "已登录 · 暂无额度"
+        case .waiting: "等待读取"
+        case .unavailable: "暂不可用"
+        case .inClient: "在客户端查看登录状态"
+        }
+    }
 }
 
 @MainActor
@@ -38,6 +64,8 @@ final class UsageStore: ObservableObject {
     @Published private(set) var credit: CreditLedger
     @Published private(set) var settings: UsageSettings
     @Published private(set) var issues: [Agent: ProbeIssue] = [:]
+    @Published private(set) var clients: [Agent: LocalAgentClient] = [:]
+    @Published private(set) var login: [Agent: LoginEvidence] = [:]
     @Published private(set) var refreshing = false
     @Published private(set) var notificationIssue = false
     @Published private(set) var publicFeedUnavailable = false
@@ -59,6 +87,7 @@ final class UsageStore: ObservableObject {
         quota = files.read(QuotaLedger.self, from: "quota.json") ?? QuotaLedger()
         credit = files.read(CreditLedger.self, from: "credits.json") ?? CreditLedger()
         settings = files.read(UsageSettings.self, from: "settings.json") ?? UsageSettings()
+        discoverClients()
     }
 
     func start() {
@@ -77,27 +106,67 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    func refresh(forceCredits: Bool = false) async {
+    func refresh(forceCredits: Bool = false, agent only: Agent? = nil) async {
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
+        discoverClients()
+        let selected = only.map { [$0] } ?? Agent.allCases.filter { agent in
+            (clients[agent]?.installed == true || quota.readings[agent] != nil) && isMonitoring(agent)
+        }
         let providers = self.providers
         await withTaskGroup(of: (Agent, ProbeReport).self) { group in
-            for agent in Agent.allCases {
+            for agent in selected {
                 group.addTask { (agent, await providers.read(agent)) }
             }
             for await (agent, report) in group {
-                var next = quota
-                if !report.historicalReadings.isEmpty { next.seed(report.historicalReadings, now: .now) }
-                let resets = report.reading.map { next.record($0, now: .now) } ?? []
-                quota = next
                 issues[agent] = report.issue
-                persist(quota, to: "quota.json")
-                await publish(resets)
+                login[agent] = report.login
+                if report.reading != nil || !report.historicalReadings.isEmpty {
+                    var next = quota
+                    next.seed(report.historicalReadings, now: .now)
+                    let resets = report.reading.map { next.record($0, now: .now) } ?? []
+                    quota = next
+                    persist(quota, to: "quota.json")
+                    await publish(resets)
+                }
                 if let report = report.credits { await recordCredit(report) }
             }
         }
         if forceCredits { await refreshCreditSources(force: true) }
+    }
+
+    var activeAgents: [Agent] {
+        Agent.allCases.filter { $0.monitorsQuota && isMonitoring($0) && (clients[$0]?.installed == true || quota.readings[$0] != nil) }
+    }
+
+    func isMonitoring(_ agent: Agent) -> Bool { settings.paused?.contains(agent) != true }
+
+    func setMonitoring(_ enabled: Bool, for agent: Agent) {
+        var paused = settings.paused ?? []
+        if enabled { paused.remove(agent) } else { paused.insert(agent) }
+        settings.paused = paused
+        saveSettings()
+    }
+
+    func accountStatus(for agent: Agent, at now: Date) -> AccountStatus {
+        if login[agent] == .localConfiguration { return .localConfiguration }
+        if clients[agent]?.installed != true { return .missing }
+        if issues[agent] == .signInRequired { return .signIn }
+        if issues[agent] == .credentialsUnavailable { return .permission }
+        if issues[agent] == .noWindows, login[agent] == .authenticated { return .noQuota }
+        if let reading = quota.readings[agent] {
+            return reading.source == .claudeDesktop || reading.isStale(at: now) || issues[agent] != nil ? .cached : .connected
+        }
+        if !agent.monitorsQuota || issues[agent] == .unsupportedClient { return .inClient }
+        return issues[agent] == nil ? .waiting : .unavailable
+    }
+
+    private func discoverClients() {
+        clients = Dictionary(uniqueKeysWithValues: Agent.allCases.map { agent in
+            let app = agent.desktopBundleIdentifier.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
+            return (agent, LocalAgentClient(app: app, cli: LocalProviders.executable(for: agent)))
+        })
     }
 
     func group(for agent: Agent) -> QuotaGroup? {
@@ -163,13 +232,13 @@ final class UsageStore: ObservableObject {
         guard !creditRefreshing else { return }
         creditRefreshing = true
         defer { creditRefreshing = false }
-        let announcements = files.announcements()
+        let announcements = files.announcements().filter { isMonitoring($0.agent) }
         if !announcements.isEmpty {
             let notices = credit.record(announcements, now: .now)
             persist(credit, to: "credits.json")
             await publish(notices)
         }
-        if settings.credits.contains(.codex) {
+        if isMonitoring(.codex), settings.credits.contains(.codex) {
             do {
                 let leads = try await publicCredits.read(now: .now)
                 let notices = credit.record(leads, now: .now)
@@ -180,7 +249,7 @@ final class UsageStore: ObservableObject {
                 publicFeedUnavailable = true
             }
         }
-        if force || lastCreditPoll.map({ Date.now.timeIntervalSince($0) >= 900 }) ?? true {
+        if isMonitoring(.antigravity), force || lastCreditPoll.map({ Date.now.timeIntervalSince($0) >= 900 }) ?? true {
             lastCreditPoll = .now
             if let balance = await providers.readAntigravityCredits() { await recordCredit(balance) }
         }
@@ -194,6 +263,7 @@ final class UsageStore: ObservableObject {
 
     private func publish(_ notices: [UsageNotice]) async {
         for item in notices {
+            guard isMonitoring(item.agent) else { continue }
             lastNotice = item
             let active = item.kind == .reset ? settings.resets : settings.credits
             if active.contains(item.agent) {

@@ -2,7 +2,27 @@ import Darwin
 import Foundation
 
 enum LocalCommand {
-    enum Mode: Sendable { case output, codexRateLimits }
+    enum Mode: Sendable {
+        case output, codexRateLimits, grokBilling
+
+        var initialize: String? {
+            switch self {
+            case .output: nil
+            case .codexRateLimits:
+                #"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"yusage","version":"0.1.0"}}}"#
+            case .grokBilling:
+                #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"YUsage","version":"0.1.0"}}}"#
+            }
+        }
+
+        var requests: [String] {
+            switch self {
+            case .output: []
+            case .codexRateLimits: [#"{"method":"initialized"}"#, #"{"id":2,"method":"account/rateLimits/read"}"#]
+            case .grokBilling: [#"{"jsonrpc":"2.0","id":2,"method":"_x.ai/billing","params":{}}"#]
+            }
+        }
+    }
 
     static func locate(_ name: String, extra: [URL] = []) -> URL? {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -38,7 +58,8 @@ enum LocalCommand {
         process.environment = environment
 
         let stdout = Pipe()
-        let stdin = mode == .codexRateLimits ? Pipe() : nil
+        let initialize = mode.initialize
+        let stdin = initialize == nil ? nil : Pipe()
         process.standardOutput = stdout
         process.standardInput = stdin.map { $0 as Any } ?? FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -55,9 +76,9 @@ enum LocalCommand {
             }
         }
 
-        if let stdin {
+        if let stdin, let initialize {
             _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-            try write(#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"yusage","version":"0.1.0"}}}"#, to: stdin)
+            try write(initialize, to: stdin)
         }
 
         let fd = stdout.fileHandleForReading.fileDescriptor
@@ -91,8 +112,7 @@ enum LocalCommand {
                       let id = object["id"] as? Int else { continue }
                 if id == 1 {
                     guard object["result"] != nil else { throw ProbeIssue.invalidResponse }
-                    try write(#"{"method":"initialized"}"#, to: stdin)
-                    try write(#"{"id":2,"method":"account/rateLimits/read"}"#, to: stdin)
+                    for request in mode.requests { try write(request, to: stdin) }
                 } else if id == 2 {
                     return line
                 }

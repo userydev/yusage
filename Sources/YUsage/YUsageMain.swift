@@ -47,7 +47,8 @@ struct YUsageMain {
                 lines.append(ProbeLine(
                     agent: agent.name, source: result.reading?.source.label, issue: result.issue?.label,
                     capturedAt: result.reading?.capturedAt, groups: result.reading?.groups ?? [],
-                    cards: result.credits?.availableCount
+                    cards: result.credits?.availableCount,
+                    login: result.login.map { $0 == .authenticated ? "已验证登录" : "已发现鉴权配置" }
                 ))
             }
         }
@@ -70,12 +71,15 @@ private struct ProbeLine: Encodable {
     let capturedAt: Date?
     let groups: [QuotaGroup]
     let cards: Int?
+    let login: String?
 }
 
 @MainActor
 private final class UsageApplication: NSObject, NSApplicationDelegate {
     private let store: UsageStore
     private let popover = NSPopover()
+    private let workspaceNavigation = WorkspaceNavigation()
+    private var workspace: NSWindow?
     private var item: NSStatusItem?
     private var changes: AnyCancellable?
     private var tick: Timer?
@@ -98,9 +102,11 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         status.button?.imagePosition = .imageOnly
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.contentViewController = NSHostingController(rootView: QuotaPanel(store: store) { [weak self] in
-            self?.popover.performClose(nil)
-        })
+        popover.contentViewController = NSHostingController(rootView: QuotaPanel(
+            store: store,
+            openWorkspace: { [weak self] route in self?.showWorkspace(route) },
+            close: { [weak self] in self?.popover.performClose(nil) }
+        ))
         refreshFrontmostApplication()
         updateGlyph()
         changes = store.objectWillChange.sink { [weak self] _ in
@@ -126,7 +132,9 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
             Task { @MainActor in self?.refreshFrontmostApplication() }
         }
         store.start()
-        if CommandLine.arguments.contains("--show-panel") {
+        if CommandLine.arguments.contains("--show-workspace") {
+            showWorkspace()
+        } else if CommandLine.arguments.contains("--show-panel") {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(250))
                 self?.showPanel()
@@ -135,7 +143,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showPanel()
+        showWorkspace()
         return true
     }
 
@@ -161,10 +169,36 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
+    private func showWorkspace(_ route: WorkspaceRoute = .overview) {
+        popover.performClose(nil)
+        workspaceNavigation.select(route)
+        if workspace == nil {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 920, height: 715),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
+            )
+            window.title = "YUsage"
+            window.isReleasedWhenClosed = false
+            window.contentViewController = NSHostingController(rootView: WorkspacePanel(
+                store: store, navigation: workspaceNavigation
+            ))
+            window.contentMinSize = NSSize(width: 850, height: 480)
+            if !window.setFrameUsingName("YUsageWorkspace") { window.center() }
+            window.setFrameAutosaveName("YUsageWorkspace")
+            workspace = window
+        }
+        NSApp.activate()
+        workspace?.makeKeyAndOrderFront(nil)
+    }
+
     private func visibleAgents(at now: Date) -> [Agent] {
-        let pending = store.credit.activity.first { store.credit.unread.contains($0.id) }
+        let eligible = store.activeAgents
+        let pending = store.credit.activity.first { eligible.contains($0.agent) && store.credit.unread.contains($0.id) }
         let recent = store.lastNotice.flatMap { now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
-        return menuSelection.agents(mode: store.settings.mode, pinned: store.settings.pinned, pendingEvent: pending?.agent ?? recent)
+        return menuSelection.agents(
+            mode: store.settings.mode, pinned: store.settings.pinned,
+            pendingEvent: pending?.agent ?? recent, eligible: eligible
+        )
     }
 
     private func refreshFrontmostApplication() {
@@ -178,7 +212,9 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
     private func tickMenu() {
         let now = Date.now
         let minute = Int(now.timeIntervalSince1970 / 60)
-        let changed = menuSelection.advance(mode: store.settings.mode, panelOpen: popover.isShown, now: now)
+        let changed = menuSelection.advance(
+            mode: store.settings.mode, panelOpen: popover.isShown, now: now, eligible: store.activeAgents
+        )
         if changed || store.settings.mode == .events || minute != lastMinute {
             updateGlyph()
         }
@@ -210,18 +246,25 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
                 notice: store.lastNotice?.agent == agent ? store.lastNotice : nil
             )
         }
+        if glyphs.isEmpty {
+            item?.button?.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "YUsage")
+            item?.button?.toolTip = "YUsage · Agent 与登录"
+            item?.button?.setAccessibilityLabel("YUsage · Agent 与登录")
+            return
+        }
         let appearance = item?.button?.effectiveAppearance ?? NSApp.effectiveAppearance
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         item?.button?.image = MenuGlyphImage.make(glyphs, now: now, dark: dark,
                                                  motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         let text = glyphs.map { glyph in
-            let windows = QuotaPeriod.allCases.map { period in
+            let periods = glyph.agent.periods(in: glyph.group)
+            let windows = periods.map { period in
                 let value = glyph.group?.windows[period]?.remaining.formatted(.number.precision(.fractionLength(0...1)))
                 return period.name + (value.map { "剩余 \($0)%" } ?? "暂无额度")
             }.joined(separator: "，")
             let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? "，上次读数" : ""
             let unread = glyph.creditMessage ? "，有未读重置卡消息" : ""
-            return glyph.agent.name + " " + windows + stale + unread
+            return glyph.agent.name + " " + (periods.isEmpty ? "暂无额度" : windows) + stale + unread
         }.joined(separator: " · ")
         item?.button?.toolTip = text
         item?.button?.setAccessibilityLabel("YUsage " + text)

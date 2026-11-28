@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 public enum Agent: String, CaseIterable, Codable, Identifiable, Sendable {
-    case codex, claude, antigravity
+    case codex, claude, antigravity, cursor, grok, opencode, kimi, copilot, deepseek
 
     public var id: Self { self }
 
@@ -11,19 +11,82 @@ public enum Agent: String, CaseIterable, Codable, Identifiable, Sendable {
         case .codex: "Codex"
         case .claude: "Claude Code"
         case .antigravity: "Antigravity"
+        case .cursor: "Cursor"
+        case .grok: "Grok Build"
+        case .opencode: "OpenCode"
+        case .kimi: "Kimi Code"
+        case .copilot: "GitHub Copilot"
+        case .deepseek: "DeepSeek TUI"
+        }
+    }
+
+    public var desktopBundleIdentifier: String? {
+        switch self {
+        case .codex: "com.openai.codex"
+        case .claude: "com.anthropic.claudefordesktop"
+        case .antigravity: "com.google.antigravity"
+        case .cursor: "com.todesktop.230313mzl4w4u92"
+        case .copilot: "com.github.githubapp"
+        case .grok, .opencode, .kimi, .deepseek: nil
+        }
+    }
+
+    public var monitorsQuota: Bool {
+        switch self {
+        case .codex, .claude, .antigravity, .cursor, .grok: true
+        case .opencode, .kimi, .copilot, .deepseek: false
+        }
+    }
+
+    public func periods(in group: QuotaGroup?) -> [QuotaPeriod] {
+        switch self {
+        case .codex, .claude, .antigravity:
+            return [.fiveHours, .week]
+        case .cursor, .grok:
+            return QuotaPeriod.allCases.filter { group?.windows[$0] != nil }
+        case .opencode, .kimi, .copilot, .deepseek:
+            return []
         }
     }
 }
 
 public enum QuotaPeriod: String, CaseIterable, Codable, Identifiable, Sendable {
-    case fiveHours, week
+    case fiveHours, week, month
 
     public var id: Self { self }
-    public var name: String { self == .fiveHours ? "5 小时额度" : "周额度" }
-    public var windowMinutes: Int { self == .fiveHours ? 300 : 10_080 }
-    public var bucketMinutes: Int { self == .fiveHours ? 5 : 180 }
+    public var name: String {
+        switch self {
+        case .fiveHours: "5 小时额度"
+        case .week: "周额度"
+        case .month: "月额度"
+        }
+    }
+
+    public var windowMinutes: Int {
+        switch self {
+        case .fiveHours: 300
+        case .week: 10_080
+        case .month: 43_200
+        }
+    }
+
+    public var bucketMinutes: Int {
+        switch self {
+        case .fiveHours: 5
+        case .week: 180
+        case .month: 720
+        }
+    }
+
     public var columns: Int { windowMinutes / bucketMinutes / Self.rows }
-    public var bucketCaption: String { self == .fiveHours ? "5 分/格" : "3 时/格" }
+    public var bucketCaption: String {
+        switch self {
+        case .fiveHours: "5 分/格"
+        case .week: "3 时/格"
+        case .month: "12 时/格"
+        }
+    }
+
     public static let rows = 4
 }
 
@@ -40,7 +103,7 @@ public struct QuotaWindow: Codable, Hashable, Sendable {
 }
 
 public enum QuotaSource: String, Codable, Sendable {
-    case codexAppServer, claudeOAuth, claudeStatusLine, claudeDesktop, antigravityCLI
+    case codexAppServer, claudeOAuth, claudeStatusLine, claudeDesktop, antigravityCLI, cursorDesktop, grokCLI
 
     public var label: String {
         switch self {
@@ -49,6 +112,8 @@ public enum QuotaSource: String, Codable, Sendable {
         case .claudeStatusLine: "Claude Code 状态栏"
         case .claudeDesktop: "Claude Desktop 快照"
         case .antigravityCLI: "Antigravity CLI"
+        case .cursorDesktop: "Cursor 本机登录"
+        case .grokCLI: "Grok Build CLI"
         }
     }
 
@@ -97,7 +162,7 @@ public enum ProbeIssue: String, Error, Codable, Sendable {
         case .unsupportedClient: "CLI 版本不支持只读额度查询"
         case .signInRequired: "需要在本机客户端登录"
         case .credentialsUnavailable: "本机登录凭据暂不可读"
-        case .noWindows: "账户未返回 5 小时或周额度"
+        case .noWindows: "账户未返回可识别的额度周期"
         case .unavailable: "暂时读不到额度"
         case .throttled: "额度接口暂时限流"
         case .timedOut: "额度查询超时"
@@ -106,20 +171,27 @@ public enum ProbeIssue: String, Error, Codable, Sendable {
     }
 }
 
+public enum LoginEvidence: Equatable, Sendable {
+    case authenticated, localConfiguration
+}
+
 public struct ProbeReport: Sendable {
     public var reading: QuotaReading?
     public var issue: ProbeIssue?
     public var historicalReadings: [QuotaReading]
     public var credits: CreditReading?
+    public var login: LoginEvidence?
 
     public init(
         reading: QuotaReading? = nil, issue: ProbeIssue? = nil,
-        historicalReadings: [QuotaReading] = [], credits: CreditReading? = nil
+        historicalReadings: [QuotaReading] = [], credits: CreditReading? = nil,
+        login: LoginEvidence? = nil
     ) {
         self.reading = reading
         self.issue = issue
         self.historicalReadings = historicalReadings
         self.credits = credits
+        self.login = login
     }
 }
 

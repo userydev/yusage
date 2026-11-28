@@ -21,6 +21,33 @@ public actor LocalProviders {
         case .codex: await codex()
         case .claude: await claude()
         case .antigravity: await antigravity()
+        case .cursor: await cursor()
+        case .grok: await grok()
+        case .opencode: openCode()
+        case .kimi: kimi()
+        case .copilot: ProbeReport()
+        case .deepseek: await deepSeek()
+        }
+    }
+
+    public nonisolated static func executable(for agent: Agent) -> URL? {
+        switch agent {
+        case .codex:
+            let bundlePaths = [
+                "/Applications/Codex.app/Contents/Resources/codex",
+                "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+            ].map { URL(fileURLWithPath: $0) }
+            return LocalCommand.locate("codex", extra: bundlePaths)
+        case .claude: return LocalCommand.locate("claude")
+        case .antigravity: return LocalCommand.locate("agy")
+        case .cursor: return LocalCommand.locate("cursor-agent")
+        case .grok:
+            let bundled = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".grok/bin/grok")
+            return LocalCommand.locate("grok", extra: [bundled])
+        case .opencode: return LocalCommand.locate("opencode")
+        case .kimi: return LocalCommand.locate("kimi")
+        case .copilot: return LocalCommand.locate("copilot")
+        case .deepseek: return LocalCommand.locate("deepseek")
         }
     }
 
@@ -35,17 +62,93 @@ public actor LocalProviders {
     }
 
     private func codex() async -> ProbeReport {
-        let bundlePaths = [
-            "/Applications/Codex.app/Contents/Resources/codex",
-            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
-        ].map { URL(fileURLWithPath: $0) }
-        guard let url = LocalCommand.locate("codex", extra: bundlePaths) else { return ProbeReport(issue: .missingClient) }
+        guard let url = Self.executable(for: .codex) else { return ProbeReport(issue: .missingClient) }
         do {
             let data = try await LocalCommand.run(url, ["app-server", "--listen", "stdio://"], mode: .codexRateLimits)
             return try ProviderDecoders.codex(data, at: .now)
         } catch {
             return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse)
         }
+    }
+
+    private func cursor() async -> ProbeReport {
+        let database = home.appending(path: "Library/Application Support/Cursor/User/globalStorage/state.vscdb")
+        do {
+            guard let credential = try CursorCredential.read(from: database) else {
+                guard let cli = Self.executable(for: .cursor) else {
+                    return ProbeReport(issue: FileManager.default.fileExists(atPath: database.path) ? .signInRequired : .missingClient)
+                }
+                let output = try? await LocalCommand.run(cli, ["status"], timeout: 8)
+                let status = output.map { String(decoding: $0, as: UTF8.self).lowercased() } ?? ""
+                if status.contains("logged in as") {
+                    return ProbeReport(issue: .credentialsUnavailable, login: .authenticated)
+                }
+                return ProbeReport(issue: .signInRequired)
+            }
+
+            // Reuse the IDE's active login for Cursor's own read-only period-usage RPC.
+            var request = URLRequest(url: URL(string: "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage")!)
+            request.httpMethod = "POST"
+            request.timeoutInterval = 10
+            request.httpBody = Data("{}".utf8)
+            request.setValue("Bearer " + credential.token, forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
+            let (data, response) = try await http.data(for: request)
+            switch (response as? HTTPURLResponse)?.statusCode {
+            case 200: return try SubscriptionProvider.cursor(data, account: credential.account, at: .now)
+            case 401: return ProbeReport(issue: .signInRequired)
+            case 403: return ProbeReport(issue: .credentialsUnavailable)
+            case 429: return ProbeReport(issue: .throttled)
+            default: return ProbeReport(issue: .unavailable)
+            }
+        } catch {
+            return ProbeReport(issue: (error as? ProbeIssue) ?? .unavailable)
+        }
+    }
+
+    private func grok() async -> ProbeReport {
+        guard let executable = Self.executable(for: .grok) else { return ProbeReport(issue: .missingClient) }
+        do {
+            let response = try await LocalCommand.run(executable, ["agent", "stdio"], mode: .grokBilling)
+            return try SubscriptionProvider.grok(response, at: .now)
+        } catch {
+            return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse)
+        }
+    }
+
+    private func openCode() -> ProbeReport {
+        guard Self.executable(for: .opencode) != nil else { return ProbeReport(issue: .missingClient) }
+        let base = ProcessInfo.processInfo.environment["XDG_DATA_HOME"]
+            .flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil }
+            ?? home.appending(path: ".local/share", directoryHint: .isDirectory)
+        let file = base.appending(path: "opencode/auth.json")
+        guard FileManager.default.fileExists(atPath: file.path) else { return ProbeReport(issue: .signInRequired) }
+        guard let data = boundedData(file),
+              let entries = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ProbeReport(issue: .credentialsUnavailable)
+        }
+        return entries.isEmpty ? ProbeReport(issue: .signInRequired) : ProbeReport(login: .localConfiguration)
+    }
+
+    private func kimi() -> ProbeReport {
+        guard Self.executable(for: .kimi) != nil else { return ProbeReport(issue: .missingClient) }
+        let base = ProcessInfo.processInfo.environment["KIMI_SHARE_DIR"]
+            .flatMap { $0.hasPrefix("/") ? URL(fileURLWithPath: $0, isDirectory: true) : nil }
+            ?? home.appending(path: ".kimi", directoryHint: .isDirectory)
+        let file = base.appending(path: "credentials/kimi-code.json")
+        let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        return ProbeReport(login: size > 0 ? .localConfiguration : nil)
+    }
+
+    private func deepSeek() async -> ProbeReport {
+        guard let executable = Self.executable(for: .deepseek) else { return ProbeReport(issue: .missingClient) }
+        guard let data = try? await LocalCommand.run(executable, ["auth", "get", "--provider", "deepseek"], timeout: 5)
+        else { return ProbeReport() }
+        let status = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let configured = status.range(of: #"(?i)\bset\s+\("#, options: .regularExpression) != nil &&
+            !status.localizedCaseInsensitiveContains("not set")
+        return ProbeReport(login: configured ? .localConfiguration : nil)
     }
 
     private func antigravity() async -> ProbeReport {
@@ -67,7 +170,7 @@ public actor LocalProviders {
             if agyWaiters.isEmpty { agyBusy = false }
             else { agyWaiters.removeFirst().resume() }
         }
-        guard let url = LocalCommand.locate("agy") else { throw ProbeIssue.missingClient }
+        guard let url = Self.executable(for: .antigravity) else { throw ProbeIssue.missingClient }
         if supportedAGY != url {
             let output = try await LocalCommand.run(url, ["--version"], timeout: 4)
             let version = String(decoding: output, as: UTF8.self)

@@ -20,6 +20,7 @@ public struct HeatTile: Identifiable, Sendable {
 
 public struct QuotaLedger: Codable, Sendable {
     public private(set) var readings: [Agent: QuotaReading] = [:]
+    public private(set) var lastResets: [Agent: UsageNotice]?
     private var buckets: [String: [Int: Double]] = [:]
     private var deliveredResets: [String: Date] = [:]
     private var seededThrough: [String: Date] = [:]
@@ -122,17 +123,26 @@ public struct QuotaLedger: Codable, Sendable {
             }
         }
         guard !changes.isEmpty else { return [] }
-        return [UsageNotice(
+        let notice = UsageNotice(
             id: "reset-" + opaqueID(cycles.sorted().joined(separator: "|")), agent: current.agent, kind: .reset,
             title: "\(current.agent.name) 额度已重置", body: changes.joined(separator: "、") + "进入新周期",
             observedAt: current.capturedAt
-        )]
+        )
+        var recent = lastResets ?? [:]
+        recent[current.agent] = notice
+        lastResets = recent
+        return [notice]
     }
 
     private mutating func prune(now: Date) {
         let cutoff = now.addingTimeInterval(-8 * 86_400)
         let oldest = Int(cutoff.timeIntervalSince1970)
-        buckets = buckets.mapValues { $0.filter { $0.key >= oldest } }.filter { !$0.value.isEmpty }
+        let oldestMonthly = Int(now.timeIntervalSince1970) - 32 * 86_400
+        for key in Array(buckets.keys) {
+            let cutoff = key.hasSuffix(":" + QuotaPeriod.month.rawValue) ? oldestMonthly : oldest
+            buckets[key] = buckets[key]?.filter { $0.key >= cutoff }
+            if buckets[key]?.isEmpty == true { buckets.removeValue(forKey: key) }
+        }
         deliveredResets = deliveredResets.filter { $0.value >= cutoff }
         seededThrough = seededThrough.filter { $0.value >= cutoff }
     }

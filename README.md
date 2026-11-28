@@ -1,10 +1,10 @@
 # YUsage
 
-YUsage 是一个原生 macOS 菜单栏工具，查看本机 Codex、Claude Code 和 Antigravity 的额度与重置时间。
+YUsage 是一个原生 macOS 工具，在菜单栏查看 Agent 额度、重置时间与发卡消息。
 
-菜单栏用一对 22 点方框显示额度与重置倒计时。前台是 Codex、Claude 或 Antigravity 桌面应用时，菜单栏显示该 Agent。切到其他应用后恢复所选的显示方式，单格轮询每 12 秒切换。未读重置卡预告或到账消息会在对应方框左侧显示粉色票券，打开该 Agent 的卡片记录即可清除提示。
+菜单栏用 22 点方框显示额度。有色边框长度表示剩余比例，框内实心像素表示距离重置的小时或天数。前台是已启用额度监控的 Agent 桌面应用时，菜单栏显示该 Agent。切到其他应用后恢复所选的显示方式，单格轮询每 12 秒切换。未读重置卡预告或到账消息会在对应方框左侧显示粉色票券，打开卡片记录即可清除提示。
 
-主面板用横向热力图，可切换方块、实心圆、拼豆环。每个 Agent 的重置与发放到账使用独立铃铛。
+主窗口有「额度一览」和「Agent 与登录」侧栏。额度一览用有色数字显示当前余量，横向热力图用色深记录各时段消耗，可切换方块、实心圆、拼豆环。重置时间单独占一行，已确认重置和未读发卡消息显示为大字卡片。每个 Agent 的重置与发放到账使用独立铃铛。
 
 ## 启动
 
@@ -13,7 +13,7 @@ sh scripts/build-app.sh
 open .build/YUsage.app
 ```
 
-需要 macOS 14 或以上及 Swift 6 工具链。构建在本机生成带临时签名的 `.app`，菜单栏图标可打开面板。齿轮菜单内有通知测试和退出。
+需要 macOS 14 或以上及 Swift 6 工具链。构建在本机生成带临时签名的 `.app`。点菜单栏图标打开快捷面板，再点右上角的窗口按钮打开主窗口。齿轮菜单内有登录管理、通知测试和退出。
 
 ## 本机数据
 
@@ -22,8 +22,14 @@ open .build/YUsage.app
 | Codex | 已登录的 Codex App Server。按实际周期长度识别窗口，同时读取账号报告的重置卡库存。 |
 | Claude Code | 优先用现有 Claude Code 登录读取 OAuth 用量；也可读取 Claude Code 状态栏提供的 `rate_limits`。缺少实时登录时显示 Claude Desktop 保留的最近快照与更新时间。 |
 | Antigravity | 从 Antigravity CLI 的只读 `/quota` 和 `/credits` 读取模型额度和 AI 积分。需要至少 1.1.11 版 CLI。 |
+| Cursor | 用本机 Cursor 桌面登录查询该账号的订阅额度与实际周期。CLI 登录状态单独检测。 [鉴权说明](https://prod.cursor.com/docs/cli/reference/authentication) |
+| Grok Build | 通过已登录的 Grok CLI 查询订阅额度与实际周期。 [Grok CLI 文档](https://docs.x.ai/build/overview) |
+| OpenCode、Kimi Code、DeepSeek TUI | 检测本机鉴权配置，提供各自的登录或配置命令。 |
+| GitHub Copilot | 检测桌面应用，登录状态可在客户端查看。 [GitHub Copilot 桌面应用](https://github.com/github/app) |
 
-系统通知由面板按钮授予权限。额度到点时先显示待确认，源数据进入新周期后再提示。热力图每五分钟或三小时一格，记录相邻本机观察中的实际额度消耗。首次使用会逐步积累历史，空白格可悬停查看观测状态。
+登录在对应客户端完成。主窗口可重新检测本机连接、打开桌面应用或复制 CLI 登录命令。额度读取、重新授权与停用监控可分别操作。
+
+系统通知由面板按钮授予权限。额度到点时先显示待确认，源数据进入新周期后再提示。5 小时、周、月热力图分别按五分钟、三小时、十二小时分格，记录相邻本机观察的实际额度消耗。首次使用会逐步积累历史，空白格可悬停查看观测状态。
 
 如果 Claude Code 现有状态栏已接入，`.build/YUsage.app/Contents/MacOS/YUsage --capture-claude-statusline` 可放在现有状态栏命令的管道前端。它只保存额度字段，并将原始 stdin 传给后续命令。App 启动时读取 `~/Library/Application Support/YUsage` 中的本机状态。
 

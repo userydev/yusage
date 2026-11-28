@@ -45,6 +45,52 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertNil(groups[1].windows[.fiveHours])
     }
 
+    func testCursorUsesPlanPercentageAndActualCycleDates() throws {
+        let end = start.addingTimeInterval(7 * 86_400)
+        let fixture = Data("""
+            {"billingCycleStart":"\(Int(start.timeIntervalSince1970 * 1000))",
+             "billingCycleEnd":\(Int(end.timeIntervalSince1970 * 1000)),
+             "planUsage":{"totalPercentUsed":27.5,"percentUsed":6}}
+            """.utf8)
+        let report = try SubscriptionProvider.cursor(fixture, account: "fixture-account", at: start)
+        let group = try XCTUnwrap(report.reading?.groups.first)
+        XCTAssertEqual(report.login, .authenticated)
+        XCTAssertEqual(Agent.cursor.periods(in: group), [.week])
+        XCTAssertEqual(group.windows[.week]?.remaining, 72.5)
+        XCTAssertEqual(group.windows[.week]?.resetAt, end)
+    }
+
+    func testGrokBillingRetainsWeeklyAndMonthlyPeriods() throws {
+        let fixture = Data(#"""
+            {"jsonrpc":"2.0","id":2,"result":{"config":{"creditUsagePercent":21,
+                "currentPeriod":{"start":"2026-11-24T05:43:24.472+00:00","end":"2026-12-01T05:43:24.472+00:00"}}}}
+            """#.utf8)
+        let report = try SubscriptionProvider.grok(fixture, at: start)
+        let group = try XCTUnwrap(report.reading?.groups.first)
+        XCTAssertEqual(report.login, .authenticated)
+        XCTAssertEqual(Agent.grok.periods(in: group), [.week])
+        XCTAssertEqual(group.windows[.week]?.remaining, 79)
+        XCTAssertNotNil(group.windows[.week]?.resetAt)
+
+        let monthly = Data(#"""
+            {"result":{"config":{"creditUsagePercent":11,
+                "billingPeriodStart":"2026-10-24T05:43:24Z","billingPeriodEnd":"2026-11-24T05:43:24Z"}}}
+            """#.utf8)
+        let monthGroup = try XCTUnwrap(SubscriptionProvider.grok(monthly, at: start).reading?.groups.first)
+        XCTAssertEqual(Agent.grok.periods(in: monthGroup), [.month])
+        XCTAssertEqual(monthGroup.windows[.month]?.remaining, 89)
+    }
+
+    func testConnectedAccountWithoutRecognizedPeriodDoesNotInventQuota() throws {
+        let data = Data(#"{"planUsage":{"totalPercentUsed":23}}"#.utf8)
+        let report = try SubscriptionProvider.cursor(data, account: "fixture-account", at: start)
+        XCTAssertEqual(report.login, .authenticated)
+        XCTAssertEqual(report.issue, .noWindows)
+        XCTAssertNil(report.reading)
+        XCTAssertTrue(Agent.cursor.periods(in: nil).isEmpty)
+        XCTAssertFalse(Agent.opencode.monitorsQuota)
+    }
+
     func testClaudeStatusLineAndDesktopCacheHaveDifferentFidelity() throws {
         let live = Data(#"{"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":1796000200}}}"#.utf8)
         let reading = try XCTUnwrap(ProviderDecoders.claudeStatusLine(live, at: start))
@@ -101,6 +147,7 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertTrue(ledger.record(refill, now: refill.capturedAt).isEmpty)
         let persisted = try JSONEncoder().encode(ledger)
         var restored = try JSONDecoder().decode(QuotaLedger.self, from: persisted)
+        XCTAssertEqual(restored.lastResets?[.codex]?.observedAt, refill.capturedAt)
         XCTAssertTrue(restored.record(refill, now: refill.capturedAt).isEmpty)
     }
 
@@ -161,7 +208,8 @@ final class YUsageCoreTests: XCTestCase {
         let supported: [(String, Agent)] = [
             ("com.openai.codex", .codex),
             ("com.anthropic.claudefordesktop", .claude),
-            ("com.google.antigravity", .antigravity)
+            ("com.google.antigravity", .antigravity),
+            ("com.todesktop.230313mzl4w4u92", .cursor)
         ]
         for (bundle, agent) in supported {
             XCTAssertTrue(selection.setFrontmost(bundleIdentifier: bundle, now: start))
@@ -172,6 +220,15 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertTrue(selection.setFrontmost(bundleIdentifier: "com.google.antigravity.helper", now: start))
         XCTAssertEqual(selection.agents(mode: .pinned, pinned: [.claude, .codex], pendingEvent: .codex), [.claude, .codex])
         XCTAssertEqual(selection.agents(mode: .events, pinned: [.claude, .codex], pendingEvent: .antigravity), [.antigravity])
+    }
+
+    func testDisabledAgentIsExcludedFromForegroundAndFallbacks() {
+        var selection = MenuSelection()
+        selection.setFrontmost(bundleIdentifier: "com.todesktop.230313mzl4w4u92", now: start)
+        for mode in MenuMode.allCases {
+            XCTAssertEqual(selection.agents(mode: mode, pinned: [.cursor], pendingEvent: .cursor, eligible: [.grok]), [.grok])
+            XCTAssertTrue(selection.agents(mode: mode, pinned: [.cursor], pendingEvent: .cursor, eligible: []).isEmpty)
+        }
     }
 
     func testRotationUsesTwelveSecondsAndResumesAfterFrontmostOverride() {

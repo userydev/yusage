@@ -81,6 +81,12 @@ public struct CreditAnnouncement: Codable, Identifiable, Sendable {
         case .codex: ["openai.com", "help.openai.com", "learn.chatgpt.com", "developers.openai.com"]
         case .claude: ["anthropic.com", "www.anthropic.com", "claude.com", "support.claude.com", "code.claude.com"]
         case .antigravity: ["antigravity.google", "support.google.com", "blog.google", "one.google.com"]
+        case .cursor: ["cursor.com"]
+        case .grok: ["x.ai", "docs.x.ai", "grok.com"]
+        case .opencode: ["opencode.ai"]
+        case .kimi: ["kimi.com", "moonshot.ai"]
+        case .copilot: ["github.com", "github.blog"]
+        case .deepseek: ["deepseek.com"]
         }
         return sourceURL.scheme == "https" && hosts.contains(sourceURL.host ?? "")
             && sourceURL.user == nil && sourceURL.password == nil && sourceURL.query == nil && sourceURL.port == nil
