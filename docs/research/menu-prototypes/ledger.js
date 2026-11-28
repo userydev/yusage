@@ -20,20 +20,25 @@
   const slots = { five: '5 小时', week: '周' };
   const slotKeys = Object.keys(slots);
   const windows = { five: { cells: 5, minutes: 60 }, week: { cells: 7, minutes: 1440 } };
-  const quotaGridSide = 5;
-  const quotaGridCells = quotaGridSide ** 2;
-  const shadesPerCell = 100 / quotaGridCells;
-  const quotaCells = '<span class="yl-cell yl-mosaic-cell"></span>'.repeat(quotaGridCells);
-  const heatRows = 6;
+  const heatRows = 4;
   const heatWindows = {
-    five: { columns: 5, minutes: 10, span: '近 5 小时', interval: '10 分钟', caption: '10 分/格' },
-    week: { columns: 7, minutes: 240, span: '近 7 天', interval: '4 小时', caption: '4 时/格' }
+    five: { columns: 15, minutes: 5, span: '近 5 小时', interval: '5 分钟', caption: '5 分/格' },
+    week: { columns: 14, minutes: 180, span: '近 7 天', interval: '3 小时', caption: '3 时/格' }
   };
   // Each group is one chronological column of example activity levels.
   const activity = {
-    codex: { five: '000100 020003 121001 104241 243134', week: '000010 100010 200021 001202 312120 023204 442231' },
-    claude: { five: '000003 010410 130221 042132 343442', week: '100000 000002 021000 013021 120010 040102 324023' },
-    ag: { five: '010000 100020 033012 140321 213430', week: '000003 200010 120011 031020 142320 324012 434243' }
+    codex: {
+      five: '0000 0010 0400 0001 0100 0012 2100 0001 2010 0020 0300 1240 0321 2430 0124',
+      week: '0000 0001 0010 1001 0200 0012 0110 0012 3201 0103 2314 0030 1234 0132'
+    },
+    claude: {
+      five: '0001 0020 1000 0103 0020 3001 1200 0311 2140 0023 1244 2431 0432 3434 4434',
+      week: '0010 0000 0120 2010 1200 0330 1010 2100 1042 0320 2012 0240 0132 0341'
+    },
+    ag: {
+      five: '0100 0001 0120 0000 1040 0210 2300 0140 0123 1200 0031 1420 0214 2341 0342',
+      week: '0000 0100 0201 0100 3010 0230 0130 3004 1230 0244 1432 2034 4134 4423'
+    }
   };
   const sampleRate = [0, 100, 300, 650, 1100];
   const tokenCount = new Intl.NumberFormat('zh-CN');
@@ -43,6 +48,7 @@
   const eventPicker = demo.querySelector('[name="event"]');
   const inspector = demo.querySelector('[data-inspect]');
   const panel = root.querySelector('.yl-panel');
+  const shapeOptions = Array.from(panel.querySelectorAll('[data-shape]'));
   const notice = root.querySelector('[data-notice]');
   const live = root.querySelector('[data-live]');
   const modeRoot = root.querySelector('[data-modes]');
@@ -58,7 +64,7 @@
   let noticeTimer, refreshTimer, revealTimer, resetReveal;
   let activeMode;
 
-  function initial() {
+  function initial(pixelShape = 'square') {
     const accounts = {};
     for (const a of agents) {
       accounts[a.id] = {
@@ -67,7 +73,7 @@
       };
     }
     return {
-      tick: 0, panelOpen: true, active: null, expanded: null,
+      tick: 0, panelOpen: true, active: null, expanded: null, pixelShape,
       target: 'claude', event: 'announce', accounts,
       pinned: ['codex', 'claude'], pool: agents.map(a => a.id), focus: 'codex', cycleId: 'claude'
     };
@@ -383,7 +389,7 @@
     if (state.target === id) motion(inspector.querySelector(target), key, 650);
     if (state.panelOpen) {
       const n = nodes.get(id);
-      const element = card ? n.summary.querySelector('.yl-ticket-mini') : n.metrics[effect.kind].reserve.querySelector('.yl-mosaic');
+      const element = card ? n.summary.querySelector('.yl-ticket-mini') : n.metrics[effect.kind].querySelector('.yl-value');
       motion(element, key, 650);
     }
   }
@@ -393,17 +399,16 @@
     row.className = 'yl-agent';
     row.dataset.id = meta.id;
     row.setAttribute('aria-labelledby', 'yl-name-' + meta.id);
-    const metric = (key, view) => {
+    const metric = key => {
       const heat = heatWindows[key];
-      const graphic = view === 'reserve'
-        ? `<div class="yl-mosaic" aria-hidden="true">${quotaCells}</div>`
-        : `<div class="yl-heatmap" style="--heat-columns:${heat.columns}" role="img">
-          ${'<span class="yl-cell yl-heat-cell"></span>'.repeat(heat.columns * heatRows)}</div>
-          <span class="yl-interval">${heat.caption}</span>`;
       return `<div class="yl-metric" data-win="${key}" role="group" aria-label="${slots[key]}额度">
       <div class="yl-readout">
         <span class="yl-window-label">${slots[key]}额度</span>
-        <div class="yl-graphic">${graphic}</div>
+        <div class="yl-graphic">
+          <div class="yl-heatmap" style="--heat-columns:${heat.columns};--heat-rows:${heatRows}" role="img">
+            ${'<span class="yl-cell yl-heat-cell"></span>'.repeat(heat.columns * heatRows)}</div>
+          <div class="yl-axis"><time class="yl-axis-start"></time><span class="yl-interval">${heat.caption}</span><time class="yl-axis-end"></time></div>
+        </div>
         <div class="yl-figures">
           <div class="yl-remaining"><strong class="yl-value"></strong><span class="yl-remaining-label">剩余</span></div>
           <span class="yl-used-label"></span>
@@ -411,16 +416,11 @@
         <div class="yl-timing"><time class="yl-reset"></time><span class="yl-countdown"></span></div>
       </div></div>`;
     };
-    const variant = (view, title, legend) => `<div class="yl-variant" data-view="${view}" role="group" aria-label="${title}">
-      <div class="yl-view-caption yl-mobile-caption"><h3>${title}</h3><span>${legend}</span></div>
-      <div class="yl-metrics">${slotKeys.map(key => metric(key, view)).join('')}</div></div>`;
     row.innerHTML = `<div class="yl-agent-head">
       <div class="yl-identity"><span aria-hidden="true" class="yl-mark">${icon(meta.icon)}</span>
         <div><h2 id="yl-name-${meta.id}">${meta.name}</h2>${meta.id === 'ag' ? '<span class="yl-scope">Gemini 模型组</span>' : ''}</div></div>
       <span class="yl-state"><span class="yl-state-label"></span></span></div>
-      <div class="yl-comparison">
-      ${variant('reserve', '余量方阵', '有色剩余 · 空白已用')}
-      ${variant('heat', '时段热图', '时间从左往右 · 色深表示用量')}</div>
+      <div class="yl-metrics">${slotKeys.map(metric).join('')}</div>
       <div class="yl-account"><details class="yl-cards"><summary class="yl-summary cursor-interaction">
         <span class="yl-account-icon" aria-hidden="true"><span class="yl-empty-ticket">${icon('ticket')}</span><span class="yl-ticket-mini" hidden></span></span>
         <span class="yl-card-label">充值卡</span><strong class="yl-count"></strong><span class="yl-card-hint"></span><i class="yl-chevron" data-lucide="chevron-right" aria-hidden="true"></i>
@@ -431,12 +431,7 @@
     const summary = row.querySelector('summary');
     const bell = row.querySelector('.yl-bell');
     const n = { row, details, summary, bell, metrics: {} };
-    for (const key of slotKeys) {
-      n.metrics[key] = {
-        reserve: row.querySelector(`[data-view="reserve"] [data-win="${key}"]`),
-        heat: row.querySelector(`[data-view="heat"] [data-win="${key}"]`)
-      };
-    }
+    for (const key of slotKeys) n.metrics[key] = row.querySelector(`[data-win="${key}"]`);
     nodes.set(meta.id, n);
 
     summary.addEventListener('click', e => {
@@ -454,14 +449,23 @@
     });
   }
 
-  function renderHeatmap(map, id, key) {
+  function renderHeatmap(graphic, id, key) {
+    const map = graphic.querySelector('.yl-heatmap');
     const { columns, minutes, span, interval } = heatWindows[key];
     const length = columns * heatRows;
     const duration = minutes * minute;
     const nowBucket = Math.floor(now() / duration);
     if (map.dataset.bucket === String(nowBucket)) return;
     map.dataset.bucket = nowBucket;
-    map.setAttribute('aria-label', `${span}用量，每格 ${interval}，按列从早到近`);
+    map.setAttribute('aria-label', `${span}用量，每格 ${interval}，按列从左到右，列内从上到下`);
+
+    const dateFormatter = key === 'five' ? clock : day;
+    for (const [selector, bucket] of [['.yl-axis-start', nowBucket - length], ['.yl-axis-end', nowBucket]]) {
+      const time = graphic.querySelector(selector);
+      const date = new Date(bucket * duration);
+      time.dateTime = date.toISOString();
+      time.textContent = dateFormatter.format(date);
+    }
 
     const source = activity[id][key].replaceAll(' ', '');
     const sampleStart = Math.floor(base / duration) - length;
@@ -478,34 +482,27 @@
     });
   }
 
-  function renderMetric({ reserve, heat }, reading, key, id) {
+  function renderMetric(el, reading, key, id) {
     const { pct, at } = reading;
     const used = pct === null ? null : 100 - pct;
     const time = countdown(key, at);
-    reserve.querySelectorAll('.yl-mosaic-cell').forEach((cell, index) => {
-      const rowFromBottom = quotaGridSide - 1 - Math.floor(index / quotaGridSide);
-      const rank = rowFromBottom * quotaGridSide + index % quotaGridSide;
-      cell.dataset.shade = Math.max(0, Math.min(shadesPerCell, (pct ?? 0) - rank * shadesPerCell));
-    });
-    renderHeatmap(heat.querySelector('.yl-heatmap'), id, key);
+    renderHeatmap(el.querySelector('.yl-graphic'), id, key);
 
     const detail = time.phase === 'running' ? '剩 ' + durationLabel(time.remaining) : time.label;
     const usage = used === null ? '用量未知' : `剩余 ${pct}%，已用 ${used}%`;
     const date = at === null ? '' : day.format(at) === day.format(now()) ? '今天' : day.format(at);
     const resetLabel = at === null ? '' : `重置 ${date} ${clock.format(at)}`;
     const timing = resetLabel ? `${resetLabel}，${detail}` : detail;
-    for (const el of [reserve, heat]) {
-      el.dataset.level = level(pct);
-      el.dataset.timer = time.phase;
-      el.querySelector('.yl-value').innerHTML = pct === null ? '—' : `${pct}<small>%</small>`;
-      el.querySelector('.yl-used-label').textContent = used === null ? '用量未知' : `已用 ${used}%`;
-      const reset = el.querySelector('.yl-reset');
-      reset.hidden = at === null;
-      reset.textContent = resetLabel;
-      reset.dateTime = at === null ? '' : new Date(at).toISOString();
-      el.querySelector('.yl-countdown').textContent = detail;
-      el.setAttribute('aria-label', `${slots[key]}额度，${usage}，${timing}`);
-    }
+    el.dataset.level = level(pct);
+    el.dataset.timer = time.phase;
+    el.querySelector('.yl-value').innerHTML = pct === null ? '—' : `${pct}<small>%</small>`;
+    el.querySelector('.yl-used-label').textContent = used === null ? '用量未知' : `已用 ${used}%`;
+    const reset = el.querySelector('.yl-reset');
+    reset.hidden = at === null;
+    reset.textContent = resetLabel;
+    reset.dateTime = at === null ? '' : new Date(at).toISOString();
+    el.querySelector('.yl-countdown').textContent = detail;
+    el.setAttribute('aria-label', `${slots[key]}额度，${usage}，${timing}`);
   }
 
   function durationLabel(minutes) {
@@ -546,8 +543,16 @@
       `<li><span><span class="yl-source">${e.from}</span>${e.text}</span><time>${clock.format(base + e.tick * minute)}</time></li>`).join('');
   }
 
+  function renderShape() {
+    panel.dataset.pixelShape = state.pixelShape;
+    for (const button of shapeOptions) {
+      button.setAttribute('aria-pressed', String(button.dataset.shape === state.pixelShape));
+    }
+  }
+
   function render() {
     root.dataset.motion = prefs.motion ? 'on' : 'off';
+    renderShape();
     panel.hidden = !state.panelOpen;
     targetPicker.value = state.target;
     eventPicker.value = state.event;
@@ -661,7 +666,7 @@
       return { agent: m.name, status: signalFor(a).full, cards: inventory(m,a).total };
     });
     globalThis.openai?.setWidgetState?.({
-      modelContent: { design: '方框额度', mode: activeMode.dataset.variant, agents: statuses },
+      modelContent: { design: '横向热力图', mode: activeMode.dataset.variant, agents: statuses },
       privateContent: { version: 'square-ledger-1', state }
     })?.catch?.(() => {});
   }
@@ -676,6 +681,7 @@
     next.panelOpen = raw.panelOpen === true;
     next.active = next.panelOpen && findAgent(raw.active) ? raw.active : null;
     next.expanded = next.panelOpen && findAgent(raw.expanded) ? raw.expanded : null;
+    if (shapeOptions.some(button => button.dataset.shape === raw.pixelShape)) next.pixelShape = raw.pixelShape;
     if (findAgent(raw.target)) next.target = raw.target;
     if (Array.from(eventPicker.options).some(o => o.value === raw.event)) next.event = raw.event;
     for (const [key, max] of [['pinned', 2], ['pool', agents.length]]) {
@@ -733,6 +739,13 @@
   for (const section of modeSections) modeObserver.observe(section, { attributeFilter: ['hidden'] });
   document.addEventListener('visibilitychange', armRotation);
   root.querySelector('[data-close]').addEventListener('click', closePanel);
+  for (const button of shapeOptions) {
+    button.addEventListener('click', () => {
+      state.pixelShape = button.dataset.shape;
+      renderShape();
+      save();
+    });
+  }
   demo.addEventListener('change', () => {
     state.target = targetPicker.value; state.event = eventPicker.value;
     renderInspector(); save();
@@ -760,7 +773,7 @@
     }
     timers.clear();
     const panelOpen = state.panelOpen;
-    state = initial();
+    state = initial(state.pixelShape);
     state.panelOpen = panelOpen;
     render(); live.textContent = '已还原示例'; save();
   });

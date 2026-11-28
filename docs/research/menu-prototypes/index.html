@@ -10,7 +10,7 @@
   <style>
     html { color-scheme: light dark; }
     body { margin: 0; background: light-dark(#f0f0f5, #15161f); }
-    main { width: min(100% - 24px, 1024px); margin: clamp(12px, 5vh, 52px) auto; }
+    main { width: min(100% - 24px, 784px); margin: clamp(12px, 5vh, 52px) auto; }
     .prototype-switch { display: flex; justify-content: center; gap: 5px; margin: 0 0 10px; }
     .prototype-switch button { font: 600 12px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; color: light-dark(#505367,#bfc3d6); padding: 6px 10px; border: 1px solid transparent; border-radius: 4px; background: none; }
     .prototype-switch button[aria-pressed="true"] { color: light-dark(#5140a7,#c9bdff); border-color: light-dark(#ded9f1,#4d456d); background: light-dark(#eeebf8,#292739); }
@@ -94,9 +94,26 @@
           <button type="button" class="yl-collapse cursor-interaction" data-close>收起<span aria-hidden="true">⌃</span></button>
         </div>
       </header>
-      <div class="yl-comparison-head">
-        <div class="yl-view-caption"><h2>余量方阵</h2><span>有色剩余 · 空白已用</span></div>
-        <div class="yl-view-caption"><h2>时段热图</h2><span>从左往右是时间 · 用量越高，颜色越深</span></div>
+      <div class="yl-heat-options">
+        <div class="yl-intensity" role="img" aria-label="颜色越深，用量越高">
+          <span>用量低</span>
+          <div class="yl-intensity-steps" aria-hidden="true">
+            <span class="yl-cell" data-shade="0"></span><span class="yl-cell" data-shade="1"></span>
+            <span class="yl-cell" data-shade="2"></span><span class="yl-cell" data-shade="3"></span><span class="yl-cell" data-shade="4"></span>
+          </div>
+          <span>高</span>
+        </div>
+        <div class="yl-shapes" role="group" aria-label="热力图像素样式">
+          <button type="button" class="yl-shape cursor-interaction" data-shape="square" aria-pressed="true">
+            <span class="yl-swatch" aria-hidden="true"></span>方块
+          </button>
+          <button type="button" class="yl-shape cursor-interaction" data-shape="round" aria-pressed="false">
+            <span class="yl-swatch" aria-hidden="true"></span>圆形
+          </button>
+          <button type="button" class="yl-shape cursor-interaction" data-shape="bead" aria-pressed="false" aria-label="拼豆（环形）">
+            <span class="yl-swatch" aria-hidden="true"></span>拼豆
+          </button>
+        </div>
       </div>
       <div class="yl-rows" data-rows></div>
       <footer class="yl-foot"><span>示例数据</span><span>洛杉矶时间</span></footer>
