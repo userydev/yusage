@@ -51,7 +51,7 @@
       };
     }
     return {
-      tick: 0, panelOpen: false, active: null, expanded: null,
+      tick: 0, panelOpen: true, active: null, expanded: null,
       target: 'claude', event: 'announce', accounts,
       pinned: ['codex', 'claude'], pool: agents.map(a => a.id), focus: 'codex', cycleId: 'claude'
     };
@@ -176,9 +176,12 @@
     marker.dataset.used = used ?? 'unknown';
     marker.dataset.timer = time.phase;
     marker.style.setProperty('--stroke-gap', 100 - (used ?? 0));
+    const paint = marker.closest('[data-id]').dataset.id === 'ag' ? 'url(#yl-antigravity-ink)' : 'currentColor';
+    for (const path of marker.querySelectorAll('path')) path.setAttribute('stroke', paint);
     marker.querySelectorAll('.yl-pixel').forEach((pixel, i) => {
       const [x, y] = positions[i];
       pixel.dataset.solid = String(i >= empty);
+      pixel.dataset.row = (y - 4) / 5;
       pixel.setAttribute('transform', `translate(${x} ${y})`);
     });
     return time;
@@ -284,7 +287,7 @@
         const isSelected = state.panelOpen && state.active === meta.id;
         n.button.hidden = !shown.includes(meta.id);
         n.button.dataset.selected = String(isSelected);
-        n.button.setAttribute('aria-expanded', String(isSelected));
+        n.button.setAttribute('aria-expanded', String(state.panelOpen));
         const available = inventory(meta, a).total;
         const pending = unread(a);
         const cardText = '，充值卡 ' + available + ' 张' + (pending ? '，未读 ' + pending + ' 张' : '');
@@ -364,6 +367,7 @@
     const target = card ? '.yl-ticket-mini' : `[data-slot="${effect.kind}"]`;
     if (!menu.button.hidden) motion(menu.button.querySelector(target), key, 650);
     if (state.target === id) motion(inspector.querySelector(target), key, 650);
+    if (state.panelOpen) motion(nodes.get(id).row.querySelector(target), key, 650);
   }
 
   function buildAgent(meta) {
@@ -372,12 +376,16 @@
     row.dataset.id = meta.id;
     row.setAttribute('aria-labelledby', 'yl-name-' + meta.id);
     const metric = key => `<div class="yl-metric" data-win="${key}" role="group" aria-label="${slots[key]}额度">
-      <strong class="yl-value"></strong><span class="yl-meter" aria-hidden="true"><b></b></span><span class="yl-reset"></span></div>`;
+      <span class="yl-window-label">${slots[key]}额度剩余</span>
+      <div class="yl-readout">${squareMarkup(key)}<div class="yl-readout-text">
+        <strong class="yl-value"></strong><span class="yl-reset"></span>
+      </div></div></div>`;
     row.innerHTML = `<div class="yl-metrics">
       <div class="yl-identity"><span aria-hidden="true" class="yl-mark">${icon(meta.icon)}</span><div><h2 id="yl-name-${meta.id}">${meta.name}</h2><span class="yl-state">${meta.id === 'ag' ? '<span class="yl-scope">Gemini</span>' : ''}<span class="yl-state-label"></span></span></div></div>
       ${metric('five')}${metric('week')}</div>
       <div class="yl-account"><details class="yl-cards"><summary class="yl-summary cursor-interaction">
-        ${icon('ticket')}<span>充值卡</span><strong class="yl-count"></strong><span class="yl-card-hint"></span><i class="yl-chevron" data-lucide="chevron-right" aria-hidden="true"></i>
+        <span class="yl-account-icon" aria-hidden="true"><span class="yl-empty-ticket">${icon('ticket')}</span><span class="yl-ticket-mini" hidden></span></span>
+        <span>充值卡</span><strong class="yl-count"></strong><span class="yl-card-hint"></span><i class="yl-chevron" data-lucide="chevron-right" aria-hidden="true"></i>
       </summary><div class="yl-log"><div class="yl-log-top"><strong>${meta.name} · 卡片记录</strong><span data-expiry></span></div><ul class="yl-history"></ul></div></details>
       <button type="button" class="yl-bell cursor-interaction"></button></div>`;
     rows.append(row);
@@ -406,7 +414,7 @@
   function renderMetric(el, reading, key) {
     const { pct, at } = reading;
     el.dataset.level = level(pct);
-    el.style.setProperty('--fill', (pct ?? 0) / 100);
+    readSquare(el.querySelector('.yl-quota'), reading, key);
     el.querySelector('.yl-value').innerHTML = pct === null ? '—' : `${pct}<small>%</small>`;
     el.querySelector('.yl-reset').textContent = resetLabel(at);
     el.setAttribute('aria-label', `${slots[key]}额度，${pct === null ? '读数未知' : '剩余 ' + pct + '%'}，${at === null ? '重置时间未知' : '常规重置 ' + resetLabel(at)}`);
@@ -425,6 +433,8 @@
     const freshNotice = account.announcedAt > 0 && !account.readAnnouncement;
     const hint = n.row.querySelector('.yl-card-hint');
     n.row.querySelector('.yl-count').textContent = total + ' 张';
+    markTicket(n.summary.querySelector('.yl-ticket-mini'), total, added);
+    n.summary.querySelector('.yl-empty-ticket').hidden = total > 0;
     hint.dataset.kind = added ? 'credit' : 'normal';
     hint.textContent = added ? `新到账 ${added} 张` : freshNotice ? '官方发卡公告 · 未读' : firstExpiry ? day.format(firstExpiry) + ' 到期' : '暂无可用卡';
     n.summary.setAttribute('aria-label', `${meta.name} 的充值卡，库存 ${total} 张，${hint.textContent}`);
@@ -653,7 +663,10 @@
       for (const [key,timer] of Object.entries(animations)) { clearTimeout(timer); delete element.dataset[key]; }
     }
     timers.clear();
-    state = initial(); render(); live.textContent = '已还原示例'; save();
+    const panelOpen = state.panelOpen;
+    state = initial();
+    state.panelOpen = panelOpen;
+    render(); live.textContent = '已还原示例'; save();
   });
   root.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !state.panelOpen || demo.contains(e.target)) return;
