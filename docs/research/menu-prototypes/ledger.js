@@ -20,6 +20,20 @@
   const slots = { five: '5 小时', week: '周' };
   const slotKeys = Object.keys(slots);
   const windows = { five: { cells: 5, minutes: 60 }, week: { cells: 7, minutes: 1440 } };
+  const quotaGridSide = 5;
+  const quotaGridCells = quotaGridSide ** 2;
+  const shadesPerCell = 100 / quotaGridCells;
+  const quotaCells = '<span class="yl-mosaic-cell"></span>'.repeat(quotaGridCells);
+  // Add one percentage point per step. Neighboring cells start filling before the earlier ones reach full shade.
+  const quotaSteps = Array.from({ length: 100 }, (_, index) => {
+    const cell = Math.floor(index / shadesPerCell);
+    const row = Math.floor(cell / quotaGridSide);
+    const column = cell % quotaGridSide;
+    const shade = index % shadesPerCell;
+    const fromBottom = quotaGridSide - 1 - row;
+    const order = 4 * fromBottom + 2 * column + (row + 2 * column) % 3 + 4 * shade;
+    return { cell, order };
+  }).sort((a, b) => a.order - b.order);
   const cardLifetime = 3 * 1440;
   const demo = root.querySelector('[data-demo]');
   const targetPicker = demo.querySelector('[name="target"]');
@@ -366,7 +380,7 @@
     if (state.target === id) motion(inspector.querySelector(target), key, 650);
     if (state.panelOpen) {
       const n = nodes.get(id);
-      const element = card ? n.summary.querySelector('.yl-ticket-mini') : n.metrics[effect.kind].querySelector('.yl-meter');
+      const element = card ? n.summary.querySelector('.yl-ticket-mini') : n.metrics[effect.kind].querySelector('.yl-mosaic');
       motion(element, key, 650);
     }
   }
@@ -377,11 +391,14 @@
     row.dataset.id = meta.id;
     row.setAttribute('aria-labelledby', 'yl-name-' + meta.id);
     const metric = key => `<div class="yl-metric" data-win="${key}" role="group" aria-label="${slots[key]}额度">
-      <div class="yl-window-caption">
-        <span class="yl-window-label">${slots[key]}额度</span><span class="yl-used-label"></span>
+      <div class="yl-readout">
+        <div class="yl-mosaic" aria-hidden="true">${quotaCells}</div>
+        <div class="yl-figures">
+          <span class="yl-window-label">${slots[key]}额度</span>
+          <div class="yl-remaining"><strong class="yl-value"></strong><span class="yl-remaining-label">剩余</span></div>
+          <span class="yl-used-label"></span>
+        </div>
       </div>
-      <div class="yl-readout"><strong class="yl-value"></strong><span class="yl-remaining-label">剩余</span></div>
-      <div class="yl-meter" aria-hidden="true"><span class="yl-meter-used"></span></div>
       <div class="yl-timing"><time class="yl-reset"></time><span class="yl-countdown"></span></div></div>`;
     row.innerHTML = `<div class="yl-agent-head">
       <div class="yl-identity"><span aria-hidden="true" class="yl-mark">${icon(meta.icon)}</span>
@@ -423,7 +440,11 @@
     const time = countdown(key, at);
     el.dataset.level = level(pct);
     el.dataset.timer = time.phase;
-    el.style.setProperty('--usage-fill', (used ?? 0) / 100);
+    const shades = Array(quotaGridCells).fill(0);
+    for (let i = 0; i < (used ?? 0); i++) shades[quotaSteps[i].cell]++;
+    el.querySelectorAll('.yl-mosaic-cell').forEach((cell, index) => {
+      cell.dataset.shade = shades[index];
+    });
     el.querySelector('.yl-value').innerHTML = pct === null ? '—' : `${pct}<small>%</small>`;
     el.querySelector('.yl-used-label').textContent = used === null ? '用量未知' : `已用 ${used}%`;
     const reset = el.querySelector('.yl-reset');
