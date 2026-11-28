@@ -173,18 +173,28 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         popover.performClose(nil)
         workspaceNavigation.select(route)
         if workspace == nil {
+            let initialSize = NSSize(width: 920, height: 715)
+            let minimumSize = NSSize(width: 850, height: 480)
+            let frameName = NSWindow.FrameAutosaveName("YUsageWorkspace")
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 920, height: 715),
+                contentRect: NSRect(origin: .zero, size: initialSize),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
             )
             window.title = "YUsage"
             window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(rootView: WorkspacePanel(
+            let host = NSHostingController(rootView: WorkspacePanel(
                 store: store, navigation: workspaceNavigation
             ))
-            window.contentMinSize = NSSize(width: 850, height: 480)
-            if !window.setFrameUsingName("YUsageWorkspace") { window.center() }
-            window.setFrameAutosaveName("YUsageWorkspace")
+            host.sizingOptions = []
+            window.contentViewController = host
+            let restored = window.setFrameUsingName(frameName)
+            let contentSize = window.contentRect(forFrameRect: window.frame).size
+            window.contentMinSize = minimumSize
+            if !restored || contentSize.width < minimumSize.width || contentSize.height < minimumSize.height {
+                window.setContentSize(initialSize)
+                window.center()
+            }
+            window.setFrameAutosaveName(frameName)
             workspace = window
         }
         NSApp.activate()
