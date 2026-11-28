@@ -10,7 +10,6 @@
   const fmt = (locale, options) => new Intl.DateTimeFormat(locale, { ...zone, ...options });
   const clock = fmt('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const day = fmt('en-US', { month: '2-digit', day: '2-digit' });
-  const weekday = fmt('zh-CN', { weekday: 'short' });
   const win = (pct, at) => ({ pct, at });
   const agents = [
     { id: 'codex', name: 'Codex', icon: 'square-terminal', five: win(74, local('2026-11-28T17:00')), week: win(42, local('2026-12-01T09:00')), cards: 1, expiry: local('2026-12-05T23:59'), newExpiry: local('2026-11-30T14:00') },
@@ -58,8 +57,6 @@
   }
   let state = initial();
   const now = () => base + state.tick * minute;
-  const resetLabel = at => at === null ? '时间未知' :
-    (day.format(at) === day.format(now()) ? '今天' : weekday.format(at)) + ' ' + clock.format(at);
   const expiryLabel = at => day.format(at) + ' ' + clock.format(at);
   const icon = name => `<i data-lucide="${name}" aria-hidden="true"></i>`;
   const liveReceipts = a => a.receipts.filter(receipt => receipt.until > state.tick);
@@ -164,7 +161,7 @@
     const steps = Math.ceil(remaining / minutes);
     const label = key === 'five' && remaining < 60 ? '剩 ' + remaining + ' 分钟'
       : '≤' + steps + (key === 'five' ? ' 小时' : ' 天') + '重置';
-    return { count: Math.min(cells, steps), phase: 'running', label };
+    return { count: Math.min(cells, steps), phase: 'running', label, remaining };
   }
 
   function readSquare(marker, reading, key) {
@@ -367,7 +364,11 @@
     const target = card ? '.yl-ticket-mini' : `[data-slot="${effect.kind}"]`;
     if (!menu.button.hidden) motion(menu.button.querySelector(target), key, 650);
     if (state.target === id) motion(inspector.querySelector(target), key, 650);
-    if (state.panelOpen) motion(nodes.get(id).row.querySelector(target), key, 650);
+    if (state.panelOpen) {
+      const n = nodes.get(id);
+      const element = card ? n.summary.querySelector('.yl-ticket-mini') : n.metrics[effect.kind].querySelector('.yl-meter');
+      motion(element, key, 650);
+    }
   }
 
   function buildAgent(meta) {
@@ -376,16 +377,21 @@
     row.dataset.id = meta.id;
     row.setAttribute('aria-labelledby', 'yl-name-' + meta.id);
     const metric = key => `<div class="yl-metric" data-win="${key}" role="group" aria-label="${slots[key]}额度">
-      <span class="yl-window-label">${slots[key]}额度剩余</span>
-      <div class="yl-readout">${squareMarkup(key)}<div class="yl-readout-text">
-        <strong class="yl-value"></strong><span class="yl-reset"></span>
-      </div></div></div>`;
-    row.innerHTML = `<div class="yl-metrics">
-      <div class="yl-identity"><span aria-hidden="true" class="yl-mark">${icon(meta.icon)}</span><div><h2 id="yl-name-${meta.id}">${meta.name}</h2><span class="yl-state">${meta.id === 'ag' ? '<span class="yl-scope">Gemini</span>' : ''}<span class="yl-state-label"></span></span></div></div>
+      <div class="yl-window-caption">
+        <span class="yl-window-label">${slots[key]}额度</span><span class="yl-used-label"></span>
+      </div>
+      <div class="yl-readout"><strong class="yl-value"></strong><span class="yl-remaining-label">剩余</span></div>
+      <div class="yl-meter" aria-hidden="true"><span class="yl-meter-used"></span></div>
+      <div class="yl-timing"><time class="yl-reset"></time><span class="yl-countdown"></span></div></div>`;
+    row.innerHTML = `<div class="yl-agent-head">
+      <div class="yl-identity"><span aria-hidden="true" class="yl-mark">${icon(meta.icon)}</span>
+        <div><h2 id="yl-name-${meta.id}">${meta.name}</h2>${meta.id === 'ag' ? '<span class="yl-scope">Gemini 模型组</span>' : ''}</div></div>
+      <span class="yl-state"><span class="yl-state-label"></span></span></div>
+      <div class="yl-metrics">
       ${metric('five')}${metric('week')}</div>
       <div class="yl-account"><details class="yl-cards"><summary class="yl-summary cursor-interaction">
         <span class="yl-account-icon" aria-hidden="true"><span class="yl-empty-ticket">${icon('ticket')}</span><span class="yl-ticket-mini" hidden></span></span>
-        <span>充值卡</span><strong class="yl-count"></strong><span class="yl-card-hint"></span><i class="yl-chevron" data-lucide="chevron-right" aria-hidden="true"></i>
+        <span class="yl-card-label">充值卡</span><strong class="yl-count"></strong><span class="yl-card-hint"></span><i class="yl-chevron" data-lucide="chevron-right" aria-hidden="true"></i>
       </summary><div class="yl-log"><div class="yl-log-top"><strong>${meta.name} · 卡片记录</strong><span data-expiry></span></div><ul class="yl-history"></ul></div></details>
       <button type="button" class="yl-bell cursor-interaction"></button></div>`;
     rows.append(row);
@@ -413,11 +419,32 @@
 
   function renderMetric(el, reading, key) {
     const { pct, at } = reading;
+    const used = pct === null ? null : 100 - pct;
+    const time = countdown(key, at);
     el.dataset.level = level(pct);
-    readSquare(el.querySelector('.yl-quota'), reading, key);
+    el.dataset.timer = time.phase;
+    el.style.setProperty('--usage-fill', (used ?? 0) / 100);
     el.querySelector('.yl-value').innerHTML = pct === null ? '—' : `${pct}<small>%</small>`;
-    el.querySelector('.yl-reset').textContent = resetLabel(at);
-    el.setAttribute('aria-label', `${slots[key]}额度，${pct === null ? '读数未知' : '剩余 ' + pct + '%'}，${at === null ? '重置时间未知' : '常规重置 ' + resetLabel(at)}`);
+    el.querySelector('.yl-used-label').textContent = used === null ? '用量未知' : `已用 ${used}%`;
+    const reset = el.querySelector('.yl-reset');
+    reset.hidden = at === null;
+    if (at !== null) {
+      const date = day.format(at) === day.format(now()) ? '今天' : day.format(at);
+      reset.textContent = '重置 ' + date + ' ' + clock.format(at);
+      reset.dateTime = new Date(at).toISOString();
+    }
+    const detail = time.phase === 'running' ? '剩 ' + durationLabel(time.remaining) : time.label;
+    el.querySelector('.yl-countdown').textContent = detail;
+    const usage = used === null ? '用量未知' : `剩余 ${pct}%，已用 ${used}%`;
+    const timing = at === null ? detail : reset.textContent + '，' + detail;
+    el.setAttribute('aria-label', `${slots[key]}额度，${usage}，${timing}`);
+  }
+
+  function durationLabel(minutes) {
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor(minutes / 60) % 24;
+    const rest = minutes % 60;
+    return [days && days + ' 天', hours && hours + ' 时', rest && rest + ' 分'].filter(Boolean).join(' ');
   }
   function inventory(meta, account) {
     const initial = meta.expiry !== null && meta.expiry > now() ? meta.cards : 0;
@@ -436,7 +463,8 @@
     markTicket(n.summary.querySelector('.yl-ticket-mini'), total, added);
     n.summary.querySelector('.yl-empty-ticket').hidden = total > 0;
     hint.dataset.kind = added ? 'credit' : 'normal';
-    hint.textContent = added ? `新到账 ${added} 张` : freshNotice ? '官方发卡公告 · 未读' : firstExpiry ? day.format(firstExpiry) + ' 到期' : '暂无可用卡';
+    hint.textContent = added ? `新到账 ${added} 张` : freshNotice ? '官方发卡公告 · 未读' :
+      firstExpiry ? '最早到期 ' + expiryLabel(firstExpiry).replace(' ', '\u00a0') : '暂无可用卡';
     n.summary.setAttribute('aria-label', `${meta.name} 的充值卡，库存 ${total} 张，${hint.textContent}`);
     n.details.open = state.panelOpen && state.expanded === meta.id;
     n.row.querySelector('[data-expiry]').textContent = firstExpiry ? '最早 ' + expiryLabel(firstExpiry) + ' 到期' : '无到期卡';
