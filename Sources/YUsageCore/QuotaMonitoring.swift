@@ -1,0 +1,176 @@
+import Foundation
+
+public struct HeatTile: Identifiable, Sendable {
+    public let start: Date
+    public let end: Date
+    public let usedPoints: Double?
+    public var id: Date { start }
+
+    public var intensity: Int? {
+        guard let usedPoints else { return nil }
+        switch usedPoints {
+        case 6...: return 4
+        case 3...: return 3
+        case 1...: return 2
+        case 0.000_001...: return 1
+        default: return 0
+        }
+    }
+}
+
+public struct QuotaLedger: Codable, Sendable {
+    public private(set) var readings: [Agent: QuotaReading] = [:]
+    private var buckets: [String: [Int: Double]] = [:]
+    private var deliveredResets: [String: Date] = [:]
+    private var seededThrough: [String: Date] = [:]
+
+    public init() {}
+
+    public mutating func record(_ reading: QuotaReading, now: Date) -> [UsageNotice] {
+        let previous = readings[reading.agent]
+        if let previous, previous.capturedAt >= reading.capturedAt { return [] }
+        readings[reading.agent] = reading
+        guard let previous, sameSource(previous, reading) else { return [] }
+        addMeasurements(from: previous, to: reading)
+        prune(now: now)
+        guard reading.source.canConfirmReset, !reading.isStale(at: now) else { return [] }
+        return resetNotices(from: previous, to: reading)
+    }
+
+    public mutating func seed(_ history: [QuotaReading], now: Date) {
+        let sorted = history.sorted { $0.capturedAt < $1.capturedAt }
+        for (previous, current) in zip(sorted, sorted.dropFirst()) where sameSource(previous, current) {
+            let key = scope(current)
+            guard current.capturedAt > (seededThrough[key] ?? .distantPast) else { continue }
+            addMeasurements(from: previous, to: current)
+            seededThrough[key] = current.capturedAt
+        }
+        if let latest = sorted.last, sameSourceIfPresent(latest, readings[latest.agent]),
+           readings[latest.agent].map({ $0.capturedAt < latest.capturedAt }) ?? true {
+            readings[latest.agent] = latest
+        }
+        prune(now: now)
+    }
+
+    public func heatmap(for reading: QuotaReading?, group: String, period: QuotaPeriod, now: Date) -> [HeatTile] {
+        let sample = reading.flatMap { buckets[key($0, group: group, period: period)] } ?? [:]
+        let seconds = period.bucketMinutes * 60
+        let latest = bucketStart(now, seconds: seconds)
+        let total = period.columns * QuotaPeriod.rows
+        return (0..<total).map { index in
+            let start = latest - (total - 1 - index) * seconds
+            return HeatTile(
+                start: Date(timeIntervalSince1970: Double(start)),
+                end: min(now, Date(timeIntervalSince1970: Double(start + seconds))),
+                usedPoints: sample[start]
+            )
+        }
+    }
+
+    private func sameSource(_ a: QuotaReading, _ b: QuotaReading) -> Bool {
+        a.agent == b.agent && a.source == b.source && a.account == b.account
+    }
+
+    private func sameSourceIfPresent(_ reading: QuotaReading, _ old: QuotaReading?) -> Bool {
+        old.map { sameSource(reading, $0) } ?? true
+    }
+
+    private func scope(_ reading: QuotaReading) -> String {
+        [reading.agent.rawValue, reading.source.rawValue, reading.account].joined(separator: ":")
+    }
+
+    private func key(_ reading: QuotaReading, group: String, period: QuotaPeriod) -> String {
+        scope(reading) + ":" + group + ":" + period.rawValue
+    }
+
+    private func bucketStart(_ time: Date, seconds: Int) -> Int {
+        Int(floor(time.timeIntervalSince1970 / Double(seconds))) * seconds
+    }
+
+    private mutating func addMeasurements(from previous: QuotaReading, to current: QuotaReading) {
+        let gap = current.capturedAt.timeIntervalSince(previous.capturedAt)
+        guard gap > 0 else { return }
+        for group in current.groups {
+            guard let old = previous.groups.first(where: { $0.id == group.id }) else { continue }
+            for (period, window) in group.windows {
+                let seconds = period.bucketMinutes * 60
+                guard gap <= Double(max(900, seconds)), let before = old.windows[period],
+                      before.resetAt == window.resetAt, window.used >= before.used else { continue }
+                let index = bucketStart(current.capturedAt, seconds: seconds)
+                let scope = key(current, group: group.id, period: period)
+                buckets[scope, default: [:]][index, default: 0] += window.used - before.used
+            }
+        }
+    }
+
+    private mutating func resetNotices(from previous: QuotaReading, to current: QuotaReading) -> [UsageNotice] {
+        var changes: [String] = []
+        var cycles: [String] = []
+        for group in current.groups {
+            guard let old = previous.groups.first(where: { $0.id == group.id }) else { continue }
+            for period in QuotaPeriod.allCases {
+                guard let left = old.windows[period], let arrived = group.windows[period],
+                      let due = left.resetAt, let next = arrived.resetAt,
+                      due <= current.capturedAt, next > current.capturedAt, next > due,
+                      arrived.used < left.used || arrived.used == 0 else { continue }
+                let cycle = key(current, group: group.id, period: period) + ":" + String(Int(due.timeIntervalSince1970))
+                guard deliveredResets[cycle] == nil else { continue }
+                deliveredResets[cycle] = current.capturedAt
+                cycles.append(cycle)
+                let prefix = current.groups.count > 1 ? "\(group.name) " : ""
+                changes.append(prefix + period.name)
+            }
+        }
+        guard !changes.isEmpty else { return [] }
+        return [UsageNotice(
+            id: "reset-" + opaqueID(cycles.sorted().joined(separator: "|")), agent: current.agent, kind: .reset,
+            title: "\(current.agent.name) 额度已重置", body: changes.joined(separator: "、") + "进入新周期",
+            observedAt: current.capturedAt
+        )]
+    }
+
+    private mutating func prune(now: Date) {
+        let cutoff = now.addingTimeInterval(-8 * 86_400)
+        let oldest = Int(cutoff.timeIntervalSince1970)
+        buckets = buckets.mapValues { $0.filter { $0.key >= oldest } }.filter { !$0.value.isEmpty }
+        deliveredResets = deliveredResets.filter { $0.value >= cutoff }
+        seededThrough = seededThrough.filter { $0.value >= cutoff }
+    }
+}
+
+public struct UsageFiles: Sendable {
+    public let directory: URL
+
+    public init(directory: URL = URL.applicationSupportDirectory.appending(path: "YUsage", directoryHint: .isDirectory)) {
+        self.directory = directory
+    }
+
+    public func read<T: Decodable>(_ type: T.Type, from name: String) -> T? {
+        guard let data = boundedData(directory.appending(path: name), maximum: 12_000_000) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    public func write(_ value: some Encodable, to name: String) throws {
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+        )
+        let location = directory.appending(path: name)
+        try JSONEncoder().encode(value).write(to: location, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: location.path)
+    }
+
+    public func announcements() -> [CreditAnnouncement] {
+        guard let data = boundedData(directory.appending(path: "credit-announcements.json"), maximum: 500_000) else { return [] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? decoder.decode([CreditAnnouncement].self, from: data)) ?? []
+    }
+}
+
+func boundedData(_ url: URL, maximum: Int = 2_000_000) -> Data? {
+    guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+    defer { try? file.close() }
+    guard let size = try? file.seekToEnd(), size <= UInt64(maximum),
+          (try? file.seek(toOffset: 0)) != nil else { return nil }
+    return try? file.read(upToCount: maximum)
+}

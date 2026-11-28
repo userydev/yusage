@@ -1,0 +1,223 @@
+import Foundation
+
+public struct CreditGrant: Codable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    public let grantedAt: Date
+    public let expiresAt: Date?
+
+    public init(id: String, title: String, grantedAt: Date, expiresAt: Date?) {
+        self.id = id
+        self.title = title
+        self.grantedAt = grantedAt
+        self.expiresAt = expiresAt
+    }
+}
+
+public enum CreditValue: Codable, Sendable {
+    case inventory(count: Int, grants: [CreditGrant]?)
+    case balance(Double, unit: String)
+}
+
+public struct ScheduledCredit: Codable, Sendable {
+    public let id: String
+    public let quantity: Int
+    public let startsAt: Date
+    public let expiresAt: Date?
+}
+
+public struct CreditReading: Codable, Sendable {
+    public let agent: Agent
+    public let source: String
+    public let account: String
+    public let capturedAt: Date
+    public let value: CreditValue
+    public let scheduled: [ScheduledCredit]?
+    private let inventoryExpiry: Date?
+
+    public init(agent: Agent, source: String, account: String, capturedAt: Date, value: CreditValue,
+                scheduled: [ScheduledCredit]? = nil, inventoryExpiry: Date? = nil) {
+        self.agent = agent
+        self.source = source
+        self.account = account
+        self.capturedAt = capturedAt
+        self.value = value
+        self.scheduled = scheduled
+        self.inventoryExpiry = inventoryExpiry
+    }
+
+    public var availableCount: Int? {
+        if case let .inventory(count, _) = value { return count }
+        return nil
+    }
+
+    public var earliestExpiry: Date? {
+        guard case let .inventory(_, grants) = value else { return nil }
+        return grants?.compactMap(\.expiresAt).min() ?? inventoryExpiry
+    }
+}
+
+public struct CreditAnnouncement: Codable, Identifiable, Sendable {
+    public let id: String
+    public let agent: Agent
+    public let title: String
+    public let sourceURL: URL
+    public let opensAt: Date
+    public let closesAt: Date?
+    public let eligibility: String
+
+    public init(id: String, agent: Agent, title: String, sourceURL: URL, opensAt: Date, closesAt: Date?, eligibility: String) {
+        self.id = id
+        self.agent = agent
+        self.title = title
+        self.sourceURL = sourceURL
+        self.opensAt = opensAt
+        self.closesAt = closesAt
+        self.eligibility = eligibility
+    }
+
+    public var isSupported: Bool {
+        let hosts: [String] = switch agent {
+        case .codex: ["openai.com", "help.openai.com", "learn.chatgpt.com", "developers.openai.com"]
+        case .claude: ["anthropic.com", "www.anthropic.com", "claude.com", "support.claude.com", "code.claude.com"]
+        case .antigravity: ["antigravity.google", "support.google.com", "blog.google", "one.google.com"]
+        }
+        return sourceURL.scheme == "https" && hosts.contains(sourceURL.host ?? "")
+            && sourceURL.user == nil && sourceURL.password == nil && sourceURL.query == nil && sourceURL.port == nil
+            && !id.isEmpty && id.count <= 160 && !title.isEmpty && title.count <= 160
+            && !eligibility.isEmpty && eligibility.count <= 360
+            && (closesAt.map { $0 >= opensAt } ?? true)
+    }
+
+    fileprivate var noticeID: String { "offer-" + opaqueID("\(agent.rawValue):\(id)") }
+}
+
+public enum NoticeKind: String, Codable, Sendable {
+    case reset, arrival, announcement
+}
+
+public struct UsageNotice: Codable, Identifiable, Sendable {
+    public let id: String
+    public let agent: Agent
+    public let kind: NoticeKind
+    public let title: String
+    public let body: String
+    public let observedAt: Date
+    public let sourceURL: URL?
+
+    public init(id: String, agent: Agent, kind: NoticeKind, title: String, body: String, observedAt: Date, sourceURL: URL? = nil) {
+        self.id = id
+        self.agent = agent
+        self.kind = kind
+        self.title = title
+        self.body = body
+        self.observedAt = observedAt
+        self.sourceURL = sourceURL
+    }
+}
+
+public struct CreditLedger: Codable, Sendable {
+    public private(set) var readings: [Agent: CreditReading] = [:]
+    public private(set) var activity: [UsageNotice] = []
+    public private(set) var unread: Set<String> = []
+    private var seenGrants: [String: Date] = [:]
+    private var seenAnnouncements: [String: Date] = [:]
+
+    public init() {}
+
+    public mutating func record(_ reading: CreditReading) -> [UsageNotice] {
+        let old = readings[reading.agent]
+        if old?.source == reading.source, old?.account == reading.account,
+           let previousDate = old?.capturedAt, previousDate >= reading.capturedAt { return [] }
+        readings[reading.agent] = reading
+        guard case let .inventory(count, possibleGrants) = reading.value else { return [] }
+        let grants = possibleGrants ?? []
+        let cutoff = reading.capturedAt.addingTimeInterval(-60 * 86_400)
+        seenGrants = seenGrants.filter { $0.value >= cutoff }
+        let prefix = [reading.agent.rawValue, reading.source, reading.account].joined(separator: ":")
+        let baseline = old.flatMap { $0.account == reading.account && $0.source == reading.source ? $0.capturedAt : nil }
+        var notices: [UsageNotice] = []
+        for grant in reading.scheduled ?? [] where grant.startsAt > reading.capturedAt {
+            let key = "scheduled-" + opaqueID(prefix + ":" + grant.id)
+            guard seenAnnouncements[key] == nil else { continue }
+            seenAnnouncements[key] = grant.startsAt
+            notices.append(UsageNotice(id: key, agent: reading.agent, kind: .announcement,
+                title: "\(reading.agent.name) 重置卡待生效",
+                body: "账户显示 \(grant.quantity) 张，\(grant.startsAt.formatted(date: .abbreviated, time: .shortened)) 起可用",
+                observedAt: reading.capturedAt))
+        }
+        for grant in grants {
+            let key = "grant-" + opaqueID(prefix + ":" + grant.id)
+            guard seenGrants[key] == nil else { continue }
+            seenGrants[key] = reading.capturedAt
+            guard let baseline, grant.grantedAt > baseline,
+                  grant.grantedAt <= reading.capturedAt,
+                  grant.expiresAt.map({ $0 > reading.capturedAt }) ?? true else { continue }
+            let expires = grant.expiresAt.map { "，到期 \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+            notices.append(UsageNotice(
+                id: key, agent: reading.agent, kind: .arrival, title: "\(reading.agent.name) 重置卡到账",
+                body: grant.title + expires, observedAt: reading.capturedAt
+            ))
+        }
+        if !notices.contains(where: { $0.kind == .arrival }), grants.count < count, let baseline,
+           let oldCount = old?.availableCount, count > oldCount, !reading.account.hasPrefix("local-") {
+            let key = "inventory-" + opaqueID(prefix + ":" + String(Int(baseline.timeIntervalSince1970)) + ":" + String(count))
+            notices.append(UsageNotice(id: key, agent: reading.agent, kind: .arrival,
+                title: "\(reading.agent.name) 可用重置卡增加",
+                body: "比上次多 \(count - oldCount) 张，账户尚未返回完整明细", observedAt: reading.capturedAt))
+        }
+        append(notices)
+        return notices
+    }
+
+    public mutating func record(_ announcements: [CreditAnnouncement], now: Date) -> [UsageNotice] {
+        var notices: [UsageNotice] = []
+        for item in announcements where item.isSupported && item.opensAt > now {
+            let key = item.noticeID
+            guard seenAnnouncements[key] == nil else { continue }
+            seenAnnouncements[key] = item.opensAt
+            notices.append(UsageNotice(
+                id: key, agent: item.agent, kind: .announcement, title: "\(item.agent.name) 发放预告",
+                body: "\(item.title) · \(item.opensAt.formatted(date: .abbreviated, time: .shortened)) 起 · \(item.eligibility)",
+                observedAt: now, sourceURL: item.sourceURL
+            ))
+        }
+        seenAnnouncements = seenAnnouncements.filter { $0.value > now.addingTimeInterval(-90 * 86_400) }
+        append(notices)
+        return notices
+    }
+
+    public mutating func markRead(agent: Agent) {
+        for item in activity where item.agent == agent { unread.remove(item.id) }
+    }
+
+    public mutating func record(_ leads: [PublicCreditLead], now: Date) -> [UsageNotice] {
+        var notices: [UsageNotice] = []
+        for lead in leads {
+            let key = "public-codex-" + opaqueID(lead.id)
+            guard seenAnnouncements[key] == nil else { continue }
+            seenAnnouncements[key] = lead.publishedAt
+            let plans = lead.plans.isEmpty ? "适用范围待核实" : "报道范围 " + lead.plans.joined(separator: "、")
+            let time = lead.deliveryAt.map { " · 预计 \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
+            notices.append(UsageNotice(
+                id: key, agent: .codex, kind: .announcement, title: "Codex 重置卡发放线索",
+                body: "UsageBar 公共来源 · " + plans + time + " · 个人到账待确认",
+                observedAt: now, sourceURL: lead.sourceURL
+            ))
+        }
+        seenAnnouncements = seenAnnouncements.filter { $0.value > now.addingTimeInterval(-90 * 86_400) }
+        append(notices)
+        return notices
+    }
+
+    public func hasUnread(agent: Agent) -> Bool {
+        activity.contains { $0.agent == agent && unread.contains($0.id) }
+    }
+
+    private mutating func append(_ notices: [UsageNotice]) {
+        guard !notices.isEmpty else { return }
+        activity = Array((notices + activity).prefix(80))
+        unread.formUnion(notices.map(\.id))
+        unread.formIntersection(activity.map(\.id))
+    }
+}

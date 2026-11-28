@@ -1,0 +1,221 @@
+import AppKit
+import Combine
+import SwiftUI
+import YUsageCore
+
+@main
+struct YUsageMain {
+    @MainActor
+    static func main() async {
+        let root = ProcessInfo.processInfo.environment["YUSAGE_DATA_DIR"]
+        let files = root.map { UsageFiles(directory: URL(fileURLWithPath: $0, isDirectory: true)) } ?? UsageFiles()
+        if CommandLine.arguments.contains("--probe") {
+            await probe(files)
+            return
+        }
+        if CommandLine.arguments.contains("--capture-claude-statusline") {
+            captureClaudeInput(files)
+            return
+        }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let delegate = UsageApplication(files: files)
+        app.delegate = delegate
+        app.run()
+        withExtendedLifetime(delegate) {}
+    }
+
+    private static func captureClaudeInput(_ files: UsageFiles) {
+        var input = Data()
+        var overLimit = false
+        while let chunk = try? FileHandle.standardInput.read(upToCount: 65_536), !chunk.isEmpty {
+            try? FileHandle.standardOutput.write(contentsOf: chunk)
+            if !overLimit, input.count + chunk.count <= 1_000_000 { input.append(chunk) }
+            else { overLimit = true }
+        }
+        if !overLimit { try? LocalProviders.captureClaudeStatusLine(input, into: files) }
+    }
+
+    private static func probe(_ files: UsageFiles) async {
+        let providers = LocalProviders(files: files)
+        var lines: [ProbeLine] = []
+        await withTaskGroup(of: (Agent, ProbeReport).self) { group in
+            for agent in Agent.allCases {
+                group.addTask { (agent, await providers.read(agent)) }
+            }
+            for await (agent, result) in group {
+                lines.append(ProbeLine(
+                    agent: agent.name, source: result.reading?.source.label, issue: result.issue?.label,
+                    capturedAt: result.reading?.capturedAt, groups: result.reading?.groups ?? [],
+                    cards: result.credits?.availableCount
+                ))
+            }
+        }
+        if let credits = await providers.readAntigravityCredits(), case .balance = credits.value {
+            print("Antigravity 本机接口返回 AI 积分余额")
+        }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        if let data = try? encoder.encode(lines.sorted { $0.agent < $1.agent }) {
+            print(String(decoding: data, as: UTF8.self))
+        }
+    }
+}
+
+private struct ProbeLine: Encodable {
+    let agent: String
+    let source: String?
+    let issue: String?
+    let capturedAt: Date?
+    let groups: [QuotaGroup]
+    let cards: Int?
+}
+
+@MainActor
+private final class UsageApplication: NSObject, NSApplicationDelegate {
+    private let store: UsageStore
+    private let popover = NSPopover()
+    private var item: NSStatusItem?
+    private var changes: AnyCancellable?
+    private var tick: Timer?
+    private var animation: Timer?
+    private var wake: NSObjectProtocol?
+    private var cycle = 0
+    private var lastRotated = Date.now
+    private var lastMinute = Int.min
+    private var animatedNotice: String?
+
+    init(files: UsageFiles) {
+        store = UsageStore(files: files)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item = status
+        status.button?.target = self
+        status.button?.action = #selector(togglePanel)
+        status.button?.imagePosition = .imageOnly
+        popover.behavior = .transient
+        popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        popover.contentViewController = NSHostingController(rootView: QuotaPanel(store: store) { [weak self] in
+            self?.popover.performClose(nil)
+        })
+        updateGlyph()
+        changes = store.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor in
+                self?.updateGlyph()
+                self?.startAnimation()
+            }
+        }
+        tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tickMenu() }
+        }
+        wake = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in await self?.store.refresh(forceCredits: true) }
+        }
+        store.start()
+        if CommandLine.arguments.contains("--show-panel") {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                self?.showPanel()
+            }
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showPanel()
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        tick?.invalidate()
+        animation?.invalidate()
+        if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) }
+    }
+
+    @objc private func togglePanel() {
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            showPanel()
+        }
+    }
+
+    private func showPanel() {
+        guard !popover.isShown, let button = item?.button, button.window != nil else { return }
+        let bounds = button.window?.screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 690, height: 760)
+        popover.contentSize = NSSize(width: min(690, bounds.width - 24), height: min(745, bounds.height - 36))
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    private func visibleAgents(at now: Date) -> [Agent] {
+        let pinned = store.settings.pinned
+        switch store.settings.mode {
+        case .pinned:
+            return pinned.isEmpty ? [.codex] : pinned
+        case .rotate:
+            return [Agent.allCases[cycle % Agent.allCases.count]]
+        case .events:
+            let pending = store.credit.activity.first { store.credit.unread.contains($0.id) }
+            let recent = store.lastNotice.flatMap { now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
+            return [pending?.agent ?? recent ?? pinned.first ?? .codex]
+        }
+    }
+
+    private func tickMenu() {
+        let now = Date.now
+        let minute = Int(now.timeIntervalSince1970 / 60)
+        if store.settings.mode == .rotate, !popover.isShown, now.timeIntervalSince(lastRotated) >= 4 {
+            cycle = (cycle + 1) % Agent.allCases.count
+            lastRotated = now
+            updateGlyph()
+        } else if store.settings.mode == .events || minute != lastMinute {
+            updateGlyph()
+        }
+        lastMinute = minute
+    }
+
+    private func startAnimation() {
+        guard let current = store.lastNotice, animatedNotice != current.id,
+              Date.now.timeIntervalSince(current.observedAt) < 1,
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        animatedNotice = current.id
+        animation?.invalidate()
+        animation = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.updateGlyph()
+                if Date.now.timeIntervalSince(current.observedAt) >= 0.9 {
+                    self?.animation?.invalidate()
+                    self?.animation = nil
+                }
+            }
+        }
+    }
+
+    private func updateGlyph() {
+        let now = Date.now
+        let glyphs = visibleAgents(at: now).map { agent in
+            MenuGlyph(
+                agent: agent, group: store.group(for: agent), ticket: (store.receiptCount(for: agent, at: now) ?? 0) > 0,
+                unread: store.credit.hasUnread(agent: agent), notice: store.lastNotice?.agent == agent ? store.lastNotice : nil
+            )
+        }
+        let appearance = item?.button?.effectiveAppearance ?? NSApp.effectiveAppearance
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        item?.button?.image = MenuGlyphImage.make(glyphs, now: now, dark: dark,
+                                                 motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        let text = glyphs.map { glyph in
+            let windows = QuotaPeriod.allCases.map { period in
+                let value = glyph.group?.windows[period]?.remaining.formatted(.number.precision(.fractionLength(0...1)))
+                return period.name + (value.map { "剩余 \($0)%" } ?? "暂无额度")
+            }.joined(separator: "，")
+            let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? "，上次读数" : ""
+            return glyph.agent.name + " " + windows + stale
+        }.joined(separator: " · ")
+        item?.button?.toolTip = text
+        item?.button?.setAccessibilityLabel("YUsage " + text)
+    }
+}
