@@ -26,6 +26,23 @@ public struct ScheduledCredit: Codable, Sendable {
     public let expiresAt: Date?
 }
 
+public struct CreditInventoryExpiration: Codable, Sendable {
+    public let quantity: Int
+    public let expiresAt: Date
+
+    public init(quantity: Int, expiresAt: Date) {
+        self.quantity = quantity
+        self.expiresAt = expiresAt
+    }
+}
+
+public struct CalendarCreditExpiration: Codable, Hashable, Sendable {
+    public let agent: Agent
+    public let time: Date
+    public let quantity: Int?
+    public let scheduled: Bool
+}
+
 public struct CreditReading: Codable, Sendable {
     public let agent: Agent
     public let source: String
@@ -34,9 +51,11 @@ public struct CreditReading: Codable, Sendable {
     public let value: CreditValue
     public let scheduled: [ScheduledCredit]?
     private let inventoryExpiry: Date?
+    private let inventoryExpirations: [CreditInventoryExpiration]?
 
     public init(agent: Agent, source: String, account: String, capturedAt: Date, value: CreditValue,
-                scheduled: [ScheduledCredit]? = nil, inventoryExpiry: Date? = nil) {
+                scheduled: [ScheduledCredit]? = nil, inventoryExpiry: Date? = nil,
+                inventoryExpirations: [CreditInventoryExpiration]? = nil) {
         self.agent = agent
         self.source = source
         self.account = account
@@ -44,6 +63,7 @@ public struct CreditReading: Codable, Sendable {
         self.value = value
         self.scheduled = scheduled
         self.inventoryExpiry = inventoryExpiry
+        self.inventoryExpirations = inventoryExpirations
     }
 
     public var availableCount: Int? {
@@ -53,7 +73,37 @@ public struct CreditReading: Codable, Sendable {
 
     public var earliestExpiry: Date? {
         guard case let .inventory(_, grants) = value else { return nil }
-        return grants?.compactMap(\.expiresAt).min() ?? inventoryExpiry
+        return grants?.compactMap(\.expiresAt).min() ?? inventoryExpirations?.map(\.expiresAt).min() ?? inventoryExpiry
+    }
+
+    fileprivate var calendarExpirations: [CalendarCreditExpiration] {
+        guard case let .inventory(count, grants) = value else { return [] }
+        var available: [Date: Int] = [:]
+        var seen: Set<String> = []
+        if count > 0 {
+            for grant in grants ?? [] {
+                if let time = grant.expiresAt, seen.insert(grant.id).inserted {
+                    available[time, default: 0] += 1
+                }
+            }
+            for batch in inventoryExpirations ?? [] where batch.quantity > 0 {
+                available[batch.expiresAt, default: 0] += batch.quantity
+            }
+        }
+        var result = available.map { CalendarCreditExpiration(agent: agent, time: $0.key, quantity: $0.value, scheduled: false) }
+        if count > 0, available.isEmpty, let time = inventoryExpiry {
+            result.append(CalendarCreditExpiration(agent: agent, time: time, quantity: nil, scheduled: false))
+        }
+
+        var pending: [Date: Int] = [:]
+        seen.removeAll()
+        for batch in scheduled ?? [] where batch.quantity > 0 {
+            if let time = batch.expiresAt, time > batch.startsAt, seen.insert(batch.id).inserted {
+                pending[time, default: 0] += batch.quantity
+            }
+        }
+        result += pending.map { CalendarCreditExpiration(agent: agent, time: $0.key, quantity: $0.value, scheduled: true) }
+        return result
     }
 }
 
@@ -131,13 +181,38 @@ public struct CreditLedger: Codable, Sendable {
     public private(set) var unread: Set<String> = []
     private var seenGrants: [String: Date] = [:]
     private var seenAnnouncements: [String: Date] = [:]
+    private var pastExpirations: Set<CalendarCreditExpiration>?
 
     public init() {}
+
+    public func calendarExpirations() -> [CalendarCreditExpiration] {
+        (pastExpirations ?? []).union(readings.values.flatMap(\.calendarExpirations)).sorted {
+            ($0.time, $0.agent.rawValue, $0.scheduled ? 1 : 0, $0.quantity ?? 0) <
+            ($1.time, $1.agent.rawValue, $1.scheduled ? 1 : 0, $1.quantity ?? 0)
+        }
+    }
+
+    private mutating func archiveExpirations(before reading: CreditReading, previous: CreditReading?) {
+        guard let previous else { return }
+        let cutoff = reading.capturedAt.addingTimeInterval(-366 * 86_400)
+        if previous.account == reading.account && previous.source == reading.source {
+            let elapsed = previous.calendarExpirations.filter {
+                $0.time > previous.capturedAt && $0.time <= reading.capturedAt && $0.time >= cutoff
+            }
+            if !elapsed.isEmpty {
+                pastExpirations = (pastExpirations ?? []).union(elapsed)
+            }
+            pastExpirations = pastExpirations?.filter { $0.time >= cutoff }
+        } else {
+            pastExpirations = pastExpirations?.filter { $0.agent != reading.agent && $0.time >= cutoff }
+        }
+    }
 
     public mutating func record(_ reading: CreditReading) -> [UsageNotice] {
         let old = readings[reading.agent]
         if old?.source == reading.source, old?.account == reading.account,
            let previousDate = old?.capturedAt, previousDate >= reading.capturedAt { return [] }
+        archiveExpirations(before: reading, previous: old)
         readings[reading.agent] = reading
         guard case let .inventory(count, possibleGrants) = reading.value else { return [] }
         let grants = possibleGrants ?? []

@@ -33,23 +33,34 @@ public struct UsageCalendarMonth {
 }
 
 public struct UsageCalendarRange {
-    private let center: UsageCalendarMonth
+    private let anchor: UsageCalendarMonth
     private let end: Date
     public let monthStarts: [Date]
+    public let monthStartWeeks: [Int]
     public let weeks: [[Date]]
-    public var calendar: Calendar { center.calendar }
+    public let initialWeeks: Range<Int>
+    public var calendar: Calendar { anchor.calendar }
+    public var lastLeadingWeek: Int { weeks.count - initialWeeks.count }
 
-    public init(centeredOn date: Date, timeZone: TimeZone = .autoupdatingCurrent) {
-        let middle = UsageCalendarMonth(containing: date, timeZone: timeZone)
-        let calendar = middle.calendar
-        let start = middle.moving(middle.start, months: -1)
-        let end = middle.moving(middle.start, months: 2)
-        let firstMonday = calendar.dateInterval(of: .weekOfYear, for: start)!.start
-        let days = calendar.dateComponents([.day], from: firstMonday, to: end).day!
-        center = middle
+    public init(anchoredOn date: Date, timeZone: TimeZone = .autoupdatingCurrent) {
+        let current = UsageCalendarMonth(containing: date, timeZone: timeZone)
+        let calendar = current.calendar
+        // Nine earlier months leave room for the current month and two upcoming months.
+        let months = (-9...2).map { current.moving(current.start, months: $0) }
+        let end = current.moving(current.start, months: 3)
+        let firstMonday = calendar.dateInterval(of: .weekOfYear, for: months[0])!.start
+        func dayOffset(_ date: Date) -> Int {
+            calendar.dateComponents([.day], from: firstMonday, to: date).day!
+        }
+        let monthWeeks = months.map { dayOffset($0) / 7 }
+        let firstSevenDays = calendar.date(byAdding: .day, value: 6, to: months[11])!
+
+        anchor = current
         self.end = end
-        monthStarts = [start, middle.start, middle.moving(middle.start, months: 1)]
-        weeks = (0..<((days + 6) / 7)).map { week in
+        monthStarts = months
+        monthStartWeeks = monthWeeks
+        initialWeeks = monthWeeks[8]..<(dayOffset(firstSevenDays) / 7 + 1)
+        weeks = (0..<((dayOffset(end) + 6) / 7)).map { week in
             (0..<7).map { weekday in
                 calendar.date(byAdding: .day, value: week * 7 + weekday, to: firstMonday)!
             }
@@ -60,9 +71,5 @@ public struct UsageCalendarRange {
         date >= monthStarts[0] && date < end
     }
 
-    public func key(_ date: Date) -> String { center.key(date) }
-
-    public func shifting(by months: Int) -> Date {
-        center.moving(center.start, months: months)
-    }
+    public func key(_ date: Date) -> String { anchor.key(date) }
 }

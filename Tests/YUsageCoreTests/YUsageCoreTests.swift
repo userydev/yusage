@@ -156,6 +156,50 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertTrue(ledger.record(active).isEmpty)
     }
 
+    func testCreditCalendarShowsAllDatedBatchesAndScheduledCards() throws {
+        let near = start.addingTimeInterval(600)
+        let later = start.addingTimeInterval(1_200)
+        let pendingStart = start.addingTimeInterval(90)
+        let pendingEnd = start.addingTimeInterval(1_800)
+        let fixture = Data("""
+          {"seven_day":{"utilization":51},"cedar_ember":{"eligible":true,"grants":[
+            {"paused":false,"resets_left":2,"ends_at":"\(near.formatted(.iso8601))"},
+            {"paused":false,"resets_left":1,"ends_at":"\(later.formatted(.iso8601))"},
+            {"paused":false,"resets_left":1},
+            {"paused":false,"resets_left":3,"starts_at":"\(pendingStart.formatted(.iso8601))","ends_at":"\(pendingEnd.formatted(.iso8601))"}
+          ]}}
+          """.utf8)
+        var ledger = CreditLedger()
+        let reading = try XCTUnwrap(ProviderDecoders.claudeOAuth(fixture, account: "fixture", at: start).credits)
+        XCTAssertEqual(reading.availableCount, 4)
+        _ = ledger.record(reading)
+        let dates = ledger.calendarExpirations()
+        XCTAssertEqual(dates.map(\.time), [near, later, pendingEnd])
+        XCTAssertEqual(dates.map(\.quantity), [2, 1, 3])
+        XCTAssertEqual(dates.map(\.scheduled), [false, false, true])
+    }
+
+    func testCreditCalendarRetainsObservedDatesAndDropsUnlistedFutureCards() throws {
+        let first = start.addingTimeInterval(60)
+        let later = start.addingTimeInterval(180)
+        func card(_ id: String, _ time: Date?) -> CreditGrant {
+            CreditGrant(id: id, title: "重置卡", grantedAt: start, expiresAt: time)
+        }
+        let a = card("a", first), b = card("b", first)
+        var ledger = CreditLedger()
+        _ = ledger.record(CreditReading(agent: .codex, source: "Codex", account: "one", capturedAt: start,
+                                        value: .inventory(count: 4, grants: [a, a, b, card("c", later), card("unknown", nil)])))
+        XCTAssertEqual(ledger.calendarExpirations().map(\.quantity), [2, 1])
+        _ = ledger.record(CreditReading(agent: .codex, source: "Codex", account: "one", capturedAt: first,
+                                        value: .inventory(count: 0, grants: [])))
+        let saved = try JSONEncoder().encode(ledger)
+        var restored = try JSONDecoder().decode(CreditLedger.self, from: saved)
+        XCTAssertEqual(restored.calendarExpirations().map(\.time), [first])
+        _ = restored.record(CreditReading(agent: .codex, source: "Codex", account: "two", capturedAt: later,
+                                          value: .inventory(count: 0, grants: [])))
+        XCTAssertTrue(restored.calendarExpirations().isEmpty)
+    }
+
     func testObservedHeatmapAndResetConfirmation() throws {
         var ledger = QuotaLedger()
         let due = start.addingTimeInterval(300)

@@ -156,22 +156,27 @@ final class DailyTokenTests: XCTestCase {
         XCTAssertEqual(dst[1].timeIntervalSince(dst[0]), 23 * 3600)
     }
 
-    func testThreeMonthCalendarStitchesCompleteWeeksAcrossMonthAndYearBoundaries() throws {
+    func testYearCalendarKeepsWholeWeeksAndInitialThreeMonthsPlusPreview() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
         let anchor = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-28T20:00:00Z"))
-        let range = UsageCalendarRange(centeredOn: anchor, timeZone: zone)
-        XCTAssertEqual(range.monthStarts.map(range.key), ["2026-10-01", "2026-11-01", "2026-12-01"])
-        XCTAssertEqual(range.weeks.count, 14)
+        let range = UsageCalendarRange(anchoredOn: anchor, timeZone: zone)
+        XCTAssertEqual(range.monthStarts.count, 12)
+        XCTAssertEqual(range.monthStarts.map(range.key).first, "2026-02-01")
+        XCTAssertEqual(range.monthStarts.map(range.key).last, "2027-01-01")
         XCTAssertTrue(range.weeks.allSatisfy { $0.count == 7 && range.calendar.component(.weekday, from: $0[0]) == 2 })
-        let dates = range.weeks.flatMap { $0 }
-        let visible = dates.filter(range.includes)
-        XCTAssertEqual(dates.map(range.key).first, "2026-09-28")
-        XCTAssertEqual(dates.map(range.key).last, "2027-01-03")
-        XCTAssertEqual(visible.count, 92)
+        let visible = range.weeks.flatMap { $0 }.filter(range.includes)
+        XCTAssertEqual(visible.count, 365)
         XCTAssertEqual(Set(visible).count, visible.count)
-        XCTAssertEqual(visible.map(range.key).last, "2026-12-31")
-        let forward = UsageCalendarRange(centeredOn: range.shifting(by: 1), timeZone: zone)
-        XCTAssertEqual(forward.monthStarts.map(forward.key), ["2026-11-01", "2026-12-01", "2027-01-01"])
+        XCTAssertEqual(visible.map(range.key).last, "2027-01-31")
+        let preview = range.weeks[range.initialWeeks].flatMap { $0 }.map(range.key)
+        XCTAssertEqual(preview.first, "2026-09-28")
+        XCTAssertEqual(preview.last, "2027-01-10")
+        XCTAssertTrue((1...7).allSatisfy { preview.contains(String(format: "2027-01-%02d", $0)) })
+        XCTAssertFalse(preview.contains("2027-01-11"))
+
+        let leapDay = try XCTUnwrap(ISO8601DateFormatter().date(from: "2024-10-01T20:00:00Z"))
+        let leapYear = UsageCalendarRange(anchoredOn: leapDay, timeZone: zone)
+        XCTAssertEqual(leapYear.weeks.flatMap { $0 }.filter(leapYear.includes).count, 366)
     }
 
     func testResetCalendarKeepsConfirmedDateAndSeparatesCoincidentAgents() throws {
