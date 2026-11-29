@@ -6,6 +6,7 @@ struct MenuQuotaPanel: View {
     let openWorkspace: () -> Void
     @State private var showsQuickSettings = false
     @Environment(\.colorScheme) private var appearance
+    private var locale: AppLocale { store.locale }
 
     var body: some View {
         let agents = store.activeAgents
@@ -15,16 +16,16 @@ struct MenuQuotaPanel: View {
         let periods = QuotaPeriod.allCases.filter { period in groups.values.contains { $0.windows[period] != nil } }
         VStack {
             if agents.isEmpty {
-                Text("暂无剩余额度").foregroundStyle(.secondary)
+                Text(locale.text("暂无剩余额度")).foregroundStyle(.secondary)
             } else {
                 Grid(alignment: .leading, horizontalSpacing: 15, verticalSpacing: 8) {
                     GridRow {
-                        Text("剩余额度")
+                        Text(locale.text("剩余额度"))
                         if periods.isEmpty {
                             Text("—").frame(width: 52, alignment: .trailing)
                         }
                         ForEach(periods) { period in
-                            Text(period.name).frame(width: 52, alignment: .trailing)
+                            Text(locale.period(period, short: true)).frame(width: 52, alignment: .trailing)
                         }
                     }
                     .font(.caption.weight(.medium)).foregroundStyle(.secondary)
@@ -37,13 +38,15 @@ struct MenuQuotaPanel: View {
                                 Text(agent.name).font(.system(size: 13, weight: .medium))
                             }
                             if periods.isEmpty {
-                                value(nil).accessibilityLabel(agent.name + "，暂无额度")
+                                value(nil).accessibilityLabel(locale.text("%@，暂无额度", agent.name))
                             }
                             ForEach(periods) { period in
                                 let remaining = groups[agent]?.windows[period]?.remaining
                                 value(remaining)
-                                    .accessibilityLabel(agent.name + "，" + period.name +
-                                        (remaining.map { "，剩余 " + formatQuotaPercent($0) } ?? "，暂无记录"))
+                                    .accessibilityLabel(remaining.map {
+                                        locale.text("%@，%@，剩余 %@", agent.name, locale.period(period),
+                                                    formatQuotaPercent($0, locale: locale))
+                                    } ?? locale.text("%@，%@，暂无记录", agent.name, locale.period(period)))
                             }
                         }
                     }
@@ -70,17 +73,17 @@ struct MenuQuotaPanel: View {
             Button(action: openWorkspace) {
                 Image(systemName: "macwindow").frame(width: 20, height: 16)
             }
-            .accessibilityLabel("打开主窗口")
-            .help("打开主窗口")
+            .accessibilityLabel(locale.text("打开主窗口"))
+            .help(locale.text("打开主窗口"))
 
             Button {
                 showsQuickSettings.toggle()
             } label: {
                 Image(systemName: "gearshape").frame(width: 20, height: 16)
             }
-            .accessibilityLabel("快捷设置")
-            .accessibilityValue(showsQuickSettings ? "已展开" : "已收起")
-            .help("快捷设置")
+            .accessibilityLabel(locale.text("快捷设置"))
+            .accessibilityValue(locale.text(showsQuickSettings ? "已展开" : "已收起"))
+            .help(locale.text("快捷设置"))
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
@@ -88,7 +91,7 @@ struct MenuQuotaPanel: View {
     }
 
     private func value(_ remaining: Double?) -> some View {
-        Text(remaining.map(formatQuotaPercent) ?? "—")
+        Text(remaining.map { formatQuotaPercent($0, locale: locale) } ?? "—")
             .font(.system(size: 15, weight: .semibold)).monospacedDigit()
             .foregroundStyle(remaining == nil ? Color.secondary : Color.primary)
             .frame(width: 52, alignment: .trailing)
@@ -97,17 +100,24 @@ struct MenuQuotaPanel: View {
 
 struct MenuDisplaySettings: View {
     @ObservedObject var store: UsageStore
+    private var locale: AppLocale { store.locale }
 
     var body: some View {
-        Picker("菜单栏风格", selection: Binding(get: { store.settings.selectedMenuPalette }, set: store.setMenuPalette)) {
-            ForEach(MenuPalette.allCases) { Text($0.name).tag($0) }
+        Picker(locale.text("菜单栏风格"), selection: Binding(get: { store.settings.selectedMenuPalette }, set: store.setMenuPalette)) {
+            ForEach(MenuPalette.allCases) { Text(locale.text($0.name)).tag($0) }
         }
         PixelShapePicker(store: store)
         Divider()
-        Picker("菜单栏显示", selection: Binding(get: { store.settings.mode }, set: store.setMode)) {
-            ForEach(MenuMode.allCases) { Text($0.name).tag($0) }
+        Picker(locale.text("菜单栏显示"), selection: Binding(get: { store.settings.mode }, set: store.setMode)) {
+            ForEach(MenuMode.allCases) { Text(locale.text($0.name)).tag($0) }
         }
-        Menu("常驻 Agent") {
+        Divider()
+        Picker(locale.text("产品语言"), selection: Binding(get: { store.settings.selectedLanguage }, set: store.setLanguage)) {
+            ForEach(AppLanguage.allCases) { option in
+                Text(option.name(in: locale)).tag(option)
+            }
+        }
+        Menu(locale.text("常驻 Agent")) {
             ForEach(store.activeAgents) { agent in
                 Button { store.togglePinned(agent) } label: {
                     Label(agent.name, systemImage: store.settings.pinned.contains(agent) ? "checkmark.square" : "square")

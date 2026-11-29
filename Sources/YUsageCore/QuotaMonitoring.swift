@@ -141,7 +141,7 @@ public struct QuotaLedger: Codable, Sendable {
     }
 
     private mutating func resetNotices(from previous: QuotaReading, to current: QuotaReading) -> [UsageNotice] {
-        var changes: [String] = []
+        var changes: [CalendarReset] = []
         var cycles: [String] = []
         for group in current.groups {
             guard let old = previous.groups.first(where: { $0.id == group.id }) else { continue }
@@ -157,15 +157,15 @@ public struct QuotaLedger: Codable, Sendable {
                     group: current.groups.count > 1 ? group.name : nil, status: .confirmed)
                 if resetDates?.contains(confirmed) == false { resetDates?.append(confirmed) }
                 cycles.append(cycle)
-                let prefix = current.groups.count > 1 ? "\(group.name) " : ""
-                changes.append(prefix + period.name)
+                changes.append(confirmed)
             }
         }
         guard !changes.isEmpty else { return [] }
+        let periods = changes.map { ($0.group.map { $0 + " " } ?? "") + $0.period.name }
         let notice = UsageNotice(
             id: "reset-" + opaqueID(cycles.sorted().joined(separator: "|")), agent: current.agent, kind: .reset,
-            title: "\(current.agent.name) 额度已重置", body: changes.joined(separator: "、") + "进入新周期",
-            observedAt: current.capturedAt
+            title: "\(current.agent.name) 额度已重置", body: periods.joined(separator: "、") + "进入新周期",
+            observedAt: current.capturedAt, details: .quotaReset(changes)
         )
         var recent = lastResets ?? [:]
         recent[current.agent] = notice

@@ -92,6 +92,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     private var globalPopoverClickMonitor: Any?
     private let workspaceNavigation = WorkspaceNavigation()
     private var workspace: NSWindow?
+    private weak var sidebarButton: NSButton?
     private var item: NSStatusItem?
     private var changes: AnyCancellable?
     private var tick: Timer?
@@ -102,6 +103,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     private var menuSelection = MenuSelection()
     private var lastMinute = Int.min
     private var animatedNotice: String?
+    private var chromeLocale: AppLocale?
 
     init(files: UsageFiles) {
         store = UsageStore(files: files)
@@ -114,7 +116,6 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         status.button?.action = #selector(statusItemClicked(_:))
         status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         status.button?.imagePosition = .imageOnly
-        status.button?.setAccessibilityHelp("点按查看剩余额度。弹窗底部可打开主窗口和快捷设置。")
         popover.delegate = self
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -186,9 +187,11 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     private func showStatusMenu(from button: NSStatusBarButton) {
         popover.performClose(nil)
         let menu = NSMenu()
-        menu.addItem(withTitle: "打开主窗口", action: #selector(openWorkspaceFromStatusMenu), keyEquivalent: "").target = self
+        menu.addItem(withTitle: store.locale.text("打开主窗口"), action: #selector(openWorkspaceFromStatusMenu),
+                     keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 YUsage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        menu.addItem(withTitle: store.locale.text("退出 YUsage"), action: #selector(NSApplication.terminate(_:)),
+                     keyEquivalent: "q").target = NSApp
         menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: button.bounds.minY), in: button)
     }
 
@@ -255,9 +258,9 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
             let sidebarButton = NSButton(image: NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: nil)!,
                                          target: self, action: #selector(toggleWorkspaceSidebar))
             sidebarButton.isBordered = false
-            sidebarButton.toolTip = "显示或隐藏侧栏"
-            sidebarButton.setAccessibilityLabel("显示或隐藏侧栏")
             sidebarButton.frame.size = NSSize(width: 36, height: 24)
+            self.sidebarButton = sidebarButton
+            localizeSidebarButton(in: store.locale)
             let accessory = NSTitlebarAccessoryViewController()
             accessory.layoutAttribute = .right
             accessory.view = sidebarButton
@@ -279,6 +282,12 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
         NSApp.activate()
         workspace?.makeKeyAndOrderFront(nil)
+    }
+
+    private func localizeSidebarButton(in locale: AppLocale) {
+        let label = locale.text("显示或隐藏侧栏")
+        sidebarButton?.toolTip = label
+        sidebarButton?.setAccessibilityLabel(label)
     }
 
     @objc private func toggleWorkspaceSidebar() {
@@ -340,6 +349,12 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
 
     private func updateGlyph() {
         let now = Date.now
+        let locale = store.locale
+        if chromeLocale != locale {
+            chromeLocale = locale
+            item?.button?.setAccessibilityHelp(locale.text("点按查看剩余额度。弹窗底部可打开主窗口和快捷设置。"))
+            localizeSidebarButton(in: locale)
+        }
         let glyphs = visibleAgents(at: now).map { agent in
             MenuGlyph(
                 agent: agent, group: store.group(for: agent), creditMessage: store.credit.hasUnread(agent: agent),
@@ -352,21 +367,25 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
                                                  shape: store.settings.shape, now: now, dark: dark,
                                                  motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         if glyphs.isEmpty {
-            item?.button?.toolTip = "YUsage · Agent 与登录"
-            item?.button?.setAccessibilityLabel("YUsage · Agent 与登录")
+            let title = "YUsage · " + locale.text("Agent 与登录")
+            item?.button?.toolTip = title
+            item?.button?.setAccessibilityLabel(title)
             return
         }
         let text = glyphs.map { glyph in
             let periods = glyph.agent.periods(in: glyph.group)
             let windows = periods.map { period in
-                guard let window = glyph.group?.windows[period] else { return period.name + "暂无额度" }
-                let value = formatQuotaPercent(window.remaining)
-                let reset = window.resetAt.map { $0 <= now ? "到点待确认" : PanelDate.reset($0, relativeTo: now) + " 重置" }
-                return period.name + "剩余 \(value)" + (reset.map { " · " + $0 } ?? "")
-            }.joined(separator: "，")
-            let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? "，上次读数" : ""
-            let unread = glyph.creditMessage ? "，有未读重置卡消息" : ""
-            return glyph.agent.name + " " + (periods.isEmpty ? "暂无额度" : windows) + stale + unread
+                let name = locale.period(period)
+                guard let window = glyph.group?.windows[period] else { return locale.text("%@暂无额度", name) }
+                let value = formatQuotaPercent(window.remaining, locale: locale)
+                let reset = window.resetAt.map {
+                    $0 <= now ? locale.text("到点待确认") : locale.text("%@ 重置", PanelDate.reset($0, relativeTo: now, locale: locale))
+                }
+                return locale.text("%@剩余 %@", name, value) + (reset.map { " · " + $0 } ?? "")
+            }.joined(separator: locale.text("，"))
+            let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? locale.text("，上次读数") : ""
+            let unread = glyph.creditMessage ? locale.text("，有未读重置卡消息") : ""
+            return glyph.agent.name + " " + (periods.isEmpty ? locale.text("暂无额度") : windows) + stale + unread
         }.joined(separator: "\n")
         if let button = item?.button, button.toolTip != text {
             button.toolTip = text

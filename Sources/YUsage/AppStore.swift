@@ -19,7 +19,9 @@ struct UsageSettings: Codable {
     var credits: Set<Agent> = []
     var paused: Set<Agent>?
     var menuPalette: MenuPalette?
+    var language: AppLanguage?
     var selectedMenuPalette: MenuPalette { menuPalette ?? .color }
+    var selectedLanguage: AppLanguage { language ?? .system }
 }
 
 struct LocalAgentClient {
@@ -58,6 +60,7 @@ final class UsageStore: ObservableObject {
     @Published private(set) var refreshing = false
     @Published private(set) var claudeSigningIn = false
     @Published private(set) var claudeSignInMessage: String?
+    var locale: AppLocale { settings.selectedLanguage.resolved() }
     @Published private(set) var notificationIssue = false
     @Published private(set) var failedPublicSources: Set<PublicResetSource> = []
     @Published private(set) var latestPublicPosts: [Agent: PublicCreditLead] = [:]
@@ -189,6 +192,7 @@ final class UsageStore: ObservableObject {
     func setGroup(_ group: String, for agent: Agent) { settings.group[agent] = group; saveSettings() }
     func setShape(_ shape: PixelShape) { settings.shape = shape; saveSettings() }
     func setMenuPalette(_ palette: MenuPalette) { settings.menuPalette = palette; saveSettings() }
+    func setLanguage(_ language: AppLanguage) { settings.language = language; saveSettings() }
     func setMode(_ mode: MenuMode) { settings.mode = mode; saveSettings() }
 
     func togglePinned(_ agent: Agent) {
@@ -209,7 +213,7 @@ final class UsageStore: ObservableObject {
         let posted = await notifications.post(UsageNotice(
             id: "yusage-test-notification", agent: .codex, kind: .reset, title: "YUsage 测试通知",
             body: "此通知用于确认本机通知权限。", observedAt: .now
-        ))
+        ), locale: locale)
         notificationIssue = !posted
     }
 
@@ -279,7 +283,7 @@ final class UsageStore: ObservableObject {
             lastNotice = item
             let active = item.kind == .reset ? settings.resets : settings.credits
             if active.contains(item.agent) {
-                let posted = await notifications.post(item)
+                let posted = await notifications.post(item, locale: locale)
                 notificationIssue = !posted
             }
         }
@@ -301,11 +305,11 @@ private final class SystemNotifications: NSObject, UNUserNotificationCenterDeleg
         return (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
-    func post(_ item: UsageNotice) async -> Bool {
+    func post(_ item: UsageNotice, locale: AppLocale) async -> Bool {
         guard let center = notificationCenter() else { return false }
         let text = UNMutableNotificationContent()
-        text.title = item.title
-        text.body = item.body
+        text.title = item.localizedTitle(in: locale)
+        text.body = item.localizedBody(in: locale)
         text.sound = .default
         do {
             try await center.add(UNNotificationRequest(identifier: item.id, content: text, trigger: nil))

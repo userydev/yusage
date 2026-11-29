@@ -82,9 +82,9 @@ struct PixelShapePicker: View {
     @ObservedObject var store: UsageStore
 
     var body: some View {
-        Picker("全局像素形状", selection: Binding(get: { store.settings.shape }, set: store.setShape)) {
+        Picker(store.locale.text("全局像素形状"), selection: Binding(get: { store.settings.shape }, set: store.setShape)) {
             ForEach(PixelShape.allCases) { shape in
-                Text(shape.name).tag(shape)
+                Text(store.locale.text(shape.name)).tag(shape)
             }
         }
     }

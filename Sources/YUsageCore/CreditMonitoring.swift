@@ -152,6 +152,14 @@ public enum NoticeKind: String, Codable, Sendable {
     case reset, arrival, announcement
 }
 
+public enum NoticeDetails: Codable, Sendable {
+    case quotaReset([CalendarReset])
+    case scheduled(quantity: Int, startsAt: Date)
+    case grant(title: String, expiresAt: Date?)
+    case inventoryIncrease(quantity: Int)
+    case announcement(title: String, opensAt: Date, eligibility: String)
+}
+
 public struct UsageNotice: Codable, Identifiable, Sendable {
     public let id: String
     public let agent: Agent
@@ -161,9 +169,10 @@ public struct UsageNotice: Codable, Identifiable, Sendable {
     public let observedAt: Date
     public let sourceURL: URL?
     public let publication: PublicCreditLead?
+    public let details: NoticeDetails?
 
     public init(id: String, agent: Agent, kind: NoticeKind, title: String, body: String, observedAt: Date, sourceURL: URL? = nil,
-                publication: PublicCreditLead? = nil) {
+                publication: PublicCreditLead? = nil, details: NoticeDetails? = nil) {
         self.id = id
         self.agent = agent
         self.kind = kind
@@ -172,6 +181,7 @@ public struct UsageNotice: Codable, Identifiable, Sendable {
         self.observedAt = observedAt
         self.sourceURL = sourceURL
         self.publication = publication
+        self.details = details
     }
 }
 
@@ -228,7 +238,7 @@ public struct CreditLedger: Codable, Sendable {
             notices.append(UsageNotice(id: key, agent: reading.agent, kind: .announcement,
                 title: "\(reading.agent.name) 重置卡待生效",
                 body: "账户显示 \(grant.quantity) 张，\(grant.startsAt.formatted(date: .abbreviated, time: .shortened)) 起可用",
-                observedAt: reading.capturedAt))
+                observedAt: reading.capturedAt, details: .scheduled(quantity: grant.quantity, startsAt: grant.startsAt)))
         }
         for grant in grants {
             let key = "grant-" + opaqueID(prefix + ":" + grant.id)
@@ -240,7 +250,8 @@ public struct CreditLedger: Codable, Sendable {
             let expires = grant.expiresAt.map { "，到期 \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
             notices.append(UsageNotice(
                 id: key, agent: reading.agent, kind: .arrival, title: "\(reading.agent.name) 重置卡到账",
-                body: grant.title + expires, observedAt: reading.capturedAt
+                body: grant.title + expires, observedAt: reading.capturedAt,
+                details: .grant(title: grant.title, expiresAt: grant.expiresAt)
             ))
         }
         if !notices.contains(where: { $0.kind == .arrival }), grants.count < count, let baseline,
@@ -248,7 +259,8 @@ public struct CreditLedger: Codable, Sendable {
             let key = "inventory-" + opaqueID(prefix + ":" + String(Int(baseline.timeIntervalSince1970)) + ":" + String(count))
             notices.append(UsageNotice(id: key, agent: reading.agent, kind: .arrival,
                 title: "\(reading.agent.name) 可用重置卡增加",
-                body: "比上次多 \(count - oldCount) 张，账户尚未返回完整明细", observedAt: reading.capturedAt))
+                body: "比上次多 \(count - oldCount) 张，账户尚未返回完整明细", observedAt: reading.capturedAt,
+                details: .inventoryIncrease(quantity: count - oldCount)))
         }
         append(notices)
         return notices
@@ -263,7 +275,8 @@ public struct CreditLedger: Codable, Sendable {
             notices.append(UsageNotice(
                 id: key, agent: item.agent, kind: .announcement, title: "\(item.agent.name) 发放预告",
                 body: "\(item.title) · \(item.opensAt.formatted(date: .abbreviated, time: .shortened)) 起 · \(item.eligibility)",
-                observedAt: now, sourceURL: item.sourceURL
+                observedAt: now, sourceURL: item.sourceURL,
+                details: .announcement(title: item.title, opensAt: item.opensAt, eligibility: item.eligibility)
             ))
         }
         seenAnnouncements = seenAnnouncements.filter { $0.value > now.addingTimeInterval(-90 * 86_400) }

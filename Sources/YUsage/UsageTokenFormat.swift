@@ -1,24 +1,20 @@
 import Foundation
 
 enum UsageTokenFormat {
-    private static let locale = Locale(identifier: "zh_CN")
-    private static let abbreviated = Decimal.FormatStyle.number
-        .locale(locale)
-        .grouping(.never)
-        .precision(.fractionLength(0...2))
-        .rounded(rule: .towardZero)
+    static func compact(_ count: Int64, locale: AppLocale) -> String {
+        let scales: [(Int64, String)] = locale == .simplifiedChinese
+            ? [(100_000_000, "亿"), (10_000, "万")]
+            : [(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")]
+        guard let (divisor, suffix) = scales.first(where: { count >= $0.0 }) else {
+            return count.formatted(.number.locale(locale.foundation))
+        }
 
-    static func compact(_ count: Int64) -> String {
-        if count >= 100_000_000 {
-            return (Decimal(count) / 100_000_000).formatted(abbreviated) + "亿"
-        }
-        if count >= 10_000 {
-            return (Decimal(count) / 10_000).formatted(abbreviated) + "万"
-        }
-        return count.formatted(.number.locale(locale))
+        let abbreviated = Decimal.FormatStyle.number.locale(locale.foundation).grouping(.never)
+            .precision(.fractionLength(0...2)).rounded(rule: .towardZero)
+        return (Decimal(count) / Decimal(divisor)).formatted(abbreviated) + suffix
     }
 
-    static func full(_ count: Int64) -> String {
-        count.formatted(.number.locale(locale)) + " tokens"
+    static func full(_ count: Int64, locale: AppLocale) -> String {
+        count.formatted(.number.locale(locale.foundation)) + (count == 1 ? " token" : " tokens")
     }
 }

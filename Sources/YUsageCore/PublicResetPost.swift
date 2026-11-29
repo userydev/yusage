@@ -57,18 +57,19 @@ enum PublicResetStage: String, Codable {
 }
 
 public struct PublicCreditLead: Codable, Equatable, Sendable {
-    let source: PublicResetSource
+    public let source: PublicResetSource
     public let sourceURL: URL
-    let author: String
+    public let author: String
     public let publishedAt: Date
     let stage: PublicResetStage
-    var scope: String?
-    var deliveryAt: Date?
-    let timing: String?
+    public internal(set) var scope: String?
+    public internal(set) var deliveryAt: Date?
+    public let timing: String?
     let mirrorSignature: String?
     let legacyID: String?
 
     public var agent: Agent { source.agent }
+    public var isAnnouncement: Bool { stage == .announced }
     var isOriginalLink: Bool { sourceURL.host == "x.com" }
     var noticeID: String { "public-\(agent.rawValue)-" + opaqueID(sourceURL.absoluteString) }
     var oldNoticeID: String? { legacyID.map { "public-codex-" + opaqueID($0) } }
