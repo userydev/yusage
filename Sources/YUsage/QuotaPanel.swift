@@ -288,7 +288,7 @@ struct QuotaPanel: View {
             if cards {
                 Toggle(isOn: Binding(get: { store.settings.credits.contains(agent) }, set: { _ in
                     Task { await store.toggleAlerts(.announcement, agent: agent) }
-                })) { Label("发放和到账提醒", systemImage: "bell.badge") }
+                })) { Label(agent == .antigravity ? "公开额度与发放公告" : "发放和到账提醒", systemImage: "bell.badge") }
                 Button((expanded == agent ? "收起" : "查看") + recordTitle(agent)) { toggleRecords(for: agent) }
             }
             Button("Agent 与登录…") { openWorkspace(.account(agent)) }
@@ -318,19 +318,36 @@ struct QuotaPanel: View {
                 Text((creditValue(agent, now: now) ?? "") + " · " + PanelDate.dateAndTime(reading.capturedAt) + expiry)
                     .foregroundStyle(.secondary)
             }
-            if activity.isEmpty { Text("暂无已确认的发放预告或到账记录").foregroundStyle(.secondary) }
-            if agent == .codex, store.settings.credits.contains(.codex), store.publicFeedUnavailable {
-                Text("公开发放线索暂时无法刷新").foregroundStyle(.secondary)
+            if activity.isEmpty, store.settings.credits.contains(agent), let latest = store.latestPublicPosts[agent] {
+                Link("最近公开公告 · " + PanelDate.dateAndTime(latest.publishedAt), destination: latest.sourceURL)
+            } else if activity.isEmpty {
+                Text(agent == .antigravity ? "暂无公开额度或发放公告" : "暂无发放或到账记录").foregroundStyle(.secondary)
+            }
+            let sources = PublicResetSource.allCases.filter { $0.agent == agent }
+            if !sources.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack { ForEach(sources, id: \.self) { Link($0.label, destination: $0.pageURL) } }
+                    VStack(alignment: .leading) { ForEach(sources, id: \.self) { Link($0.label, destination: $0.pageURL) } }
+                }
+                let failed = sources.filter { store.failedPublicSources.contains($0) }
+                if store.settings.credits.contains(agent), !failed.isEmpty {
+                    Text("等待重试 · " + failed.map(\.label).joined(separator: "、")).foregroundStyle(.secondary)
+                }
+            } else if agent == .claude {
+                Link("Claude 官方重置卡说明", destination: URL(string: "https://support.claude.com/en/articles/17007452-what-is-a-limit-reset")!)
             }
             ForEach(activity) { item in
                 Divider()
                 HStack(alignment: .firstTextBaseline) {
                     Text(shortTitle(item)).fontWeight(.medium)
                     Spacer()
-                    Text(PanelDate.stamp(item.observedAt, relativeTo: now)).foregroundStyle(.secondary)
+                    let prefix = item.publication == nil ? "" : (item.sourceURL?.host == "bsky.app" ? "镜像 " : "发布 ")
+                    Text(prefix + PanelDate.stamp(item.publication?.publishedAt ?? item.observedAt, relativeTo: now)).foregroundStyle(.secondary)
                 }
                 Text(item.body).foregroundStyle(.secondary)
-                if let url = item.sourceURL { Link("查看公告", destination: url) }
+                if let url = item.sourceURL {
+                    Link(item.publication != nil && url.host == "x.com" ? "查看 X 原帖" : "查看公告", destination: url)
+                }
             }
         }
         .font(.callout).padding(9).frame(maxWidth: .infinity, alignment: .leading)

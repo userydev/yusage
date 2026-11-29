@@ -110,8 +110,10 @@ public struct UsageNotice: Codable, Identifiable, Sendable {
     public let body: String
     public let observedAt: Date
     public let sourceURL: URL?
+    public let publication: PublicCreditLead?
 
-    public init(id: String, agent: Agent, kind: NoticeKind, title: String, body: String, observedAt: Date, sourceURL: URL? = nil) {
+    public init(id: String, agent: Agent, kind: NoticeKind, title: String, body: String, observedAt: Date, sourceURL: URL? = nil,
+                publication: PublicCreditLead? = nil) {
         self.id = id
         self.agent = agent
         self.kind = kind
@@ -119,6 +121,7 @@ public struct UsageNotice: Codable, Identifiable, Sendable {
         self.body = body
         self.observedAt = observedAt
         self.sourceURL = sourceURL
+        self.publication = publication
     }
 }
 
@@ -198,21 +201,41 @@ public struct CreditLedger: Codable, Sendable {
     }
 
     public mutating func record(_ leads: [PublicCreditLead], now: Date) -> [UsageNotice] {
-        var notices: [UsageNotice] = []
-        for lead in leads {
-            let key = "public-codex-" + opaqueID(lead.id)
-            guard seenAnnouncements[key] == nil else { continue }
-            seenAnnouncements[key] = lead.publishedAt
-            let plans = lead.plans.isEmpty ? "适用范围待核实" : "报道范围 " + lead.plans.joined(separator: "、")
-            let time = lead.deliveryAt.map { " · 预计 \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""
-            notices.append(UsageNotice(
-                id: key, agent: .codex, kind: .announcement, title: "Codex 重置卡发放线索",
-                body: "UsageBar 公共来源 · " + plans + time + " · 个人到账待确认",
-                observedAt: now, sourceURL: lead.sourceURL
-            ))
+        var added: Set<String> = []
+        for lead in leads where lead.isTimely(at: now) {
+            let index = activity.firstIndex { item in
+                guard item.agent == lead.agent, item.kind == .announcement else { return false }
+                if let post = item.publication { return post.samePost(as: lead) }
+                // Earlier versions only stored the UsageBar URL and keyed its original publication date.
+                guard item.id.hasPrefix("public-codex-"), let url = item.sourceURL else { return false }
+                if url == lead.sourceURL || item.id == lead.oldNoticeID { return true }
+                return lead.isOriginalLink && url.host == "bsky.app" && seenAnnouncements[item.id] == lead.publishedAt
+            }
+            let old = index.map { activity[$0] }
+            let retention = max(lead.publishedAt, lead.deliveryAt ?? .distantPast)
+            let known = seenAnnouncements[lead.noticeID] != nil
+                || lead.oldNoticeID.flatMap { seenAnnouncements[$0] } != nil
+                || lead.hasSeenMirror(in: seenAnnouncements)
+            seenAnnouncements[lead.noticeID] = retention
+            if let alias = lead.mirrorKey { seenAnnouncements[alias] = retention }
+            if let legacy = lead.oldNoticeID { seenAnnouncements[legacy] = retention }
+            if let index, let old {
+                let preferred = lead.merged(with: old.publication)
+                if preferred != old.publication {
+                    activity[index] = preferred.notice(id: old.id, observedAt: old.observedAt)
+                }
+            } else if !known {
+                let notice = lead.notice(id: lead.noticeID, observedAt: now)
+                activity.append(notice)
+                added.insert(notice.id)
+            }
         }
-        seenAnnouncements = seenAnnouncements.filter { $0.value > now.addingTimeInterval(-90 * 86_400) }
+        let notices = activity.filter { added.contains($0.id) }.sorted {
+            ($0.publication?.publishedAt ?? $0.observedAt) > ($1.publication?.publishedAt ?? $1.observedAt)
+        }
+        activity.removeAll { added.contains($0.id) }
         append(notices)
+        seenAnnouncements = seenAnnouncements.filter { $0.value > now.addingTimeInterval(-90 * 86_400) }
         return notices
     }
 

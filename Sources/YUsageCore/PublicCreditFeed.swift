@@ -1,74 +1,153 @@
 import Foundation
 
-public struct PublicCreditLead: Sendable {
-    let id: String
-    let publishedAt: Date
-    let deliveryAt: Date?
-    let plans: [String]
-    let sourceURL: URL
+extension PublicResetSource {
+    func decode(_ data: Data) throws -> [PublicCreditLead] {
+        switch self {
+        case .tibo, .varun:
+            let payload = try JSONDecoder().decode(Timeline.self, from: data)
+            guard payload.code == 200 else { throw ProbeIssue.unavailable }
+            let id = self == .tibo ? "1953337039510003712" : "1086145626633494528"
+            return payload.results.items.compactMap { post in
+                guard post.type == "status", post.author?.id == id, post.author?.screen_name == pageURL.lastPathComponent,
+                      let text = post.text, let url = post.url.flatMap(URL.init(string:)),
+                      let original = ResetPostParser.origin(url, agent: agent), original.author == post.author?.screen_name,
+                      original.url.lastPathComponent == post.id, let date = epoch(post.created_timestamp) else { return nil }
+                return ResetPostParser.parse(source: self, url: url, text: text, published: date)
+            }
+        case .tiboMirror:
+            let payload = try JSONDecoder().decode(BlueskyFeed.self, from: data)
+            let origin = "at://\(ResetPostParser.relayDID)/app.bsky.feed.post/"
+            return payload.feed.items.compactMap { entry in
+                let post = entry.post
+                guard entry.reason == nil, post.author.did == ResetPostParser.relayDID,
+                      post.author.handle == ResetPostParser.relay, post.uri.hasPrefix(origin),
+                      let published = isoDate(post.record.createdAt) else { return nil }
+                let rkey = post.uri.dropFirst(origin.count)
+                guard let url = URL(string: "https://bsky.app/profile/\(ResetPostParser.relay)/post/\(rkey)") else { return nil }
+                return ResetPostParser.parse(source: self, url: url, text: post.record.text, published: published,
+                                             legacyID: "tibo-bsky-\(rkey)")
+            }
+        case .usageBar:
+            let payload = try JSONDecoder().decode(UsageBarFeed.self, from: data)
+            return payload.events.items.compactMap { event in
+                guard event.source == "tibo", event.id.hasPrefix("tibo-"), event.id.count <= 160,
+                      let url = event.sourceUrl.flatMap(URL.init(string:)), let date = isoDate(event.announcedAt) else { return nil }
+                return ResetPostParser.parse(source: self, url: url, text: event.text, published: date,
+                    delivery: isoDate(event.occursAt), plans: event.plansAffected ?? [], legacyID: event.id)
+            }
+        case .geminiReset:
+            return try GeminiResetRSS.decode(data)
+        }
+    }
 }
 
-public actor CodexPublicCreditFeed {
-    private let url = URL(string: "https://raw.githubusercontent.com/abdelrahmanmagdii/usage-tracker/main/data/resets.json")!
-    private let http = URLSession(configuration: .ephemeral)
-    private var etag: String?
-    private var cached: Data?
+// Skip an individual malformed row without treating a broken envelope or an unreadable page as healthy.
+private struct FeedRows<Row: Decodable>: Decodable {
+    let items: [Row]
 
-    public init() {}
-
-    public func read(now: Date) async throws -> [PublicCreditLead] {
-        var request = URLRequest(url: url, timeoutInterval: 10)
-        if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-        let (data, response) = try await http.data(for: request)
-        guard let response = response as? HTTPURLResponse, response.url == url else { throw ProbeIssue.unavailable }
-        if response.statusCode == 304, let cached { return try Self.decode(cached, now: now) }
-        guard response.statusCode == 200, data.count <= 1_000_000 else { throw ProbeIssue.unavailable }
-        let items = try Self.decode(data, now: now)
-        cached = data
-        etag = response.value(forHTTPHeaderField: "ETag")
-        return items
-    }
-
-    static func decode(_ data: Data, now: Date) throws -> [PublicCreditLead] {
-        let result = try JSONDecoder().decode(Payload.self, from: data)
-        return result.events.compactMap { event in
-            guard event.source == "tibo", event.id.hasPrefix("tibo-"), event.id.count <= 160,
-                  let link = event.sourceUrl, isKnownOrigin(link),
-                  let published = isoDate(event.announcedAt), published <= now else { return nil }
-            let text = event.text.lowercased()
-            guard text.contains("banked reset") || text.contains("saved reset") else { return nil }
-            let delivery = isoDate(event.occursAt)
-            let recent = now.timeIntervalSince(published) <= 12 * 3_600
-            let upcoming = delivery.map { $0 > now && $0.timeIntervalSince(now) <= 14 * 86_400 } ?? false
-            guard recent || upcoming else { return nil }
-            let plans = (event.plansAffected ?? []).filter { ["plus", "pro", "business", "paid", "paid plans", "enterprise"]
-                .contains($0.lowercased()) }
-            return PublicCreditLead(id: event.id, publishedAt: published,
-                                    deliveryAt: upcoming ? delivery : nil, plans: plans, sourceURL: link)
+    init(from decoder: Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        var rows: [Row] = []
+        while !container.isAtEnd {
+            let entry = try container.superDecoder()
+            if let row = try? Row(from: entry) { rows.append(row) }
         }
+        guard container.currentIndex == 0 || !rows.isEmpty else { throw ProbeIssue.invalidResponse }
+        items = rows
     }
+}
 
-    private static func isKnownOrigin(_ url: URL) -> Bool {
-        guard url.scheme == "https", url.port == nil, url.user == nil, url.password == nil, url.query == nil else { return false }
-        let path = url.pathComponents
-        if url.host == "x.com" || url.host == "twitter.com" {
-            return path.count == 4 && path[1] == "thsottiaux" && path[2] == "status" && path[3].allSatisfy(\.isNumber)
-        }
-        return url.host == "bsky.app" && path.count == 5 && path[1] == "profile" && path[3] == "post"
-            && ["thsottiaux-bot.eurosky.social", "thsottiaux-mirr.selfhosted.social"].contains(path[2])
+private struct Timeline: Decodable {
+    let code: Int
+    let results: FeedRows<Post>
+
+    struct Post: Decodable {
+        let type: String
+        let id, url, text: String?
+        let created_timestamp: Double?
+        let author: Author?
+        struct Author: Decodable { let id, screen_name: String? }
     }
+}
 
-    private struct Payload: Decodable {
-        let events: [Event]
+private struct BlueskyFeed: Decodable {
+    let feed: FeedRows<Entry>
+    struct Entry: Decodable {
+        let post: Post
+        let reason: Reason?
+        struct Reason: Decodable {}
     }
+    struct Post: Decodable {
+        let uri: String
+        let author: Author
+        let record: Record
+        struct Author: Decodable { let did, handle: String }
+        struct Record: Decodable { let text, createdAt: String }
+    }
+}
 
-    private struct Event: Decodable {
-        let id: String
-        let source: String
-        let announcedAt: String
-        let occursAt: String?
-        let text: String
-        let sourceUrl: URL?
+private struct UsageBarFeed: Decodable {
+    let events: FeedRows<Event>
+    struct Event: Decodable {
+        let id, source, announcedAt, text: String
+        let sourceUrl, occursAt: String?
         let plansAffected: [String]?
+    }
+}
+
+private final class GeminiResetRSS: NSObject, XMLParserDelegate {
+    private var path: [String] = []
+    private var item: [String: String] = [:]
+    private var leads: [PublicCreditLead] = []
+    private var foundChannel = false
+    private let dates: DateFormatter = {
+        let date = DateFormatter()
+        date.locale = Locale(identifier: "en_US_POSIX")
+        date.timeZone = TimeZone(secondsFromGMT: 0)
+        date.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return date
+    }()
+
+    static func decode(_ data: Data) throws -> [PublicCreditLead] {
+        let parser = XMLParser(data: data)
+        let reader = GeminiResetRSS()
+        parser.delegate = reader
+        parser.shouldResolveExternalEntities = false
+        guard parser.parse(), reader.foundChannel else { throw ProbeIssue.invalidResponse }
+        return reader.leads
+    }
+
+    func parser(_ parser: XMLParser, didStartElement element: String, namespaceURI: String?,
+                qualifiedName: String?, attributes: [String: String] = [:]) {
+        path.append(element)
+        if path == ["rss", "channel"] { foundChannel = true }
+        if path == ["rss", "channel", "item"] { item = [:] }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if path.count == 4, path[2] == "item" { item[path[3], default: ""] += string }
+    }
+
+    func parser(_ parser: XMLParser, foundCDATA data: Data) {
+        self.parser(parser, foundCharacters: String(decoding: data, as: UTF8.self))
+    }
+
+    func parser(_ parser: XMLParser, didEndElement element: String, namespaceURI: String?, qualifiedName: String?) {
+        if path == ["rss", "channel", "item"], let lead = lead() { leads.append(lead) }
+        path.removeLast()
+    }
+
+    private func lead() -> PublicCreditLead? {
+        guard ["Confirmed reset", "Reset promised"].contains(item["category"]),
+              let date = item["pubDate"].flatMap(dates.date(from:)), let description = item["description"],
+              let end = description.range(of: "” — @", options: .backwards),
+              let start = description[..<end.lowerBound].range(of: "“", options: .backwards) else { return nil }
+        let attribution = description[end.upperBound...].split(whereSeparator: \.isWhitespace)
+        guard attribution.count == 2, let url = URL(string: String(attribution[1])),
+              let original = ResetPostParser.origin(url, agent: .antigravity), original.author == attribution[0],
+              let guid = item["guid"], guid.hasPrefix("geminireset:"), guid.hasSuffix(":" + original.url.lastPathComponent) else { return nil }
+        // The tracker includes an editorial summary before the author's quotation.
+        let quote = String(description[start.upperBound..<end.lowerBound])
+        return ResetPostParser.parse(source: .geminiReset, url: url, text: quote, published: date)
     }
 }
