@@ -224,11 +224,11 @@ final class YUsageCoreTests: XCTestCase {
               "sourceUrl":"https://bsky.app/profile/someone-else/post/b"}
           ]}
           """.utf8)
-        let leads = try CodexPublicCreditFeed.decode(feed, now: start)
+        let leads = try PublicResetSource.usageBar.decode(feed).filter { $0.isTimely(at: start) }
         XCTAssertEqual(leads.count, 1)
         XCTAssertEqual(ledger.record(leads, now: start).map(\.kind), [.announcement])
         XCTAssertTrue(ledger.record(leads, now: start).isEmpty)
-        XCTAssertTrue(try CodexPublicCreditFeed.decode(feed, now: start.addingTimeInterval(86_400)).isEmpty)
+        XCTAssertTrue(try PublicResetSource.usageBar.decode(feed).filter { $0.isTimely(at: start.addingTimeInterval(86_400)) }.isEmpty)
     }
 
     func testFrontmostDesktopAgentTakesPrecedenceOverEveryMenuMode() {

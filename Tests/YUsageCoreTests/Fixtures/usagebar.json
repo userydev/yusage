@@ -1,0 +1,37 @@
+{
+  "updatedAt": "2026-11-26T15:20:15.919Z",
+  "events": [
+    {
+      "id": "tibo-bsky-3n375r2gkfo2j",
+      "announcedAt": "2026-11-26T07:26:16.000Z",
+      "source": "tibo",
+      "text": "Banked reset is online",
+      "sourceUrl": "https://bsky.app/profile/thsottiaux-bot.eurosky.social/post/3n375r2gkfo2j"
+    },
+    {
+      "id": "tibo-bsky-3n33ciukbim2i",
+      "announcedAt": "2026-11-24T18:43:21.000Z",
+      "plansAffected": [
+        "Business"
+      ],
+      "source": "tibo",
+      "text": "To all the ChatGPT Business teams …\nWe have … a banked reset and fast mode at no extra charge through Dec 31.",
+      "sourceUrl": "https://bsky.app/profile/thsottiaux-bot.eurosky.social/post/3n33ciukbim2i"
+    },
+    {
+      "id": "tibo-bsky-3n25htoboge2d",
+      "announcedAt": "2026-11-12T21:59:39.000Z",
+      "source": "tibo",
+      "text": "We shipped some good updates to dots today and the banked reset has been activated and should land in everyones accounts sometime soon!",
+      "sourceUrl": "https://bsky.app/profile/thsottiaux-bot.eurosky.social/post/3n25htoboge2d"
+    },
+    {
+      "id": "tibo-bsky-3mwucixfmoo2h",
+      "announcedAt": "2026-10-02T02:14:51.000Z",
+      "occursAt": "2026-10-02T17:00:00.000Z",
+      "source": "tibo",
+      "text": "Global reset landing tomorrow 10am PST for all paid ChatGPT accounts.",
+      "sourceUrl": "https://bsky.app/profile/thsottiaux-bot.eurosky.social/post/3mwucixfmoo2h"
+    }
+  ]
+}

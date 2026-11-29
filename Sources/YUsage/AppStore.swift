@@ -70,13 +70,14 @@ final class UsageStore: ObservableObject {
     @Published private(set) var claudeSigningIn = false
     @Published private(set) var claudeSignInMessage: String?
     @Published private(set) var notificationIssue = false
-    @Published private(set) var publicFeedUnavailable = false
+    @Published private(set) var failedPublicSources: Set<PublicResetSource> = []
+    @Published private(set) var latestPublicPosts: [Agent: PublicCreditLead] = [:]
     @Published private(set) var diskIssue = false
     @Published private(set) var lastNotice: UsageNotice?
 
     private let files: UsageFiles
     private let providers: LocalProviders
-    private let publicCredits = CodexPublicCreditFeed()
+    private let publicCredits = PublicResetPolling()
     private let notifications = SystemNotifications()
     private var lastCreditPoll: Date?
     private var polling: Task<Void, Never>?
@@ -233,7 +234,7 @@ final class UsageStore: ObservableObject {
             if enabled { settings.credits.remove(agent) } else { settings.credits.insert(agent) }
         }
         saveSettings()
-        if !enabled, kind != .reset, agent == .codex { await refreshCreditSources(force: true) }
+        if !enabled, kind != .reset { await refreshCreditSources() }
     }
 
     func markRead(_ agent: Agent) {
@@ -258,16 +259,15 @@ final class UsageStore: ObservableObject {
             persist(credit, to: "credits.json")
             await publish(notices)
         }
-        if isMonitoring(.codex), settings.credits.contains(.codex) {
-            do {
-                let leads = try await publicCredits.read(now: .now)
-                let notices = credit.record(leads, now: .now)
-                persist(credit, to: "credits.json")
-                publicFeedUnavailable = false
-                await publish(notices)
-            } catch {
-                publicFeedUnavailable = true
-            }
+        let subscribed = settings.credits.filter { isMonitoring($0) }
+        let publicReport = await publicCredits.poll(agents: subscribed, now: .now)
+        failedPublicSources = publicReport.failed
+        for agent in subscribed { latestPublicPosts[agent] = publicReport.latestPost(for: agent) }
+        let leads = publicReport.leads.filter { settings.credits.contains($0.agent) && isMonitoring($0.agent) }
+        if !leads.isEmpty {
+            let notices = credit.record(leads, now: .now)
+            persist(credit, to: "credits.json")
+            await publish(notices)
         }
         if isMonitoring(.antigravity), force || lastCreditPoll.map({ Date.now.timeIntervalSince($0) >= 900 }) ?? true {
             lastCreditPoll = .now

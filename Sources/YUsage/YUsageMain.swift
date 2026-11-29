@@ -9,6 +9,16 @@ struct YUsageMain {
     static func main() async {
         let root = ProcessInfo.processInfo.environment["YUSAGE_DATA_DIR"]
         let files = root.map { UsageFiles(directory: URL(fileURLWithPath: $0, isDirectory: true)) } ?? UsageFiles()
+        if CommandLine.arguments.contains("--probe-public-feeds") {
+            let report = await PublicResetPolling().poll(agents: [.codex, .antigravity], now: .now)
+            for source in PublicResetSource.allCases {
+                let newest = report.latest[source].map { "\($0.publishedAt.formatted(.iso8601)) \($0.sourceURL.absoluteString)" }
+                let status = report.issues[source].map { "读取失败（\($0)）" } ?? "读取成功"
+                print("\(source.agent.name) · \(source.label) · \(status) · \(newest ?? "暂无可核实帖子")")
+            }
+            if !report.failed.isEmpty { exit(EXIT_FAILURE) }
+            return
+        }
         if CommandLine.arguments.contains("--probe") {
             await probe(files)
             return

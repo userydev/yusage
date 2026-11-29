@@ -1,0 +1,117 @@
+import Foundation
+
+public struct PublicFeedReport: Sendable {
+    public let leads: [PublicCreditLead]
+    public let issues: [PublicResetSource: String]
+    public var failed: Set<PublicResetSource> { Set(issues.keys) }
+    public let latest: [PublicResetSource: PublicCreditLead]
+
+    public func latestPost(for agent: Agent) -> PublicCreditLead? {
+        latest.values.filter { $0.agent == agent }.reduce(nil) { best, candidate in
+            guard let best else { return candidate }
+            if candidate.samePost(as: best) { return candidate.merged(with: best) }
+            return candidate.publishedAt > best.publishedAt ? candidate : best
+        }
+    }
+}
+
+public actor PublicResetPolling {
+    typealias Fetch = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
+    private let fetch: Fetch
+    private var states: [PublicResetSource: State] = [:]
+    private var inFlight: Set<PublicResetSource> = []
+
+    private struct State {
+        var etag: String?
+        var modified: String?
+        var cached: [PublicCreditLead]?
+        var next = Date.distantPast
+        var failures = 0
+        var issue: String?
+    }
+
+    public init() {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        let http = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        fetch = { request in
+            let (data, response) = try await http.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw ProbeIssue.unavailable }
+            return (data, http)
+        }
+    }
+
+    init(fetch: @escaping Fetch) { self.fetch = fetch }
+
+    public func poll(agents: Set<Agent>, now: Date) async -> PublicFeedReport {
+        let enabled = PublicResetSource.allCases.filter { agents.contains($0.agent) }
+        await withTaskGroup(of: (PublicResetSource, State).self) { group in
+            for source in enabled {
+                let state = states[source] ?? State()
+                guard now >= state.next, inFlight.insert(source).inserted else { continue }
+                group.addTask { [fetch] in
+                    (source, await Self.check(source: source, state: state, now: now, fetch: fetch))
+                }
+            }
+            for await (source, state) in group {
+                states[source] = state
+                inFlight.remove(source)
+            }
+        }
+        let leads = enabled.flatMap { states[$0]?.cached ?? [] }.filter { $0.isTimely(at: now) }
+        let latest = states.filter { enabled.contains($0.key) }.compactMapValues { state in
+            state.cached?.filter { $0.publishedAt <= now }.max { $0.publishedAt < $1.publishedAt }
+        }
+        let issues = states.filter { enabled.contains($0.key) }.compactMapValues(\.issue)
+        return PublicFeedReport(leads: leads, issues: issues, latest: latest)
+    }
+
+    private static func check(source: PublicResetSource, state previous: State, now: Date, fetch: Fetch) async -> State {
+        var state = previous
+        var request = URLRequest(url: source.feedURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        request.setValue(state.etag, forHTTPHeaderField: "If-None-Match")
+        request.setValue(state.modified, forHTTPHeaderField: "If-Modified-Since")
+        var retryAfter: Date?
+        var issue: String?
+        do {
+            let (data, response) = try await fetch(request)
+            guard response.url == source.feedURL else { throw ProbeIssue.invalidResponse }
+            issue = "HTTP \(response.statusCode)"
+            switch response.statusCode {
+            case 200 where data.count <= 1_000_000:
+                issue = "响应格式无效"
+                state.cached = try source.decode(data)
+                state.etag = response.value(forHTTPHeaderField: "ETag")
+                state.modified = response.value(forHTTPHeaderField: "Last-Modified")
+            case 304 where state.cached != nil:
+                break
+            case 200:
+                issue = "响应超过 1 MB"
+                throw ProbeIssue.invalidResponse
+            case 429, 503:
+                if let value = response.value(forHTTPHeaderField: "Retry-After") { retryAfter = retryDate(value, now: now) }
+                throw ProbeIssue.unavailable
+            default: throw ProbeIssue.invalidResponse
+            }
+            state.failures = 0
+            state.issue = nil
+            state.next = now.addingTimeInterval(source.interval)
+        } catch {
+            state.issue = issue ?? error.localizedDescription
+            state.failures = min(state.failures + 1, 5)
+            let delay = min(3_600, 300 * (1 << (state.failures - 1)))
+            state.next = max(now.addingTimeInterval(Double(delay)), retryAfter ?? .distantPast)
+        }
+        return state
+    }
+
+    private static func retryDate(_ text: String, now: Date) -> Date? {
+        if let seconds = Int(text), seconds >= 0 { return now.addingTimeInterval(Double(seconds)) }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: text)
+    }
+}
