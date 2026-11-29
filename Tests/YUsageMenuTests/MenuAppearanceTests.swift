@@ -8,9 +8,12 @@ final class MenuAppearanceTests: XCTestCase {
         let legacy = Data(#"{"shape":"bead","mode":"rotate","pinned":["claude"],"group":[],"resets":["codex"],"credits":[]}"#.utf8)
         var settings = try JSONDecoder().decode(UsageSettings.self, from: legacy)
         XCTAssertEqual(settings.selectedMenuPalette, .color)
+        XCTAssertEqual(settings.selectedMenuFrame, .square)
         settings.menuPalette = .black
+        settings.menuFrame = .round
         let restored = try JSONDecoder().decode(UsageSettings.self, from: JSONEncoder().encode(settings))
         XCTAssertEqual(restored.selectedMenuPalette, .black)
+        XCTAssertEqual(restored.selectedMenuFrame, .round)
         XCTAssertEqual(restored.shape, .bead)
         XCTAssertEqual(restored.mode, .rotate)
         XCTAssertEqual(restored.pinned, [.claude])
@@ -75,28 +78,56 @@ final class MenuAppearanceTests: XCTestCase {
     }
 
     @MainActor
-    func testMenuBarRendersEveryShapeInBothPalettes() throws {
+    func testMenuBarRendersEveryMarkerAndFrameInBothPalettes() throws {
         let group = QuotaGroup(id: "test", name: "Test", windows: [
-            .fiveHours: try XCTUnwrap(QuotaWindow(used: 20, resetAt: Date(timeIntervalSince1970: 7_200))),
+            .fiveHours: try XCTUnwrap(QuotaWindow(used: 75, resetAt: Date(timeIntervalSince1970: 7_200))),
             .week: try XCTUnwrap(QuotaWindow(used: 45, resetAt: Date(timeIntervalSince1970: 432_000)))
         ])
         for palette in MenuPalette.allCases {
-            for reading in [group, nil] {
-                let images = PixelShape.allCases.map { shape in
-                    render(.antigravity, group: reading, unread: false, palette: palette, shape: shape)
+            for frame in MenuFrameShape.allCases {
+                for reading in [group, nil] {
+                    let images = PixelShape.allCases.map { shape in
+                        render(.antigravity, group: reading, unread: false, palette: palette, shape: shape, frame: frame)
+                    }
+                    XCTAssertTrue(images.allSatisfy { $0.size == images[0].size && $0.isTemplate == (palette == .black) })
+                    let representations = try images.map { try XCTUnwrap($0.tiffRepresentation) }
+                    XCTAssertEqual(Set(representations).count, PixelShape.allCases.count)
+                    for image in images {
+                        try assertFrame(frame, in: image, hasProgress: reading != nil)
+                    }
                 }
-                XCTAssertTrue(images.allSatisfy { $0.size == images[0].size && $0.isTemplate == (palette == .black) })
-                XCTAssertEqual(Set(try images.map { try XCTUnwrap($0.tiffRepresentation) }).count, PixelShape.allCases.count)
+            }
+        }
+    }
+
+    private func assertFrame(_ frame: MenuFrameShape, in image: NSImage, hasProgress: Bool) throws {
+        let rep = try bitmap(image)
+        let scale = CGFloat(rep.pixelsHigh) / image.size.height
+        func alpha(_ x: CGFloat, _ y: CGFloat) throws -> CGFloat {
+            let color = try XCTUnwrap(rep.colorAt(x: Int((MenuGlyph.markWidth + x) * scale), y: Int(y * scale)))
+            return color.alphaComponent
+        }
+
+        if frame == .square {
+            XCTAssertGreaterThan(try alpha(1.5, 1.5), 0.2)
+        } else {
+            XCTAssertEqual(try alpha(1.5, 1.5), 0, accuracy: 0.01)
+            XCTAssertGreaterThan(try alpha(11.5, 1.5), 0.18)
+            if hasProgress {
+                // The 25% progress arc covers the upper-right quarter.
+                XCTAssertGreaterThan(try alpha(17.5, 4.5), 0.9)
+                XCTAssertLessThan(try alpha(4.5, 4.5), 0.5)
             }
         }
     }
 
     @MainActor
     private func render(_ agent: Agent, group: QuotaGroup? = nil, unread: Bool, palette: MenuPalette,
-                        second: Int = 0, motion: Bool = true, shape: PixelShape = .square) -> NSImage {
+                        second: Int = 0, motion: Bool = true, shape: PixelShape = .square,
+                        frame: MenuFrameShape = .square) -> NSImage {
         let glyph = MenuGlyph(agent: agent, group: group, creditMessage: unread, notice: nil)
-        return MenuGlyphImage.make([glyph], palette: palette, shape: shape, now: Date(timeIntervalSince1970: Double(second)),
-                                   dark: false, motion: motion)
+        return MenuGlyphImage.make([glyph], palette: palette, shape: shape, frame: frame,
+                                   now: Date(timeIntervalSince1970: Double(second)), dark: false, motion: motion)
     }
 
     private func bitmap(_ image: NSImage) throws -> NSBitmapImageRep {

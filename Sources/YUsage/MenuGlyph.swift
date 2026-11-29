@@ -85,7 +85,7 @@ struct MenuGlyph: Sendable {
 
 @MainActor
 enum MenuGlyphImage {
-    static func make(_ glyphs: [MenuGlyph], palette style: MenuPalette, shape: PixelShape = .square,
+    static func make(_ glyphs: [MenuGlyph], palette style: MenuPalette, shape: PixelShape, frame: MenuFrameShape,
                      now: Date, dark: Bool, motion: Bool, resetOpacity: Double = 1) -> NSImage {
         let width = glyphs.isEmpty ? 22 : glyphs.reduce(0) { $0 + $1.width } + CGFloat((glyphs.count - 1) * 5)
         let monochrome = NSColor(white: dark ? 1 : 0, alpha: 1).cgColor
@@ -125,8 +125,8 @@ enum MenuGlyphImage {
                 }
                 context.translateBy(x: MenuGlyph.markWidth, y: 0)
                 for period in glyph.periods {
-                    square(context, window: glyph.group?.windows[period], period: period, shape: shape,
-                           palette: palette, now: now, opacity: fade)
+                    drawQuota(context, window: glyph.group?.windows[period], period: period, shape: shape, frame: frame,
+                              palette: palette, now: now, opacity: fade)
                     context.translateBy(x: 24, y: 0)
                 }
                 context.translateBy(x: 5, y: 0)
@@ -138,12 +138,12 @@ enum MenuGlyphImage {
         return image
     }
 
-    private nonisolated static func square(
-        _ context: CGContext, window: QuotaWindow?, period: QuotaPeriod, shape: PixelShape,
+    private nonisolated static func drawQuota(
+        _ context: CGContext, window: QuotaWindow?, period: QuotaPeriod, shape: PixelShape, frame: MenuFrameShape,
         palette: [CGColor], now: Date, opacity: Double
     ) {
         let bounds = CGRect(x: 1.5, y: 1.5, width: 19, height: 19)
-        let rim = CGPath(rect: bounds, transform: nil)
+        let rim = frame == .square ? CGPath(rect: bounds, transform: nil) : CGPath(ellipseIn: bounds, transform: nil)
         let remaining = window?.resetAt.map { max(0, $0.timeIntervalSince(now)) } ?? 0
         let capacity = period == .fiveHours ? 5 : 7
         let seconds: Double = switch period {
@@ -156,11 +156,11 @@ enum MenuGlyphImage {
         let remainingQuota = (window?.remaining ?? 0) / 100
         stroke(context, path: rim, width: 1, palette: palette, alpha: window == nil ? 0.24 : 0.44)
         if remainingQuota > 0 {
-            let progress = remainingQuota >= 1 ? rim : perimeter(remainingQuota)
+            let progress = remainingQuota >= 1 ? rim : perimeter(remainingQuota, in: bounds, frame: frame)
             stroke(context, path: progress, width: 3, palette: palette, alpha: opacity)
         }
         for i in 0..<hollow {
-            let rect = pixel(index: i, bottom: false).insetBy(dx: 0.5, dy: 0.5)
+            let rect = pixel(index: i, bottom: false, frame: frame).insetBy(dx: 0.5, dy: 0.5)
             if shape == .bead {
                 paint(context, path: shape.mark(in: rect), palette: palette, alpha: 0.26, rule: .evenOdd)
             } else {
@@ -168,20 +168,34 @@ enum MenuGlyphImage {
             }
         }
         for i in 0..<solid {
-            paint(context, path: shape.mark(in: pixel(index: i, bottom: true)),
+            paint(context, path: shape.mark(in: pixel(index: i, bottom: true, frame: frame)),
                   palette: palette, alpha: opacity, rule: .evenOdd)
         }
     }
 
-    private nonisolated static func pixel(index: Int, bottom: Bool) -> CGRect {
+    private nonisolated static func pixel(index: Int, bottom: Bool, frame: MenuFrameShape) -> CGRect {
         let row = bottom ? 2 - index / 3 : index / 3
-        return CGRect(x: 4 + 5 * (index % 3), y: 4 + 5 * row, width: 4, height: 4)
+        // Leave room for square markers at the corners of the circular frame.
+        let spacing: CGFloat = frame == .square ? 5 : 3.75
+        let size: CGFloat = frame == .square ? 4 : 3.25
+        let origin = 11 - spacing - size / 2
+        return CGRect(x: origin + CGFloat(index % 3) * spacing, y: origin + CGFloat(row) * spacing,
+                      width: size, height: size)
     }
 
-    private nonisolated static func perimeter(_ fraction: Double) -> CGPath {
-        let points = [CGPoint(x: 1.5, y: 1.5), CGPoint(x: 20.5, y: 1.5), CGPoint(x: 20.5, y: 20.5),
-                      CGPoint(x: 1.5, y: 20.5), CGPoint(x: 1.5, y: 1.5)]
+    private nonisolated static func perimeter(_ fraction: Double, in bounds: CGRect, frame: MenuFrameShape) -> CGPath {
         let path = CGMutablePath()
+        if frame == .round {
+            let top = -CGFloat.pi / 2
+            // The menu glyph's y-axis points down, so increasing angles go clockwise on screen.
+            path.addArc(center: CGPoint(x: bounds.midX, y: bounds.midY), radius: bounds.width / 2,
+                        startAngle: top, endAngle: top + 2 * .pi * CGFloat(fraction), clockwise: false)
+            return path
+        }
+
+        let points = [CGPoint(x: bounds.minX, y: bounds.minY), CGPoint(x: bounds.maxX, y: bounds.minY),
+                      CGPoint(x: bounds.maxX, y: bounds.maxY), CGPoint(x: bounds.minX, y: bounds.maxY),
+                      CGPoint(x: bounds.minX, y: bounds.minY)]
         path.move(to: points[0])
         var remaining = fraction * 4
         for (start, end) in zip(points, points.dropFirst()) where remaining > 0 {

@@ -9,7 +9,9 @@ final class YUsageCoreTests: XCTestCase {
     func testCodexDurationInsteadOfPrimarySecondaryMeaning() throws {
         let fixture = Data(#"""
             {"id":2,"result":{"accountId":"fixture-account",
-                "rateLimits":{"limitId":"codex","primary":{"usedPercent":47,"windowDurationMins":10080,"resetsAt":1796500000}},
+                "rateLimits":{"limitId":"codex","primary":{"usedPercent":47,"windowDurationMins":10080,"resetsAt":1796500000},
+                    "credits":{"balance":"1234.5678","hasCredits":true,"unlimited":false}},
+                "rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":47,"windowDurationMins":10080,"resetsAt":1796500000}}},
                 "rateLimitResetCredits":{"availableCount":2,"credits":[
                     {"id":"fixture-available","status":"available","grantedAt":1795999900,"expiresAt":1796500000},
                     {"id":"fixture-redeemed","status":"redeemed","grantedAt":1795999900}
@@ -20,11 +22,50 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertNotEqual(reading.account, "fixture-account")
         XCTAssertNil(reading.groups.first?.windows[.fiveHours])
         XCTAssertEqual(reading.groups.first?.windows[.week]?.remaining, 53)
+        XCTAssertEqual(reading.codexCreditBalance, .amount(1_234.5678))
+        let restored = try JSONDecoder().decode(QuotaReading.self, from: JSONEncoder().encode(reading))
+        XCTAssertEqual(restored.codexCreditBalance, reading.codexCreditBalance)
         let credits = try XCTUnwrap(result.credits)
         XCTAssertEqual(credits.availableCount, 2)
         guard case let .inventory(_, grants?) = credits.value else { return XCTFail("Expected grant details") }
         XCTAssertEqual(grants.count, 1)
         XCTAssertNotEqual(grants[0].id, "fixture-available")
+    }
+
+    func testCodexShowsCanonicalBalanceWithoutQuotaWindows() throws {
+        let fixture = Data(#"""
+            {"result":{
+                "rateLimits":{"limitId":"codex","credits":{"unlimited":false,"balance":"354"}},
+                "rateLimitsByLimitId":{"codex":{"limitId":"codex","credits":{"unlimited":true,"balance":null}}}
+            }}
+            """#.utf8)
+        let result = try ProviderDecoders.codex(fixture, at: start)
+        let reading = try XCTUnwrap(result.reading)
+        XCTAssertEqual(result.issue, .noWindows)
+        XCTAssertTrue(reading.groups.isEmpty)
+        XCTAssertEqual(reading.codexCreditBalance, .unlimited)
+    }
+
+    func testCodexKeepsQuotasAndCardsWhenBalanceIsMissingOrInvalid() throws {
+        let cases: [(String, CodexCreditBalance?)] = [
+            (#"{"unlimited":false,"balance":"0"}"#, .amount(0)),
+            (#"{"unlimited":false,"balance":"NaN"}"#, nil),
+            (#"{"unlimited":false,"balance":{}}"#, nil),
+            ("null", nil)
+        ]
+        for (snapshot, balance) in cases {
+            let fixture = Data("""
+                {"result":{
+                    "rateLimits":{"primary":{"usedPercent":13,"windowDurationMins":10080},"credits":\(snapshot)},
+                    "rateLimitResetCredits":{"availableCount":2}
+                }}
+                """.utf8)
+            let report = try ProviderDecoders.codex(fixture, at: start)
+            let reading = try XCTUnwrap(report.reading)
+            XCTAssertEqual(reading.codexCreditBalance, balance)
+            XCTAssertEqual(reading.groups.first?.windows[.week]?.remaining, 87)
+            XCTAssertEqual(report.credits?.availableCount, 2)
+        }
     }
 
     func testAntigravityKeepsBucketsSeparateAndRejectsEpochSentinel() throws {
