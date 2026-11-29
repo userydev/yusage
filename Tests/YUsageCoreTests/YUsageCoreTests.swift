@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import XCTest
 @testable import YUsageCore
 
@@ -76,9 +77,72 @@ final class YUsageCoreTests: XCTestCase {
             {"result":{"config":{"creditUsagePercent":11,
                 "billingPeriodStart":"2026-10-24T05:43:24Z","billingPeriodEnd":"2026-11-24T05:43:24Z"}}}
             """#.utf8)
-        let monthGroup = try XCTUnwrap(SubscriptionProvider.grok(monthly, at: start).reading?.groups.first)
+        let monthEnd = try XCTUnwrap(isoDate("2026-11-24T05:43:24Z"))
+        let monthGroup = try XCTUnwrap(SubscriptionProvider.grok(monthly, at: monthEnd.addingTimeInterval(-1)).reading?.groups.first)
+        for date in [monthEnd, start] {
+            let expired = try SubscriptionProvider.grok(monthly, at: date)
+            XCTAssertNil(expired.reading)
+            XCTAssertEqual(expired.issue, .noWindows)
+            XCTAssertEqual(expired.login, .authenticated)
+        }
         XCTAssertEqual(Agent.grok.periods(in: monthGroup), [.month])
         XCTAssertEqual(monthGroup.windows[.month]?.remaining, 89)
+    }
+
+    func testCursorCycleIncludesStartAndExcludesEnd() throws {
+        let end = start.addingTimeInterval(18_000)
+        let data = Data("""
+            {"billingCycleStart":\(start.timeIntervalSince1970),"billingCycleEnd":\(end.timeIntervalSince1970),
+             "planUsage":{"percentUsed":40}}
+            """.utf8)
+        for (date, valid) in [(start.addingTimeInterval(-1), false), (start, true),
+                              (end.addingTimeInterval(-1), true), (end, false)] {
+            let report = try SubscriptionProvider.cursor(data, account: "a", at: date)
+            XCTAssertEqual(report.reading != nil, valid)
+            XCTAssertEqual(report.login, .authenticated)
+        }
+    }
+
+    func testQuotaComparisonsRequireSameIdentifiedAntigravityOrGrokAccount() throws {
+        let due = start.addingTimeInterval(10)
+        for agent in [Agent.antigravity, .grok] {
+            func reading(_ id: String?, time: Date, end: Date, used: Int) throws -> QuotaReading {
+                if agent == .antigravity {
+                    let identity = id.map { "\"account_id\":\"\($0)\"," } ?? ""
+                    let data = Data("""
+                        {"status":"SUCCESS","num_turns":0,"command":{"name":"usage","data":{\(identity)"groups":[
+                          {"name":"Gemini","buckets":[{"id":"g-5h","window":"5h",
+                           "remaining_fraction":\(1 - Double(used) / 100),"reset_time":"\(end.formatted(.iso8601))"}]}]}}}
+                        """.utf8)
+                    return try XCTUnwrap(ProviderDecoders.antigravity(data, at: time).reading)
+                }
+                let identity = id.map { "\"accountId\":\"\($0)\"," } ?? ""
+                let data = Data("""
+                    {"result":{"config":{\(identity)"creditUsagePercent":\(used),
+                     "currentPeriod":{"start":\(end.timeIntervalSince1970 - 18_000),"end":\(end.timeIntervalSince1970)}}}}
+                    """.utf8)
+                return try XCTUnwrap(SubscriptionProvider.grok(data, at: time).reading)
+            }
+            for (before, after, confirms) in [(nil, nil, false), ("one", "two", false), ("one", "one", true)]
+                as [(String?, String?, Bool)] {
+                var ledger = QuotaLedger()
+                let old = try reading(before, time: start, end: due, used: 80)
+                let new = try reading(after, time: due, end: due.addingTimeInterval(18_000), used: 0)
+                if let before { XCTAssertEqual(old.account, opaqueID(before)) }
+                _ = ledger.record(old, now: start)
+                XCTAssertEqual(ledger.record(new, now: due).map(\.kind), confirms ? [.reset] : [])
+            }
+            var ledger = QuotaLedger()
+            let identified = try reading("one", time: start, end: due, used: 80)
+            let anonymous = try reading(nil, time: start.addingTimeInterval(1), end: due, used: 82)
+            let another = try reading(nil, time: start.addingTimeInterval(2), end: due, used: 84)
+            let returned = try reading("one", time: due, end: due.addingTimeInterval(18_000), used: 0)
+            for r in [identified, anonymous, another, returned] {
+                XCTAssertTrue(ledger.record(r, now: r.capturedAt).isEmpty)
+            }
+            let group = try XCTUnwrap(another.groups.first)
+            XCTAssertTrue(ledger.heatmap(for: another, group: group.id, period: .fiveHours, now: due).allSatisfy { $0.usedPoints == nil })
+        }
     }
 
     func testConnectedAccountWithoutRecognizedPeriodDoesNotInventQuota() throws {
@@ -102,6 +166,55 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(history.first?.groups.first?.windows[.week]?.remaining, 68)
         XCTAssertNil(history.first?.groups.first?.windows[.week]?.resetAt)
         XCTAssertFalse(try XCTUnwrap(history.first).source.canConfirmReset)
+    }
+
+    func testClaudeFallbackRejectsSignedOutAndMismatchedSnapshots() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = UsageFiles(directory: directory)
+        let data = Data(#"{"rate_limits":{"five_hour":{"used_percentage":90}}}"#.utf8)
+        let bridge = try XCTUnwrap(ProviderDecoders.claudeStatusLine(data, at: start))
+        try files.write(bridge, to: "claude-statusline.json")
+        let desktop = directory.appending(path: "history.json")
+        try Data(#"{"samples":[{"org":"one","t":1795999900000,"u":{"fh":1}},{"org":"two","t":1796000000000,"u":{"fh":2}}]}"#.utf8)
+            .write(to: desktop)
+        func fallback(_ issue: ProbeIssue, account: String?, org: String?) -> ProbeReport {
+            LocalProviders.claudeFallback(ProbeReport(issue: issue), account: account, organization: org,
+                                          files: files, desktop: desktop, at: start)
+        }
+        let signedOut = fallback(.signInRequired, account: nil, org: nil)
+        XCTAssertNil(signedOut.reading)
+        XCTAssertTrue(signedOut.historicalReadings.isEmpty)
+        XCTAssertEqual(signedOut.issue, .signInRequired)
+        XCTAssertEqual(fallback(.throttled, account: nil, org: nil).reading?.source, .claudeStatusLine)
+        for org in [nil, "other"] as [String?] {
+            let mismatch = fallback(.throttled, account: "active", org: org)
+            XCTAssertNil(mismatch.reading)
+            XCTAssertTrue(mismatch.historicalReadings.isEmpty)
+        }
+        let matched = fallback(.throttled, account: "active", org: "one")
+        XCTAssertEqual(matched.reading?.account, opaqueID("one"))
+        XCTAssertEqual(matched.historicalReadings.map(\.account), [opaqueID("one")])
+    }
+
+    func testKeychainProbeRestoresInteractionAfterSuccessAndFailure() throws {
+        func interactionAllowed() throws -> Bool {
+            var state = DarwinBoolean(false)
+            guard SecKeychainGetUserInteractionAllowed(&state) == errSecSuccess else { throw ProbeIssue.unavailable }
+            return state.boolValue
+        }
+        let initial = try interactionAllowed()
+        defer { SecKeychainSetUserInteractionAllowed(initial) }
+        for allowed in [true, false] {
+            XCTAssertEqual(SecKeychainSetUserInteractionAllowed(allowed), errSecSuccess)
+            XCTAssertFalse(try LocalProviders.withNoninteractiveKeychain { try interactionAllowed() })
+            XCTAssertEqual(try interactionAllowed(), allowed)
+            XCTAssertThrowsError(try LocalProviders.withNoninteractiveKeychain { () throws -> Void in
+                XCTAssertFalse(try interactionAllowed())
+                throw ProbeIssue.credentialsUnavailable
+            })
+            XCTAssertEqual(try interactionAllowed(), allowed)
+        }
     }
 
     func testClaudeCodeUsageReadsBothWindowsAndTheirResetTimes() throws {
@@ -238,6 +351,21 @@ final class YUsageCoreTests: XCTestCase {
         var restored = try JSONDecoder().decode(QuotaLedger.self, from: persisted)
         XCTAssertEqual(restored.lastResets?[.codex]?.observedAt, refill.capturedAt)
         XCTAssertTrue(restored.record(refill, now: refill.capturedAt).isEmpty)
+    }
+
+    func testResetSurvivesMissingResetTimeAndLedgerReload() throws {
+        var ledger = QuotaLedger()
+        let due = start.addingTimeInterval(120)
+        let first = quota(used: 80, reset: due, time: start)
+        let missing = quota(used: 80, reset: nil, time: start.addingTimeInterval(60))
+        let refill = quota(used: 0, reset: due.addingTimeInterval(18_000), time: due)
+        for reading in [first, missing] {
+            XCTAssertTrue(ledger.record(reading, now: reading.capturedAt).isEmpty)
+        }
+        XCTAssertNil(ledger.readings[.codex]?.groups.first?.windows[.fiveHours]?.resetAt)
+        var restored = try JSONDecoder().decode(QuotaLedger.self, from: JSONEncoder().encode(ledger))
+        XCTAssertEqual(restored.record(refill, now: due).map(\.kind), [.reset])
+        XCTAssertTrue(restored.record(refill, now: due).isEmpty)
     }
 
     func testCreditNotificationOnceForNewGrantAndNoBalanceInference() throws {

@@ -42,19 +42,18 @@ extension Agent {
 
 @MainActor
 private enum AgentArtwork {
-    private static let bundle = Bundle.main.url(forResource: "YUsage_YUsage", withExtension: "bundle")
-        .flatMap(Bundle.init(url:)) ?? Bundle.module
-
     static let images: [Agent: NSImage] = Dictionary(uniqueKeysWithValues: Agent.allCases.compactMap { agent in
-        guard let url = bundle.url(forResource: agent.rawValue, withExtension: "svg", subdirectory: "AgentMarks"),
+        guard let url = AppResources.bundle?.url(forResource: agent.rawValue, withExtension: "svg", subdirectory: "AgentMarks"),
               let image = NSImage(contentsOf: url) else { return nil }
         return (agent, image)
     })
 
-    static let masks = images.compactMapValues { image in
+    static let masks: [Agent: CGImage] = Dictionary(uniqueKeysWithValues: Agent.allCases.compactMap { agent in
+        guard let image = images[agent] ?? NSImage(systemSymbolName: agent.symbol, accessibilityDescription: nil)
+        else { return nil }
         var rect = CGRect(x: 0, y: 0, width: 32, height: 32)
-        return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
-    }
+        return image.cgImage(forProposedRect: &rect, context: nil, hints: nil).map { (agent, $0) }
+    })
 }
 
 struct AgentMark: View {
@@ -69,7 +68,7 @@ struct AgentMark: View {
     }
 }
 
-struct MenuGlyph {
+struct MenuGlyph: Sendable {
     let agent: Agent
     let group: QuotaGroup?
     let creditMessage: Bool
@@ -87,17 +86,21 @@ struct MenuGlyph {
 @MainActor
 enum MenuGlyphImage {
     static func make(_ glyphs: [MenuGlyph], palette style: MenuPalette, shape: PixelShape = .square,
-                     now: Date, dark: Bool, motion: Bool) -> NSImage {
+                     now: Date, dark: Bool, motion: Bool, resetOpacity: Double = 1) -> NSImage {
         let width = glyphs.isEmpty ? 22 : glyphs.reduce(0) { $0 + $1.width } + CGFloat((glyphs.count - 1) * 5)
-        let masks = AgentArtwork.masks
         let monochrome = NSColor(white: dark ? 1 : 0, alpha: 1).cgColor
+        let drawing = glyphs.map { glyph in
+            let palette = style == .black ? [monochrome] : glyph.agent.menuInks(dark: dark).map(\.cgColor)
+            let ink = style == .black ? monochrome : glyph.agent.ink(dark: dark).cgColor
+            return (glyph: glyph, mask: AgentArtwork.masks[glyph.agent], ink: ink, palette: palette)
+        }
         let ticketAlpha = !motion || Int(now.timeIntervalSince1970).isMultiple(of: 2) ? 1.0 : 0.32
-        let image = NSImage(size: NSSize(width: width, height: 22), flipped: false) { _ in
+        let image = NSImage(size: NSSize(width: width, height: 22), flipped: false) { @Sendable _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.saveGState()
             context.translateBy(x: 0, y: 22)
             context.scaleBy(x: 1, y: -1)
-            if glyphs.isEmpty {
+            if drawing.isEmpty {
                 context.setFillColor(monochrome)
                 for x in [4, 12] {
                     for y in [4, 12] {
@@ -106,21 +109,17 @@ enum MenuGlyphImage {
                 }
                 context.fillPath(using: .evenOdd)
             }
-            for glyph in glyphs {
-                let elapsed = glyph.notice.map { now.timeIntervalSince($0.observedAt) } ?? 2
-                let flash = motion && elapsed >= 0 && elapsed < 0.85
-                let reset = flash && glyph.notice?.kind == .reset
-                let fade = reset ? 0.6 + 0.4 * min(1, elapsed / 0.6) : 1
-                let palette = style == .black ? [monochrome] : glyph.agent.menuInks(dark: dark).map(\.cgColor)
+            for (glyph, mask, ink, palette) in drawing {
+                let fade = motion && glyph.notice?.kind == .reset ? resetOpacity : 1
                 if glyph.creditMessage {
                     drawTicket(context, dark: dark, alpha: ticketAlpha)
-                } else if let mask = masks[glyph.agent] {
+                } else if let mask {
                     context.saveGState()
                     context.translateBy(x: 0, y: 22)
                     context.scaleBy(x: 1, y: -1)
                     let rect = CGRect(x: 0, y: 3.5, width: 15, height: 15)
                     context.clip(to: rect, mask: mask)
-                    context.setFillColor(style == .black ? monochrome : glyph.agent.ink(dark: dark).cgColor)
+                    context.setFillColor(ink)
                     context.fill(rect)
                     context.restoreGState()
                 }

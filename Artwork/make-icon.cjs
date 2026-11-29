@@ -6,6 +6,7 @@
 // 环、方块、圆三个中心在斜刃所在的 45° 斜线上。打进 app 的是深色版；浅色版留给以后做外观切换。
 // 用了 SVG 滤镜和遮罩，sips 渲染不可靠，所以 PNG 由 Chrome（Playwright）出，打包脚本只调 iconutil。
 const fs = require('fs'), path = require('path');
+const {execFileSync} = require('child_process');
 const dir = __dirname;
 const f = n => +(+n).toFixed(4);
 
@@ -126,21 +127,41 @@ function launchOptions() {  // macOS 沙箱里用 chrome-headless-shell 加单�
 
 (async () => {
   const pw = loadPlaywright(), out = path.join(dir, 'YUsage.iconset');
-  fs.rmSync(out, {recursive: true, force: true});
-  fs.mkdirSync(out);
-  const browser = await pw.chromium.launch(launchOptions());
+  const tmpRoot = fs.mkdtempSync(path.join(dir, '.make-icon-'));
+  const tmpIconset = path.join(tmpRoot, 'YUsage.iconset');
+  const tmpIcns = path.join(tmpRoot, 'YUsage.icns');
+  const backup = path.join(tmpRoot, 'YUsage.iconset.bak');
   try {
-    const page = await browser.newPage();
-    for (const [file, src, size] of slots) {
-      const data = 'data:image/svg+xml;base64,' + Buffer.from(sources[src]).toString('base64');
-      const png = await page.evaluate(async ([data, size]) => {
-        const img = new Image(); img.src = data; await img.decode();
-        const c = document.createElement('canvas'); c.width = c.height = size;
-        c.getContext('2d').drawImage(img, 0, 0, size, size);
-        return c.toDataURL('image/png').split(',')[1];
-      }, [data, size]);
-      fs.writeFileSync(path.join(out, file), Buffer.from(png, 'base64'));
+    fs.mkdirSync(tmpIconset);
+    const browser = await pw.chromium.launch(launchOptions());
+    try {
+      const page = await browser.newPage();
+      for (const [file, src, size] of slots) {
+        const data = 'data:image/svg+xml;base64,' + Buffer.from(sources[src]).toString('base64');
+        const png = await page.evaluate(async ([data, size]) => {
+          const img = new Image(); img.src = data; await img.decode();
+          const c = document.createElement('canvas'); c.width = c.height = size;
+          c.getContext('2d').drawImage(img, 0, 0, size, size);
+          return c.toDataURL('image/png').split(',')[1];
+        }, [data, size]);
+        fs.writeFileSync(path.join(tmpIconset, file), Buffer.from(png, 'base64'));
+      }
+    } finally {
+      await browser.close();
     }
-  } finally { await browser.close(); }
+    execFileSync('/usr/bin/iconutil', ['--convert', 'icns', '--output', tmpIcns, tmpIconset], {stdio: 'inherit'});
+    if (fs.existsSync(out)) fs.renameSync(out, backup);
+    try {
+      fs.renameSync(tmpIconset, out);
+    } catch (err) {
+      if (fs.existsSync(backup) && !fs.existsSync(out)) fs.renameSync(backup, out);
+      throw err;
+    }
+  } finally {
+    fs.rmSync(tmpRoot, {recursive: true, force: true});
+  }
   console.log(`make-icon: ${slots.length} 张 PNG → ${path.relative(process.cwd(), out)}`);
-})();
+})().catch(err => {
+  console.error(err && err.stack ? err.stack : err);
+  process.exit(1);
+});

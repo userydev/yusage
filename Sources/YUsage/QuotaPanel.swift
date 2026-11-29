@@ -183,13 +183,13 @@ struct QuotaPanel: View {
     private func agentMenu(_ agent: Agent, quota: Bool, cards: Bool) -> some View {
         Menu {
             if quota {
-                Toggle(isOn: Binding(get: { store.settings.resets.contains(agent) }, set: { _ in
-                    Task { await store.toggleAlerts(.reset, agent: agent) }
+                Toggle(isOn: Binding(get: { store.settings.resets.contains(agent) }, set: { enabled in
+                    store.setAlerts(enabled, kind: .reset, agent: agent)
                 })) { Label(locale.text("额度重置提醒"), systemImage: "bell") }
             }
             if cards {
-                Toggle(isOn: Binding(get: { store.settings.credits.contains(agent) }, set: { _ in
-                    Task { await store.toggleAlerts(.announcement, agent: agent) }
+                Toggle(isOn: Binding(get: { store.settings.credits.contains(agent) }, set: { enabled in
+                    store.setAlerts(enabled, kind: .announcement, agent: agent)
                 })) { Label(locale.text(agent == .antigravity ? "公开额度与发放公告" : "发放和到账提醒"), systemImage: "bell.badge") }
                 Button(locale.text(expanded == agent ? "收起%@" : "查看%@", recordTitle(agent))) { toggleRecords(for: agent) }
             }

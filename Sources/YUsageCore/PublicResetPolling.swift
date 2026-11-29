@@ -17,6 +17,8 @@ public struct PublicFeedReport: Sendable {
 
 public actor PublicResetPolling {
     typealias Fetch = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
+    private static let maxBodyBytes = 1_000_000
+    private static let maxBackoff = 3_600
     private let fetch: Fetch
     private var states: [PublicResetSource: State] = [:]
     private var inFlight: Set<PublicResetSource> = []
@@ -31,14 +33,26 @@ public actor PublicResetPolling {
     }
 
     public init() {
-        let config = URLSessionConfiguration.ephemeral
+        self.init(configuration: .ephemeral)
+    }
+
+    init(configuration config: URLSessionConfiguration) {
         config.httpShouldSetCookies = false
         config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 12
         let http = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
         fetch = { request in
-            let (data, response) = try await http.data(for: request)
-            guard let http = response as? HTTPURLResponse else { throw ProbeIssue.unavailable }
-            return (data, http)
+            let (bytes, response) = try await http.bytes(for: request)
+            defer { bytes.task.cancel() }
+            guard let response = response as? HTTPURLResponse else { throw ProbeIssue.unavailable }
+            guard response.statusCode == 200 else { return (Data(), response) }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < Self.maxBodyBytes else { throw URLError(.dataLengthExceedsMaximum) }
+                data.append(byte)
+            }
+            return (data, response)
         }
     }
 
@@ -79,16 +93,14 @@ public actor PublicResetPolling {
             guard response.url == source.feedURL else { throw ProbeIssue.invalidResponse }
             issue = "HTTP \(response.statusCode)"
             switch response.statusCode {
-            case 200 where data.count <= 1_000_000:
+            case 200:
+                guard data.count <= maxBodyBytes else { throw URLError(.dataLengthExceedsMaximum) }
                 issue = "响应格式无效"
                 state.cached = try source.decode(data)
                 state.etag = response.value(forHTTPHeaderField: "ETag")
                 state.modified = response.value(forHTTPHeaderField: "Last-Modified")
             case 304 where state.cached != nil:
                 break
-            case 200:
-                issue = "响应超过 1 MB"
-                throw ProbeIssue.invalidResponse
             case 429, 503:
                 if let value = response.value(forHTTPHeaderField: "Retry-After") { retryAfter = retryDate(value, now: now) }
                 throw ProbeIssue.unavailable
@@ -98,20 +110,29 @@ public actor PublicResetPolling {
             state.issue = nil
             state.next = now.addingTimeInterval(source.interval)
         } catch {
-            state.issue = issue ?? error.localizedDescription
+            if (error as? URLError)?.code == .dataLengthExceedsMaximum {
+                state.issue = "响应超过 1 MB"
+            } else {
+                state.issue = issue ?? error.localizedDescription
+            }
             state.failures = min(state.failures + 1, 5)
-            let delay = min(3_600, 300 * (1 << (state.failures - 1)))
+            let delay = min(maxBackoff, 300 * (1 << (state.failures - 1)))
             state.next = max(now.addingTimeInterval(Double(delay)), retryAfter ?? .distantPast)
         }
         return state
     }
 
     private static func retryDate(_ text: String, now: Date) -> Date? {
-        if let seconds = Int(text), seconds >= 0 { return now.addingTimeInterval(Double(seconds)) }
+        let latest = now.addingTimeInterval(Double(maxBackoff))
+        if let seconds = Int(text), seconds >= 0 {
+            return now.addingTimeInterval(Double(min(seconds, maxBackoff)))
+        }
+        // A valid delta-seconds value can exceed the range of Int.
+        if !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }) { return latest }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        return formatter.date(from: text)
+        return formatter.date(from: text).map { min($0, latest) }
     }
 }

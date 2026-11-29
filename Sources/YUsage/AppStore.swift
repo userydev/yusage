@@ -30,6 +30,39 @@ struct LocalAgentClient {
     var installed: Bool { app != nil || cli != nil }
 }
 
+struct RefreshQueue {
+    struct Request {
+        var agents: Set<Agent>
+        var forceCredits: Bool
+    }
+
+    private(set) var active: Request?
+    private var pending: Request?
+
+    /// The caller that starts the first round drains all queued requests.
+    mutating func begin(agents: Set<Agent>, forceCredits: Bool) -> Bool {
+        guard let active else {
+            self.active = Request(agents: agents, forceCredits: forceCredits)
+            return true
+        }
+        let missing = agents.subtracting(active.agents)
+        let needsForce = forceCredits && !active.forceCredits
+        if !missing.isEmpty || needsForce {
+            var next = pending ?? Request(agents: [], forceCredits: false)
+            next.agents.formUnion(missing)
+            next.forceCredits = next.forceCredits || needsForce
+            pending = next
+        }
+        return false
+    }
+
+    mutating func advance(currentSubscriptions: Set<Agent>? = nil) {
+        active = pending
+        pending = nil
+        if let currentSubscriptions { active?.agents = currentSubscriptions }
+    }
+}
+
 enum AccountStatus: Equatable {
     case connected, localConfiguration, missing, signIn, permission, cached, noQuota, waiting, unavailable, inClient
 
@@ -75,7 +108,14 @@ final class UsageStore: ObservableObject {
     private var lastCreditPoll: Date?
     private var polling: Task<Void, Never>?
     private var creditPolling: Task<Void, Never>?
-    private var creditRefreshing = false
+    private var quotaQueue = RefreshQueue()
+    private var creditQueue = RefreshQueue()
+
+    private struct AlertKey: Hashable {
+        let agent: Agent
+        let kind: NoticeKind
+    }
+    private var alertAuthorizations: [AlertKey: Task<Void, Never>] = [:]
 
     init(files: UsageFiles = UsageFiles()) {
         self.files = files
@@ -104,13 +144,21 @@ final class UsageStore: ObservableObject {
     }
 
     func refresh(forceCredits: Bool = false, agent only: Agent? = nil) async {
-        guard !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
         discoverClients()
         let selected = only.map { [$0] } ?? Agent.allCases.filter { agent in
             (clients[agent]?.installed == true || quota.readings[agent] != nil) && isMonitoring(agent)
         }
+        guard quotaQueue.begin(agents: Set(selected), forceCredits: forceCredits) else { return }
+        refreshing = true
+        defer { refreshing = false }
+        while let request = quotaQueue.active {
+            if !request.agents.isEmpty { await probeQuotas(request.agents) }
+            if request.forceCredits { await refreshCreditSources(force: true) }
+            quotaQueue.advance()
+        }
+    }
+
+    private func probeQuotas(_ selected: Set<Agent>) async {
         let providers = self.providers
         await withTaskGroup(of: (Agent, ProbeReport).self) { group in
             for agent in selected {
@@ -131,7 +179,6 @@ final class UsageStore: ObservableObject {
                 if let report = report.credits { await recordCredit(report) }
             }
         }
-        if forceCredits { await refreshCreditSources(force: true) }
     }
 
     func signInClaude() async {
@@ -217,20 +264,29 @@ final class UsageStore: ObservableObject {
         notificationIssue = !posted
     }
 
-    func toggleAlerts(_ kind: NoticeKind, agent: Agent) async {
-        let enabled = kind == .reset ? settings.resets.contains(agent) : settings.credits.contains(agent)
+    func setAlerts(_ enabled: Bool, kind: NoticeKind, agent: Agent) {
+        let key = AlertKey(agent: agent, kind: kind)
+        let selection: WritableKeyPath<UsageSettings, Set<Agent>> = kind == .reset ? \.resets : \.credits
         if !enabled {
+            alertAuthorizations.removeValue(forKey: key)?.cancel()
+            if settings[keyPath: selection].contains(agent) {
+                settings[keyPath: selection].remove(agent)
+                saveSettings()
+            }
+            return
+        }
+        guard !settings[keyPath: selection].contains(agent), alertAuthorizations[key] == nil else { return }
+        alertAuthorizations[key] = Task {
+            guard !Task.isCancelled else { return }
             let allowed = await notifications.authorize()
+            guard !Task.isCancelled else { return }
+            alertAuthorizations[key] = nil
             notificationIssue = !allowed
             guard allowed else { return }
+            settings[keyPath: selection].insert(agent)
+            saveSettings()
+            if kind != .reset { await refreshCreditSources() }
         }
-        if kind == .reset {
-            if enabled { settings.resets.remove(agent) } else { settings.resets.insert(agent) }
-        } else {
-            if enabled { settings.credits.remove(agent) } else { settings.credits.insert(agent) }
-        }
-        saveSettings()
-        if !enabled, kind != .reset { await refreshCreditSources() }
     }
 
     func markRead(_ agent: Agent) {
@@ -246,16 +302,24 @@ final class UsageStore: ObservableObject {
     }
 
     private func refreshCreditSources(force: Bool = false) async {
-        guard !creditRefreshing else { return }
-        creditRefreshing = true
-        defer { creditRefreshing = false }
+        guard creditQueue.begin(agents: creditSubscriptions, forceCredits: force) else { return }
+        while let request = creditQueue.active {
+            await pollCreditSources(subscribed: request.agents, force: request.forceCredits)
+            creditQueue.advance(currentSubscriptions: creditSubscriptions)
+        }
+    }
+
+    private var creditSubscriptions: Set<Agent> {
+        settings.credits.filter { isMonitoring($0) }
+    }
+
+    private func pollCreditSources(subscribed: Set<Agent>, force: Bool) async {
         let announcements = files.announcements().filter { isMonitoring($0.agent) }
         if !announcements.isEmpty {
             let notices = credit.record(announcements, now: .now)
             persist(credit, to: "credits.json")
             await publish(notices)
         }
-        let subscribed = settings.credits.filter { isMonitoring($0) }
         let publicReport = await publicCredits.poll(agents: subscribed, now: .now)
         failedPublicSources = publicReport.failed
         for agent in subscribed { latestPublicPosts[agent] = publicReport.latestPost(for: agent) }

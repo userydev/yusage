@@ -32,6 +32,8 @@ public struct QuotaLedger: Codable, Sendable {
     public private(set) var lastResets: [Agent: UsageNotice]?
     private var buckets: [String: [Int: Double]] = [:]
     private var deliveredResets: [String: Date] = [:]
+    // Each agent retains windows only for its current account and source.
+    private var resetBaselines: [Agent: [String: QuotaWindow]]?
     private var resetDates: [CalendarReset]?
     private var seededThrough: [String: Date] = [:]
 
@@ -41,11 +43,24 @@ public struct QuotaLedger: Codable, Sendable {
         let previous = readings[reading.agent]
         if let previous, previous.capturedAt >= reading.capturedAt { return [] }
         readings[reading.agent] = reading
-        guard let previous, sameSource(previous, reading) else { return [] }
+        guard let previous, sameSource(previous, reading) else {
+            resetBaselines?[reading.agent] = nil
+            return []
+        }
+        if reading.source.canConfirmReset {
+            var windows = resetBaselines?[reading.agent] ?? [:]
+            for group in previous.groups {
+                for (period, window) in group.windows where window.resetAt != nil {
+                    windows[key(previous, group: group.id, period: period)] = window
+                }
+            }
+            if resetBaselines == nil { resetBaselines = [:] }
+            resetBaselines?[reading.agent] = windows
+        }
         addMeasurements(from: previous, to: reading)
         prune(now: now)
         guard reading.source.canConfirmReset, !reading.isStale(at: now) else { return [] }
-        return resetNotices(from: previous, to: reading)
+        return resetNotices(for: reading)
     }
 
     public mutating func seed(_ history: [QuotaReading], now: Date) {
@@ -64,7 +79,7 @@ public struct QuotaLedger: Codable, Sendable {
     }
 
     public func heatmap(for reading: QuotaReading?, group: String, period: QuotaPeriod, now: Date) -> [HeatTile] {
-        let sample = reading.flatMap { buckets[key($0, group: group, period: period)] } ?? [:]
+        let sample = reading.flatMap { hasComparableAccount($0) ? buckets[key($0, group: group, period: period)] : nil } ?? [:]
         let seconds = period.bucketMinutes * 60
         let latest = bucketStart(now, seconds: seconds)
         let total = period.columns * QuotaPeriod.rows
@@ -104,8 +119,16 @@ public struct QuotaLedger: Codable, Sendable {
         }
     }
 
+    private func hasComparableAccount(_ reading: QuotaReading) -> Bool {
+        switch reading.source {
+        case .antigravityCLI: !reading.account.isEmpty && reading.account != "local-agy"
+        case .grokCLI: !reading.account.isEmpty && reading.account != "local-grok"
+        default: true
+        }
+    }
+
     private func sameSource(_ a: QuotaReading, _ b: QuotaReading) -> Bool {
-        a.agent == b.agent && a.source == b.source && a.account == b.account
+        a.agent == b.agent && a.source == b.source && a.account == b.account && hasComparableAccount(b)
     }
 
     private func sameSourceIfPresent(_ reading: QuotaReading, _ old: QuotaReading?) -> Bool {
@@ -140,17 +163,17 @@ public struct QuotaLedger: Codable, Sendable {
         }
     }
 
-    private mutating func resetNotices(from previous: QuotaReading, to current: QuotaReading) -> [UsageNotice] {
+    private mutating func resetNotices(for current: QuotaReading) -> [UsageNotice] {
         var changes: [CalendarReset] = []
         var cycles: [String] = []
         for group in current.groups {
-            guard let old = previous.groups.first(where: { $0.id == group.id }) else { continue }
             for period in QuotaPeriod.allCases {
-                guard let left = old.windows[period], let arrived = group.windows[period],
+                let windowKey = key(current, group: group.id, period: period)
+                guard let left = resetBaselines?[current.agent]?[windowKey], let arrived = group.windows[period],
                       let due = left.resetAt, let next = arrived.resetAt,
                       due <= current.capturedAt, next > current.capturedAt, next > due,
                       arrived.used < left.used || arrived.used == 0 else { continue }
-                let cycle = key(current, group: group.id, period: period) + ":" + String(Int(due.timeIntervalSince1970))
+                let cycle = windowKey + ":" + String(Int(due.timeIntervalSince1970))
                 guard deliveredResets[cycle] == nil else { continue }
                 deliveredResets[cycle] = current.capturedAt
                 let confirmed = CalendarReset(agent: current.agent, period: period, time: due,
