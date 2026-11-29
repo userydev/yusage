@@ -186,6 +186,32 @@ public actor LocalProviders {
     }
 
     private func claude() async -> ProbeReport {
+        let executable = Self.executable(for: .claude)
+        var login: ClaudeCodeUsage.Login?
+        if let executable { login = try? await ClaudeCodeUsage.loginStatus(executable) }
+        if let login, !login.loggedIn {
+            return claudeFallback(ProbeReport(issue: .signInRequired))
+        }
+        if let login, !login.hasSubscriptionLogin {
+            return claudeFallback(ProbeReport(issue: .noWindows, login: .authenticated))
+        }
+
+        var report = await claudeOAuth()
+        if report.reading != nil { return report }
+        if let executable, let login {
+            do {
+                let directory = files.directory.appending(path: "ClaudeQuotaProbe", directoryHint: .isDirectory)
+                let reading = try await ClaudeCodeUsage.read(executable, login: login, in: directory)
+                return ProbeReport(reading: reading, credits: report.credits, login: .authenticated)
+            } catch {
+                report.issue = (error as? ProbeIssue) ?? .unavailable
+                report.login = report.issue == .signInRequired ? nil : .authenticated
+            }
+        }
+        return claudeFallback(report)
+    }
+
+    private func claudeOAuth() async -> ProbeReport {
         var issue: ProbeIssue = .signInRequired
         if let backoff = claudeBackoff, backoff > .now {
             issue = .throttled
@@ -200,7 +226,9 @@ public actor LocalProviders {
                 switch response.statusCode {
                 case 200:
                     let identity = await claudeAccount(oauth.accessToken)
-                    return try ProviderDecoders.claudeOAuth(data, account: identity, at: .now)
+                    var report = try ProviderDecoders.claudeOAuth(data, account: identity, at: .now)
+                    report.login = .authenticated
+                    return report
                 case 401:
                     throw ProbeIssue.signInRequired
                 case 403:
@@ -217,14 +245,22 @@ public actor LocalProviders {
             }
         }
 
+        return ProbeReport(issue: issue)
+    }
+
+    private func claudeFallback(_ report: ProbeReport) -> ProbeReport {
+        var report = report
         let bridge = files.read(QuotaReading.self, from: "claude-statusline.json")
         if let bridge, bridge.agent == .claude, bridge.source == .claudeStatusLine, !bridge.isStale(at: .now) {
-            return ProbeReport(reading: bridge)
+            report.reading = bridge
+            if report.issue != .signInRequired { report.issue = nil }
+            return report
         }
         let location = home.appending(path: "Library/Application Support/Claude/plan-usage-history.json")
         let history = boundedData(location).flatMap { try? ProviderDecoders.claudeDesktop($0, at: .now) } ?? []
-        return ProbeReport(reading: [bridge, history.last].compactMap { $0 }.max { $0.capturedAt < $1.capturedAt },
-                           issue: issue, historicalReadings: history)
+        report.reading = [bridge, history.last].compactMap { $0 }.max { $0.capturedAt < $1.capturedAt }
+        report.historicalReadings = history
+        return report
     }
 
     private func oauthRequest(token: String, path: String, timeout: Double = 12) -> URLRequest {

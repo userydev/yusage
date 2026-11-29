@@ -67,6 +67,8 @@ final class UsageStore: ObservableObject {
     @Published private(set) var clients: [Agent: LocalAgentClient] = [:]
     @Published private(set) var login: [Agent: LoginEvidence] = [:]
     @Published private(set) var refreshing = false
+    @Published private(set) var claudeSigningIn = false
+    @Published private(set) var claudeSignInMessage: String?
     @Published private(set) var notificationIssue = false
     @Published private(set) var publicFeedUnavailable = false
     @Published private(set) var diskIssue = false
@@ -122,6 +124,7 @@ final class UsageStore: ObservableObject {
             for await (agent, report) in group {
                 issues[agent] = report.issue
                 login[agent] = report.login
+                if agent == .claude, report.login == .authenticated { claudeSignInMessage = nil }
                 if report.reading != nil || !report.historicalReadings.isEmpty {
                     var next = quota
                     next.seed(report.historicalReadings, now: .now)
@@ -134,6 +137,23 @@ final class UsageStore: ObservableObject {
             }
         }
         if forceCredits { await refreshCreditSources(force: true) }
+    }
+
+    func signInClaude() async {
+        guard !claudeSigningIn, let executable = clients[.claude]?.cli else { return }
+        claudeSigningIn = true
+        claudeSignInMessage = nil
+        defer { claudeSigningIn = false }
+        do {
+            let completed = try await ClaudeCodeSignIn.run(executable: executable)
+            while refreshing { try await Task.sleep(for: .milliseconds(250)) }
+            await refresh(agent: .claude)
+            if login[.claude] != .authenticated {
+                claudeSignInMessage = completed ? "暂未检测到 Claude Code 的新登录" : "登录尚未完成，可以重试"
+            }
+        } catch {
+            claudeSignInMessage = "未能启动 Claude Code 登录"
+        }
     }
 
     var activeAgents: [Agent] {

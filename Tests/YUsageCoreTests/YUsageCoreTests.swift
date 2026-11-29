@@ -104,6 +104,34 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(history.first).source.canConfirmReset)
     }
 
+    func testClaudeCodeUsageReadsBothWindowsAndTheirResetTimes() throws {
+        let iso = ISO8601DateFormatter()
+        let now = try XCTUnwrap(iso.date(from: "2026-11-28T22:00:00Z"))
+        let response = """
+          Current session
+          27% used
+          Resets 4:30pm (America/Los_Angeles)
+          Current week (all models)
+          67% remaining
+          Resets Dec 1, 3am (UTC)
+          Current week (Sonnet only)
+          99% used
+          Resets Dec 2, 2am (UTC)
+        """
+        let reading = try XCTUnwrap(ClaudeCodeUsage.reading(from: response, account: "fixture", at: now))
+        let windows = try XCTUnwrap(reading.groups.first?.windows)
+        XCTAssertEqual(reading.source, .claudeCLI)
+        XCTAssertEqual(windows[.fiveHours]?.remaining, 73)
+        XCTAssertEqual(windows[.fiveHours]?.resetAt, iso.date(from: "2026-11-29T00:30:00Z"))
+        XCTAssertEqual(windows[.week]?.remaining, 67)
+        XCTAssertEqual(windows[.week]?.resetAt, iso.date(from: "2026-12-01T03:00:00Z"))
+    }
+
+    func testClaudeCodeUsageDoesNotTreatModelOnlyQuotaAsSharedQuota() {
+        let scoped = "Current week (Sonnet only)\n20% used\nResets Dec 1, 3am (UTC)"
+        XCTAssertNil(ClaudeCodeUsage.reading(from: scoped, account: "fixture", at: start))
+    }
+
     func testClaudeGrantActivationSupportsAdvanceAndConfirmedCount() throws {
         let scheduled = start.addingTimeInterval(90)
         let fixture = Data("""

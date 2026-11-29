@@ -103,12 +103,13 @@ public struct QuotaWindow: Codable, Hashable, Sendable {
 }
 
 public enum QuotaSource: String, Codable, Sendable {
-    case codexAppServer, claudeOAuth, claudeStatusLine, claudeDesktop, antigravityCLI, cursorDesktop, grokCLI
+    case codexAppServer, claudeOAuth, claudeCLI, claudeStatusLine, claudeDesktop, antigravityCLI, cursorDesktop, grokCLI
 
     public var label: String {
         switch self {
         case .codexAppServer: "Codex CLI"
         case .claudeOAuth: "Claude Code 登录"
+        case .claudeCLI: "Claude Code /usage"
         case .claudeStatusLine: "Claude Code 状态栏"
         case .claudeDesktop: "Claude Desktop 快照"
         case .antigravityCLI: "Antigravity CLI"

@@ -38,15 +38,22 @@ enum LocalCommand {
         return (candidates + extra).first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
-    static func run(_ executable: URL, _ arguments: [String], mode: Mode = .output, timeout: Double = 15) async throws -> Data {
+    static func run(
+        _ executable: URL, _ arguments: [String], mode: Mode = .output, timeout: Double = 15,
+        allowedExitCodes: Set<Int32> = [0]
+    ) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
-                continuation.resume(with: Result { try execute(executable, arguments, mode: mode, timeout: timeout) })
+                continuation.resume(with: Result {
+                    try execute(executable, arguments, mode: mode, timeout: timeout, allowedExitCodes: allowedExitCodes)
+                })
             }
         }
     }
 
-    private static func execute(_ url: URL, _ arguments: [String], mode: Mode, timeout: Double) throws -> Data {
+    private static func execute(
+        _ url: URL, _ arguments: [String], mode: Mode, timeout: Double, allowedExitCodes: Set<Int32>
+    ) throws -> Data {
         let process = Process()
         process.executableURL = url
         process.arguments = arguments
@@ -99,7 +106,8 @@ enum LocalCommand {
                 guard mode == .output, !accumulator.isEmpty else { throw ProbeIssue.unavailable }
                 while process.isRunning, ProcessInfo.processInfo.systemUptime < deadline { usleep(20_000) }
                 guard !process.isRunning else { throw ProbeIssue.timedOut }
-                guard process.terminationStatus == 0 else { throw ProbeIssue.unavailable }
+                guard process.terminationReason == .exit, allowedExitCodes.contains(process.terminationStatus)
+                else { throw ProbeIssue.unavailable }
                 return accumulator
             }
             accumulator.append(contentsOf: buffer.prefix(count))

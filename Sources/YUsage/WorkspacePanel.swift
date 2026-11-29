@@ -123,7 +123,23 @@ private struct AgentAccountPanel: View {
                 }
 
                 Section("登录") {
-                    if status == .permission {
+                    if agent == .claude, store.clients[.claude]?.cli != nil,
+                       store.claudeSigningIn || status == .signIn || status == .permission {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(store.claudeSigningIn ? "等待 Claude Code 登录…" : "复用 Claude Code 登录")
+                                    .fontWeight(.semibold)
+                                Text(store.claudeSignInMessage ?? "在终端和浏览器完成登录后，YUsage 会自动刷新。")
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if store.claudeSigningIn { ProgressView().controlSize(.small) }
+                            Button("授权登录 Claude Code…") { Task { await store.signInClaude() } }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(store.claudeSigningIn)
+                        }
+                        .padding(.vertical, 3)
+                    } else if status == .permission {
                         Text("请先在本机客户端确认登录和额度读取权限，再重新检测。")
                             .foregroundStyle(.secondary)
                     }

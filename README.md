@@ -20,7 +20,7 @@ open .build/YUsage.app
 | Agent | 来源 |
 | --- | --- |
 | Codex | 已登录的 Codex App Server。按实际周期长度识别窗口，同时读取账号报告的重置卡库存。 |
-| Claude Code | 优先用现有 Claude Code 登录读取 OAuth 用量；也可读取 Claude Code 状态栏提供的 `rate_limits`。缺少实时登录时显示 Claude Desktop 保留的最近快照与更新时间。 |
+| Claude Code | 检查本机 Claude Code 登录并读取实时订阅额度。支持 CLI 的 `/usage` 和状态栏提供的 `rate_limits`。缺少实时额度时显示 Claude Desktop 的最近快照与更新时间。 |
 | Antigravity | 从 Antigravity CLI 的只读 `/quota` 和 `/credits` 读取模型额度和 AI 积分。需要至少 1.1.11 版 CLI。 |
 | Cursor | 用本机 Cursor 桌面登录查询该账号的订阅额度与实际周期。CLI 登录状态单独检测。 [鉴权说明](https://prod.cursor.com/docs/cli/reference/authentication) |
 | Grok Build | 通过已登录的 Grok CLI 查询订阅额度与实际周期。 [Grok CLI 文档](https://docs.x.ai/build/overview) |
@@ -28,6 +28,8 @@ open .build/YUsage.app
 | GitHub Copilot | 检测桌面应用，登录状态可在客户端查看。 [GitHub Copilot 桌面应用](https://github.com/github/app) |
 
 登录在对应客户端完成。主窗口可重新检测本机连接、打开桌面应用或复制 CLI 登录命令。额度读取、重新授权与停用监控可分别操作。
+
+Claude Code 显示「待登录」时，在「Agent 与登录」点「授权登录 Claude Code…」。终端会启动官方登录，成功后 YUsage 自动查询本机额度。 [Claude Code 登录说明](https://code.claude.com/docs/en/authentication)
 
 系统通知由面板按钮授予权限。额度到点时先显示待确认，源数据进入新周期后再提示。5 小时、周、月热力图分别按五分钟、三小时、十二小时分格，记录相邻本机观察的实际额度消耗。首次使用会逐步积累历史，空白格可悬停查看观测状态。
 
