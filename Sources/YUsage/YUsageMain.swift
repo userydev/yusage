@@ -10,7 +10,7 @@ struct YUsageMain {
         let root = ProcessInfo.processInfo.environment["YUSAGE_DATA_DIR"]
         let files = root.map { UsageFiles(directory: URL(fileURLWithPath: $0, isDirectory: true)) } ?? UsageFiles()
         if CommandLine.arguments.contains("--probe-public-feeds") {
-            let report = await PublicResetPolling().poll(agents: [.codex, .antigravity], now: .now)
+            let report = await PublicResetPolling().poll(agents: Set(PublicResetSource.allCases.map(\.agent)), now: .now)
             for source in PublicResetSource.allCases {
                 let newest = report.latest[source].map { "\($0.publishedAt.formatted(.iso8601)) \($0.sourceURL.absoluteString)" }
                 let status = report.issues[source].map { "读取失败（\($0)）" } ?? "读取成功"

@@ -1,11 +1,12 @@
 import Foundation
 
 public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
-    case tibo, tiboMirror, usageBar, varun, geminiReset
+    case tibo, tiboMirror, usageBar, claudeDevs, varun, geminiReset
 
     public var agent: Agent {
         switch self {
         case .tibo, .tiboMirror, .usageBar: .codex
+        case .claudeDevs: .claude
         case .varun, .geminiReset: .antigravity
         }
     }
@@ -15,6 +16,7 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
         case .tibo: "Tibo · X"
         case .tiboMirror: "Tibo · Bluesky 镜像"
         case .usageBar: "UsageBar"
+        case .claudeDevs: "ClaudeDevs · X"
         case .varun: "Varun Mohan · X"
         case .geminiReset: "GeminiReset"
         }
@@ -25,14 +27,24 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
         case .tibo: URL(string: "https://x.com/thsottiaux")!
         case .tiboMirror: URL(string: "https://bsky.app/profile/thsottiaux-bot.eurosky.social")!
         case .usageBar: URL(string: "https://github.com/abdelrahmanmagdii/usage-tracker#tibo-watch")!
+        case .claudeDevs: URL(string: "https://x.com/ClaudeDevs")!
         case .varun: URL(string: "https://x.com/_mohansolo")!
         case .geminiReset: URL(string: "https://geminireset.com/methodology/")!
         }
     }
 
+    var fxTwitterAuthorID: String? {
+        switch self {
+        case .tibo: "1953337039510003712"
+        case .claudeDevs: "2024518793679294464"
+        case .varun: "1086145626633494528"
+        case .tiboMirror, .usageBar, .geminiReset: nil
+        }
+    }
+
     var feedURL: URL {
         switch self {
-        case .tibo, .varun:
+        case .tibo, .claudeDevs, .varun:
             URL(string: "https://api.fxtwitter.com/2/profile/\(pageURL.lastPathComponent)/statuses?count=20&with_replies=1")!
         case .tiboMirror:
             URL(string: "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=thsottiaux-bot.eurosky.social&limit=50")!
@@ -45,7 +57,7 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
 
     var interval: TimeInterval {
         switch self {
-        case .tibo, .varun, .geminiReset: 600
+        case .tibo, .claudeDevs, .varun, .geminiReset: 600
         case .tiboMirror: 900
         case .usageBar: 3_600
         }
@@ -111,7 +123,7 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
         guard let old else { return self }
         // Prefer a link to the original post; keep the more precise time and scope across copies.
         let preferOld = old.isOriginalLink != isOriginalLink ? old.isOriginalLink
-            : old.source != source && (old.source == .tibo || old.source == .varun || old.source == .tiboMirror)
+            : old.source != source && (old.source.fxTwitterAuthorID != nil || old.source == .tiboMirror)
         var best = preferOld ? old : self
         let other = preferOld ? self : old
         if best.stage == other.stage {
@@ -122,10 +134,10 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
     }
 
     func notice(id: String, observedAt: Date) -> UsageNotice {
-        let subject = agent == .codex ? "重置卡发放" : "额外额度重置"
+        let subject = agent == .antigravity ? "额外额度重置" : "重置卡发放"
         let title = "\(agent.name) \(subject)" + (stage == .announced ? "预告" : "公告")
-        let via = (source == .tibo || source == .varun) ? "FxTwitter" : source.label
-        let accountTime = agent == .codex ? "个人到账以账户库存为准" : "个人额度以 /quota 为准"
+        let via = source.fxTwitterAuthorID != nil ? "FxTwitter" : source.label
+        let accountTime = agent == .antigravity ? "个人额度以 /quota 为准" : "个人到账以账户库存为准"
         let time = deliveryAt.map { "预计 " + $0.formatted(date: .abbreviated, time: .shortened) } ?? timing
             ?? (stage == .announced ? "具体时间未公布" : accountTime)
         let body = "@\(author)（\(via)） · \(scope ?? "适用范围未说明") · \(time)"
@@ -145,9 +157,14 @@ enum ResetPostParser {
         let path = parts.percentEncodedPath.components(separatedBy: "/")
         if ["x.com", "twitter.com"].contains(parts.host), path.count == 4, path[2] == "status",
            (18...20).contains(path[3].utf8.count), path[3].utf8.allSatisfy({ (48...57).contains($0) }) {
-            let handle = path[1].lowercased()
-            let allowed = agent == .codex ? ["thsottiaux"] : (agent == .antigravity ? googleAuthors : [])
-            guard allowed.contains(handle), let original = URL(string: "https://x.com/\(handle)/status/\(path[3])") else { return nil }
+            let allowed: [String] = switch agent {
+            case .codex: ["thsottiaux"]
+            case .claude: ["ClaudeDevs"]
+            case .antigravity: googleAuthors
+            default: []
+            }
+            guard let handle = allowed.first(where: { $0.caseInsensitiveCompare(path[1]) == .orderedSame }),
+                  let original = URL(string: "https://x.com/\(handle)/status/\(path[3])") else { return nil }
             return (original, handle)
         }
         if agent == .codex, parts.host == "bsky.app", path.count == 5, path[1] == "profile", path[3] == "post",
@@ -167,11 +184,19 @@ enum ResetPostParser {
             guard abs(published.timeIntervalSince1970 - postTime) < 2 else { return nil }
         }
         let normalized = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        let clauses = normalized.matches(of: /[^.!?\n]+[.!?]?/).map { String($0.output) }
+        if source == .claudeDevs {
+            guard let card = claudeCard(in: clauses) else { return nil }
+            let deadline = /\b(?:use|apply) it(?: any ?time)? (?:before|until|by) ([a-z]+ \d{1,2} at \d{1,2}(?::\d{2})?\s*[ap]m (?:pt|pst|pdt|utc))\b/.ignoresCase()
+            let timing = text.firstMatch(of: deadline).map { "使用截止 " + $0.1 }
+            let scheduled = card.stage == .announced ? scheduledTime(card.clause, published: published, reported: delivery) : nil
+            return PublicCreditLead(source: source, sourceURL: origin.url, author: origin.author, publishedAt: published,
+                stage: card.stage, scope: card.scope, deliveryAt: scheduled, timing: timing, mirrorSignature: nil, legacyID: nil)
+        }
         let card = source.agent == .codex
         let action = card
             ? #"\b(?:banked|saved) resets?\b"#
             : #"\b(?:(?:will|going to) (?:issue a |do a )?reset|(?:we(?:'ve| have)? (?:just |also )?|we're (?:also )?)reset(?:ting)?|gone ahead and reset|resetting|reset everyone|rolled out quota resets)\b"#
-        let clauses = normalized.matches(of: /[^.!?\n]+[.!?]?/).map { String($0.output) }
         guard let clause = clauses.first(where: { $0.matches(action) && !$0.hasSuffix("?")
             && !$0.matches(#"\b(?:perhaps|maybe|hopefully|might|hypothetically|if|wish|could|not|never|won't|can't|isn't|aren't)\b|\bno (?:more |new |extra )?(?:banked|saved|resets?|plans)\b"#)
         }) else { return nil }
@@ -210,6 +235,29 @@ enum ResetPostParser {
         } : nil
         return PublicCreditLead(source: source, sourceURL: origin.url, author: origin.author, publishedAt: published,
             stage: stage, scope: scope, deliveryAt: scheduled, timing: timing, mirrorSignature: signature, legacyID: legacyID)
+    }
+
+    private static func claudeCard(in clauses: [String]) -> (clause: String, stage: PublicResetStage, scope: String?)? {
+        let card = #"(?:reset cards?|(?:free (?:full |limit |weekly |five-hour )?|fable |limit )resets?|resets? to (?:use|apply))"#
+        let grant = #"\b(?:give|given|giving|grant(?:ed|ing)?|issu(?:e|ed|ing)|receive[ds]?|gets?)\b[^.!?;]{0,100}?\b"# + card + #"\b"#
+        let available = #"\b(?:your|the|these) (?:free |full |fable )?reset(?: card)?s? (?:is|are) (?:available (?:now|today)|now available)\b"#
+        guard let clause = clauses.first(where: {
+            ($0.matches(grant) || $0.matches(available)) && !$0.hasSuffix("?")
+                && !$0.matches(#"\b(?:perhaps|maybe|might|not|never|won't|can't|could)\b|\bno (?:new |free )?resets?\b"#)
+        }) else { return nil }
+
+        let ahead = #"\b(?:will|'ll|going to|plan to) (?:start |be )?(?:give|giving|grant(?:ing)?|issu(?:e|ing)|get(?:ting)?|receiv(?:e|ing))\b"#
+        let stage: PublicResetStage = clause.matches(ahead) ? .announced : .rollout
+        let labels = ["Pro", "Max", "Ultra", "Team Premium", "Team Standard", "Team", "Enterprise"]
+        let plan = "(?:" + labels.joined(separator: "|").lowercased() + #")\b"#
+        let plans = plan + #"(?:(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+|\s*/\s*)"# + plan + ")*"
+        let range = clause.range(of: "\\b" + plans + #"\s+(?:users|subscribers|accounts|plans)\b"#, options: .regularExpression)
+            ?? clause.range(of: #"\b(?:for|on) (?:all )?"# + plans, options: .regularExpression)
+        let audience = range.map { String(clause[$0]).matches(of: /\b(?:team premium|team standard|pro|max|ultra|team|enterprise)\b/)
+            .map { $0.output.capitalized }.joined(separator: "、") }
+        let restricted = clause.matches(#"\b(?:except|excluding|eligible|selected|based on|some)\b"#)
+        if restricted { return (clause, stage, audience.map { $0 + " · 适用条件见原帖" } ?? "适用条件见原帖") }
+        return (clause, stage, audience)
     }
 
     private static func scheduledTime(_ clause: String, published: Date, reported: Date?) -> Date? {

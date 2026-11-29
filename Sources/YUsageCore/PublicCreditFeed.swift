@@ -3,14 +3,14 @@ import Foundation
 extension PublicResetSource {
     func decode(_ data: Data) throws -> [PublicCreditLead] {
         switch self {
-        case .tibo, .varun:
+        case .tibo, .claudeDevs, .varun:
             let payload = try JSONDecoder().decode(Timeline.self, from: data)
-            guard payload.code == 200 else { throw ProbeIssue.unavailable }
-            let id = self == .tibo ? "1953337039510003712" : "1086145626633494528"
+            guard payload.code == 200, let id = fxTwitterAuthorID else { throw ProbeIssue.unavailable }
+            let handle = pageURL.lastPathComponent.lowercased()
             return payload.results.items.compactMap { post in
-                guard post.type == "status", post.author?.id == id, post.author?.screen_name == pageURL.lastPathComponent,
+                guard post.type == "status", post.author?.id == id, post.author?.screen_name?.lowercased() == handle,
                       let text = post.text, let url = post.url.flatMap(URL.init(string:)),
-                      let original = ResetPostParser.origin(url, agent: agent), original.author == post.author?.screen_name,
+                      let original = ResetPostParser.origin(url, agent: agent), original.author.lowercased() == handle,
                       original.url.lastPathComponent == post.id, let date = epoch(post.created_timestamp) else { return nil }
                 return ResetPostParser.parse(source: self, url: url, text: text, published: date)
             }

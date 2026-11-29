@@ -10,6 +10,76 @@ final class PublicResetTests: XCTestCase {
 
     private func time(_ iso: String) throws -> Date { try XCTUnwrap(isoDate(iso)) }
 
+    func testClaudeDevsNovember10ReplaysOnePublicCardAnnouncement() async throws {
+        let data = try fixture("claudedevs.json")
+        let now = try time("2026-11-10T22:01:00Z")
+        let transport = MockPublicFeeds([.claudeDevs: [.http(200, fixture: data)]])
+        let polling = PublicResetPolling { request in try await transport.fetch(request) }
+        let first = await polling.poll(agents: [.claude], now: now)
+        XCTAssertTrue(first.failed.isEmpty)
+        let post = try XCTUnwrap(first.latestPost(for: .claude))
+        XCTAssertEqual(post.publishedAt, try time("2026-11-10T21:59:58Z"))
+        XCTAssertEqual(post.scope, "Pro、Max、Ultra、Team")
+        XCTAssertEqual(post.stage, .rollout)
+        XCTAssertNil(post.deliveryAt)
+        XCTAssertEqual(post.timing, "使用截止 December 10 at 2:00PM PT")
+        XCTAssertEqual(post.sourceURL.absoluteString, "https://x.com/ClaudeDevs/status/2120275296637321476")
+
+        var ledger = CreditLedger()
+        let notices = ledger.record(first.leads, now: now)
+        XCTAssertEqual(notices.map(\.kind), [.announcement])
+        XCTAssertEqual(notices.map(\.title), ["Claude Code 重置卡发放公告"])
+        XCTAssertTrue(ledger.hasUnread(agent: .claude))
+        XCTAssertNil(ledger.readings[.claude])
+        ledger.markRead(agent: .claude)
+        ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONEncoder().encode(ledger))
+
+        let between = now.addingTimeInterval(599)
+        _ = await polling.poll(agents: [.claude], now: between)
+        let requests = await transport.requests
+        let request = try XCTUnwrap(requests[.claudeDevs]?.first)
+        XCTAssertEqual(requests.keys.count, 1)
+        XCTAssertEqual(requests[.claudeDevs]?.count, 1)
+        XCTAssertEqual(request.url?.path, "/2/profile/ClaudeDevs/statuses")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        let again = now.addingTimeInterval(600)
+        let second = await polling.poll(agents: [.claude], now: again)
+        XCTAssertTrue(ledger.record(second.leads, now: again).isEmpty)
+        XCTAssertEqual(ledger.activity.map(\.id), notices.map(\.id))
+        XCTAssertFalse(ledger.hasUnread(agent: .claude))
+
+        let today = try time("2026-11-28T20:00:00Z")
+        let history = await polling.poll(agents: [.claude], now: today)
+        XCTAssertTrue(history.leads.isEmpty)
+        XCTAssertEqual(history.latestPost(for: .claude)?.sourceURL, post.sourceURL)
+    }
+
+    func testClaudeDevsRequiresACardOfferFromThePinnedAuthor() throws {
+        let data = try fixture("claudedevs.json")
+        let lead = try XCTUnwrap(PublicResetSource.claudeDevs.decode(data).first)
+        let text = String(decoding: data, as: UTF8.self)
+        for (from, to) in [
+            ("2024518793679294464", "1"),
+            ("x.com/ClaudeDevs", "x.com/other"),
+            ("1794347998", "1794348998")
+        ] {
+            XCTAssertTrue(try PublicResetSource.claudeDevs.decode(Data(text.replacingOccurrences(of: from, with: to).utf8)).isEmpty)
+        }
+        for unrelated in [
+            "We've just reset everyone's Claude Code weekly limits.",
+            "Your usage limit will reset every five hours.",
+            "Can we give Pro users a free reset?",
+            "We won't give users a free full reset."
+        ] {
+            XCTAssertNil(ResetPostParser.parse(source: .claudeDevs, url: lead.sourceURL, text: unrelated, published: lead.publishedAt))
+        }
+        let promise = try XCTUnwrap(ResetPostParser.parse(source: .claudeDevs, url: lead.sourceURL,
+            text: "We'll give all Pro users one free reset in 2 hours.", published: lead.publishedAt))
+        XCTAssertEqual(promise.stage, .announced)
+        XCTAssertEqual(promise.scope, "Pro")
+        XCTAssertEqual(promise.deliveryAt, lead.publishedAt.addingTimeInterval(7_200))
+    }
+
     func testTiboAnnouncesBeforeRolloutAndNarrowsTheBusinessOffer() throws {
         let posts = try PublicResetSource.tibo.decode(fixture("tibo.json"))
         XCTAssertEqual(posts.count, 3) // The tentative November 11 reply is also in the fixture.

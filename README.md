@@ -35,7 +35,7 @@ Claude Code 显示「待登录」时，在「Agent 与登录」点「授权登�
 
 如果 Claude Code 现有状态栏已接入，`.build/YUsage.app/Contents/MacOS/YUsage --capture-claude-statusline` 可放在现有状态栏命令的管道前端。它只保存额度字段，并将原始 stdin 传给后续命令。App 启动时读取 `~/Library/Application Support/YUsage` 中的本机状态。
 
-开启对应 Agent 的发放铃铛后，Codex 跟踪 Tibo 的 X 发卡消息，并用 Bluesky 镜像和 UsageBar 补充。Antigravity 跟踪 Varun Mohan 的 X 消息和 GeminiReset 收录的一次性额度重置。两条 X 时间线都经 FxTwitter 公开镜像读取。展开记录可查看来源、原帖发布时间、适用范围和个人到账记录。Antigravity 的 Google AI 积分单列为余额。`swift run YUsage --probe-public-feeds` 可单独检查五个公开来源。 [时间与覆盖范围](docs/research/2026-11-28-credit-announcements.md)
+开启对应 Agent 的发放铃铛后，Codex 跟踪 Tibo 的 X 发卡消息，并用 Bluesky 镜像和 UsageBar 补充。Claude Code 跟踪 @ClaudeDevs 的公开发卡消息。Antigravity 跟踪 Varun Mohan 的 X 消息和 GeminiReset 收录的一次性额度重置。三条 X 时间线都经 FxTwitter 的免费公开接口读取。展开记录可查看来源、原帖发布时间、适用范围和个人到账记录。Antigravity 的 Google AI 积分单列为余额。`swift run YUsage --probe-public-feeds` 可单独检查六个公开来源。 [时间与覆盖范围](docs/research/2026-11-28-credit-announcements.md)
 
 个人到账以账户库存为准。可核验的官方活动可按下列结构写到同一目录下的 `credit-announcements.json`，时间使用 ISO-8601，`agent` 填 `codex`、`claude` 或 `antigravity`。
 

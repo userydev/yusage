@@ -370,7 +370,8 @@ struct QuotaPanel: View {
                         if store.settings.credits.contains(agent), !failed.isEmpty {
                             Text("等待重试 · " + failed.map(\.label).joined(separator: "、")).foregroundStyle(.secondary)
                         }
-                    } else if agent == .claude {
+                    }
+                    if agent == .claude {
                         Link("Claude 官方重置卡说明", destination: URL(string: "https://support.claude.com/en/articles/17007452-what-is-a-limit-reset")!)
                     }
                     ForEach(activity.prefix(5)) { item in
