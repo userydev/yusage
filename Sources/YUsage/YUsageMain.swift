@@ -85,9 +85,11 @@ private struct ProbeLine: Encodable {
 }
 
 @MainActor
-private final class UsageApplication: NSObject, NSApplicationDelegate {
+private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let store: UsageStore
     private let popover = NSPopover()
+    private var localPopoverClickMonitor: Any?
+    private var globalPopoverClickMonitor: Any?
     private let workspaceNavigation = WorkspaceNavigation()
     private var workspace: NSWindow?
     private var item: NSStatusItem?
@@ -109,16 +111,15 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item = status
         status.button?.target = self
-        status.button?.action = #selector(togglePanel)
+        status.button?.action = #selector(statusItemClicked(_:))
+        status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         status.button?.imagePosition = .imageOnly
+        status.button?.setAccessibilityHelp("点按查看剩余额度，右键打开主窗口。")
+        popover.delegate = self
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let panelHost = NSHostingController(rootView: QuotaPanel(
-            store: store,
-            openWorkspace: { [weak self] route in self?.showWorkspace(route) },
-            close: { [weak self] in self?.popover.performClose(nil) }
-        ))
-        panelHost.sizingOptions = []
+        let panelHost = NSHostingController(rootView: MenuQuotaPanel(store: store))
+        panelHost.sizingOptions = [.preferredContentSize]
         popover.contentViewController = panelHost
         refreshFrontmostApplication()
         updateGlyph()
@@ -166,6 +167,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopPopoverClickMonitoring()
         tick?.invalidate()
         animation?.invalidate()
         if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) }
@@ -173,19 +175,67 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         if let displayOptions { NSWorkspace.shared.notificationCenter.removeObserver(displayOptions) }
     }
 
-    @objc private func togglePanel() {
-        if popover.isShown {
+    @objc private func statusItemClicked(_ button: NSStatusBarButton) {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
+            showStatusMenu(from: button)
+        } else if popover.isShown {
             popover.performClose(nil)
         } else {
             showPanel()
         }
     }
 
+    private func showStatusMenu(from button: NSStatusBarButton) {
+        popover.performClose(nil)
+        let menu = NSMenu()
+        menu.addItem(withTitle: "打开主窗口", action: #selector(openWorkspaceFromStatusMenu), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "退出 YUsage", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q").target = NSApp
+        menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: button.bounds.minY), in: button)
+    }
+
+    @objc private func openWorkspaceFromStatusMenu() { showWorkspace() }
+
     private func showPanel() {
-        guard !popover.isShown, let button = item?.button, button.window != nil else { return }
-        let bounds = button.window?.screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 690, height: 760)
-        popover.contentSize = NSSize(width: min(690, bounds.width - 24), height: min(745, bounds.height - 36))
+        guard !popover.isShown, let button = item?.button, button.window != nil,
+              let content = popover.contentViewController else { return }
+        popover.contentSize = content.view.fittingSize
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if popover.isShown { startPopoverClickMonitoring() }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        if !popover.isShown { stopPopoverClickMonitoring() }
+    }
+
+    private func startPopoverClickMonitoring() {
+        stopPopoverClickMonitoring()
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        localPopoverClickMonitor = NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
+            MainActor.assumeIsolated { self?.dismissPopoverIfOutside(event) }
+            return event
+        }
+        globalPopoverClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
+            Task { @MainActor in self?.popover.performClose(nil) }
+        }
+    }
+
+    private func stopPopoverClickMonitoring() {
+        if let localPopoverClickMonitor { NSEvent.removeMonitor(localPopoverClickMonitor) }
+        if let globalPopoverClickMonitor { NSEvent.removeMonitor(globalPopoverClickMonitor) }
+        localPopoverClickMonitor = nil
+        globalPopoverClickMonitor = nil
+    }
+
+    private func dismissPopoverIfOutside(_ event: NSEvent) {
+        guard popover.isShown, event.window !== popover.contentViewController?.view.window else { return }
+        if let button = item?.button, let window = button.window {
+            let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+            let click = event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+            if anchor.contains(click) { return }
+        }
+        popover.performClose(nil)
     }
 
     private func showWorkspace(_ route: WorkspaceRoute = .calendar) {
@@ -309,9 +359,9 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
             let periods = glyph.agent.periods(in: glyph.group)
             let windows = periods.map { period in
                 guard let window = glyph.group?.windows[period] else { return period.name + "暂无额度" }
-                let value = window.remaining.formatted(.number.precision(.fractionLength(0...1)))
+                let value = formatQuotaPercent(window.remaining)
                 let reset = window.resetAt.map { $0 <= now ? "到点待确认" : PanelDate.reset($0, relativeTo: now) + " 重置" }
-                return period.name + "剩余 \(value)%" + (reset.map { " · " + $0 } ?? "")
+                return period.name + "剩余 \(value)" + (reset.map { " · " + $0 } ?? "")
             }.joined(separator: "，")
             let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? "，上次读数" : ""
             let unread = glyph.creditMessage ? "，有未读重置卡消息" : ""
