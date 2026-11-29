@@ -18,6 +18,6 @@
 | 用途及环境 | 平台与标识 | 归属 | 主要管理身份 | 备用身份 | 权限范围 | 账单与通知 | 2026-11-28 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 本机研发 | 本地 Git，`main` 和 `dev` 工作树 | YUsage 独占 | 本机项目所有者 | 待定 | 当前 macOS 用户的本地文件权限 | 无平台费用 | 已核验 |
-| 源码托管 | GitHub，计划名 `userydev/yusage` | YUsage 独占 | 现有技术账户 `userydev` | 待定 | 远端权限待建立 | 待启用 | 计划公开，当前账户未查到该远端仓库 |
+| 源码托管 | GitHub [`userydev/yusage`](https://github.com/userydev/yusage)，MIT 许可证 | YUsage 独占 | 现有技术账户 `userydev` | 待定 | `userydev` 为仓库所有者；提交使用 GitHub noreply 邮箱 | 免费公开仓库 | 2026-11-29 已公开，推送 `main` 和 `dev` |
 
 产品使用者沿用各自在本机的 agent 登录。重置提醒由用户自己的 macOS 通知中心接收。
