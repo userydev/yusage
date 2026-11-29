@@ -7,18 +7,21 @@ struct QuotaPanel: View {
     let openWorkspace: (WorkspaceRoute) -> Void
     var close: (() -> Void)? = nil
     @State private var expanded: Agent?
+    @State private var expandedHistory: Agent?
     @Environment(\.colorScheme) private var appearance
 
     private let inset: CGFloat = 16
     private var dark: Bool { appearance == .dark }
     private var paper: Color { Color(nsColor: .controlBackgroundColor) }
+    private var warningColor: Color {
+        dark ? Color.orange : Color(red: 0.53, green: 0.29, blue: 0.09)
+    }
     private var ticketColor: Color {
         dark ? Color(red: 1, green: 0.48, blue: 0.48) : Color(red: 0.71, green: 0.14, blue: 0.20)
     }
 
     var body: some View {
         GeometryReader { geometry in
-            let columns = QuotaColumns(width: geometry.size.width - 2 * inset)
             TimelineView(.periodic(from: .now, by: 30)) { timeline in
                 VStack(spacing: 0) {
                     header
@@ -29,19 +32,10 @@ struct QuotaPanel: View {
                             Button("打开 Agent 与登录") { openWorkspace(.account(.codex)) }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if close == nil {
+                        overview(width: geometry.size.width, now: timeline.date)
                     } else {
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                                Section {
-                                    ForEach(store.activeAgents) { agent in
-                                        agentSection(agent, columns: columns, now: timeline.date)
-                                        if agent != store.activeAgents.last { Divider() }
-                                    }
-                                } header: {
-                                    headings(columns)
-                                }
-                            }
-                        }
+                        menuList(width: geometry.size.width, now: timeline.date)
                     }
                     if store.notificationIssue || store.diskIssue {
                         Text(store.notificationIssue ? "系统通知暂不可用" : "本机记录暂无法保存")
@@ -51,6 +45,22 @@ struct QuotaPanel: View {
                     }
                 }
                 .background(paper)
+            }
+        }
+    }
+
+    private func menuList(width: CGFloat, now: Date) -> some View {
+        let columns = QuotaColumns(width: width - 2 * inset)
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    ForEach(store.activeAgents) { agent in
+                        agentSection(agent, columns: columns, now: now)
+                        if agent != store.activeAgents.last { Divider() }
+                    }
+                } header: {
+                    headings(columns)
+                }
             }
         }
     }
@@ -90,9 +100,7 @@ struct QuotaPanel: View {
             Picker("菜单栏风格", selection: Binding(get: { store.settings.selectedMenuPalette }, set: store.setMenuPalette)) {
                 ForEach(MenuPalette.allCases) { Text($0.name).tag($0) }
             }
-            Picker("热力图样式", selection: Binding(get: { store.settings.shape }, set: store.setShape)) {
-                ForEach(PixelShape.allCases) { Text($0.name).tag($0) }
-            }
+            PixelShapePicker(store: store)
             Divider()
             Picker("菜单栏显示", selection: Binding(get: { store.settings.mode }, set: store.setMode)) {
                 ForEach(MenuMode.allCases) { Text($0.name).tag($0) }
@@ -130,7 +138,7 @@ struct QuotaPanel: View {
                 .accessibilityHidden(true)
             }
             .frame(width: columns.chartWidth, alignment: .leading)
-            .help("色深表示消耗，短横表示未观测。时段按列从左到右，每列从上到下。")
+            .help("色深表示消耗，淡色空心表示未观测。时段按列从左到右，每列从上到下。")
         }
         .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
         .padding(.horizontal, inset).padding(.vertical, 6)
@@ -145,8 +153,6 @@ struct QuotaPanel: View {
         let readingStatus = status(agent, reading: reading, group: group, now: now)
         let ink = Color(nsColor: agent.ink(dark: dark))
         let activity = store.credit.activity.filter { $0.agent == agent }
-        let unread = activity.filter { store.credit.unread.contains($0.id) }
-        let hasCards = [.codex, .claude, .antigravity].contains(agent) || store.credit.readings[agent] != nil || !activity.isEmpty
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 AgentMark(agent: agent).foregroundStyle(ink).frame(width: 19, height: 19).accessibilityHidden(true)
@@ -155,26 +161,18 @@ struct QuotaPanel: View {
                     .help(reading.map { $0.source.label + " · " + PanelDate.dateAndTime($0.capturedAt) } ?? agent.name)
                 if hasQuota, let status = readingStatus {
                     Text(status).font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(dark ? Color.orange : Color(red: 0.53, green: 0.29, blue: 0.09))
+                        .foregroundStyle(warningColor)
                         .lineLimit(1).help(status)
                 }
                 Spacer(minLength: 0)
                 if let groups = reading?.groups, groups.count > 1, let group {
-                    Menu {
-                        ForEach(groups) { option in Button(option.name) { store.setGroup(option.id, for: agent) } }
-                    } label: { Text(group.name).font(.caption).lineLimit(1) }
-                    .menuStyle(.borderlessButton).frame(maxWidth: 150, alignment: .trailing)
-                    .help(group.name).accessibilityLabel("选择 \(agent.name) 额度模型组")
+                    modelGroupMenu(groups, selected: group, agent: agent)
+                        .frame(maxWidth: 150, alignment: .trailing)
                 }
                 if let value = creditValue(agent, now: now) {
-                    Button { toggleRecords(for: agent) } label: {
-                        HStack(spacing: 4) { Image(systemName: "ticket"); Text(value) }
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain).fixedSize().help("查看" + recordTitle(agent))
-                    .accessibilityLabel("\(agent.name) \(recordTitle(agent))，\(value)")
+                    balanceButton(agent, value: value).fixedSize()
                 }
-                agentMenu(agent, quota: !periods.isEmpty, cards: hasCards)
+                agentMenu(agent, quota: !periods.isEmpty, cards: supportsRecords(agent, activity: activity))
             }
             .padding(.bottom, 3)
             if !hasQuota {
@@ -189,36 +187,76 @@ struct QuotaPanel: View {
                     metric(reading, group: group, period: period, ink: ink, columns: columns, now: now)
                 }
             }
-            if let message = unread.first {
-                Button { showRecords(for: agent) } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "ticket.fill").foregroundStyle(ticketColor)
-                        Text(shortTitle(message)).fontWeight(.semibold)
-                        Spacer(minLength: 2)
-                        Text(unread.count > 1 ? "\(unread.count) 条未读" : "查看记录")
-                            .font(.caption).foregroundStyle(ticketColor)
-                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(ticketColor)
-                    }
-                    .font(.system(size: 14)).padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(ticketColor.opacity(dark ? 0.15 : 0.075), in: RoundedRectangle(cornerRadius: 4))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).padding(.top, 4)
-                .help(message.body).accessibilityLabel("\(message.title)，查看 \(agent.name) 发放记录")
-            }
-            if let reset = store.quota.lastResets?[agent], now.timeIntervalSince(reset.observedAt) < 43_200 {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(ink)
-                    Text(shortTitle(reset)).font(.system(size: 14, weight: .semibold))
-                    Text(reset.body).font(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    Text(PanelDate.stamp(reset.observedAt, relativeTo: now)).font(.caption).foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 5).accessibilityElement(children: .combine)
-            }
-            if expanded == agent { records(agent, activity: activity, now: now) }
+            agentUpdates(agent, activity: activity, now: now, ink: ink)
         }
         .padding(.horizontal, inset).padding(.vertical, 8)
+    }
+
+    private func modelGroupMenu(_ groups: [QuotaGroup], selected: QuotaGroup, agent: Agent,
+                                inlineIndicator: Bool = false) -> some View {
+        Menu {
+            ForEach(groups) { option in Button(option.name) { store.setGroup(option.id, for: agent) } }
+        } label: {
+            HStack(spacing: 4) {
+                Text(selected.name).font(.caption).lineLimit(1)
+                if inlineIndicator {
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(inlineIndicator ? .hidden : .automatic)
+        .help(selected.name).accessibilityLabel("选择 \(agent.name) 额度模型组")
+    }
+
+    private func balanceButton(_ agent: Agent, value: String) -> some View {
+        Button { toggleRecords(for: agent) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "ticket")
+                Text(value).lineLimit(1)
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        .buttonStyle(.plain).help("查看" + recordTitle(agent))
+        .accessibilityLabel("\(agent.name) \(recordTitle(agent))，\(value)")
+    }
+
+    private func supportsRecords(_ agent: Agent, activity: [UsageNotice]) -> Bool {
+        [.codex, .claude, .antigravity].contains(agent) || store.credit.readings[agent] != nil || !activity.isEmpty
+    }
+
+    @ViewBuilder
+    private func agentUpdates(_ agent: Agent, activity: [UsageNotice], now: Date, ink: Color) -> some View {
+        let unread = activity.filter { store.credit.unread.contains($0.id) }
+        if let message = unread.first {
+            Button { showRecords(for: agent) } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "ticket.fill").foregroundStyle(ticketColor)
+                    Text(shortTitle(message)).fontWeight(.semibold)
+                    Spacer(minLength: 2)
+                    Text(unread.count > 1 ? "\(unread.count) 条未读" : "查看记录")
+                        .font(.caption).foregroundStyle(ticketColor)
+                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(ticketColor)
+                }
+                .font(.system(size: 14)).padding(.horizontal, 8).padding(.vertical, 6)
+                .background(ticketColor.opacity(dark ? 0.15 : 0.075), in: RoundedRectangle(cornerRadius: 4))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).padding(.top, 4)
+            .help(message.body).accessibilityLabel("\(message.title)，查看 \(agent.name) 发放记录")
+        }
+        if let reset = store.quota.lastResets?[agent], now.timeIntervalSince(reset.observedAt) < 43_200 {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Image(systemName: "clock.arrow.circlepath").foregroundStyle(ink)
+                Text(shortTitle(reset)).font(.system(size: 14, weight: .semibold))
+                Text(reset.body).font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text(PanelDate.stamp(reset.observedAt, relativeTo: now)).font(.caption).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 5).accessibilityElement(children: .combine)
+        }
+        if expanded == agent { records(agent, activity: activity, now: now) }
     }
 
     private func metric(_ reading: QuotaReading?, group: QuotaGroup?, period: QuotaPeriod, ink: Color,
@@ -402,6 +440,208 @@ struct QuotaPanel: View {
     }
 }
 
+private extension QuotaPanel {
+    func overview(width: CGFloat, now: Date) -> some View {
+        let agents = store.activeAgents
+        let periods = Set(agents.flatMap { agent in
+            let group = store.group(for: agent)
+            return agent.periods(in: group) + (group.map { Array($0.windows.keys) } ?? [])
+        })
+        let columns = QuotaOverviewColumns(
+            width: min(1_040, width - 2 * inset),
+            periods: QuotaPeriod.allCases.filter(periods.contains)
+        )
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    ForEach(agents) { agent in
+                        overviewAgent(agent, columns: columns, now: now)
+                        if agent != agents.last { Divider() }
+                    }
+                } header: {
+                    overviewHeadings(columns)
+                }
+            }
+            .frame(width: columns.width)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 16)
+        }
+    }
+
+    func overviewHeadings(_ columns: QuotaOverviewColumns) -> some View {
+        HStack(spacing: columns.gap) {
+            Text("Agent").frame(width: columns.agentWidth, alignment: .leading)
+            ForEach(columns.periods) { period in
+                Text(period.name + "剩余").frame(width: columns.periodWidth, alignment: .leading)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.secondary)
+        .padding(.vertical, 12)
+        .background(paper)
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("剩余额度与重置时间")
+    }
+
+    func overviewAgent(_ agent: Agent, columns: QuotaOverviewColumns, now: Date) -> some View {
+        let reading = store.quota.readings[agent]
+        let group = store.group(for: agent)
+        let activity = store.credit.activity.filter { $0.agent == agent }
+        let periods = columns.periods.filter { group?.windows[$0] != nil }
+        let ink = Color(nsColor: agent.ink(dark: dark))
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: columns.gap) {
+                overviewIdentity(agent, reading: reading, group: group, ink: ink, now: now)
+                    .frame(width: columns.agentWidth, alignment: .leading)
+                ForEach(columns.periods) { period in
+                    overviewMetric(agent, period: period, window: group?.windows[period],
+                                   stale: reading?.isStale(at: now) == true, ink: ink, now: now)
+                        .frame(width: columns.periodWidth, alignment: .leading)
+                }
+                if columns.periods.isEmpty { Spacer(minLength: 0) }
+                HStack(spacing: 2) {
+                    if !periods.isEmpty { historyButton(agent) }
+                    agentMenu(agent, quota: !agent.periods(in: group).isEmpty,
+                              cards: supportsRecords(agent, activity: activity))
+                }
+                .frame(width: columns.actionsWidth, alignment: .trailing)
+            }
+            .frame(minHeight: 54)
+            agentUpdates(agent, activity: activity, now: now, ink: ink)
+            if expandedHistory == agent, let group, !periods.isEmpty {
+                overviewHistory(reading, group: group, periods: periods, ink: ink, now: now, width: columns.width)
+            }
+        }
+        .padding(.vertical, 11)
+    }
+
+    func overviewIdentity(_ agent: Agent, reading: QuotaReading?, group: QuotaGroup?, ink: Color, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                AgentMark(agent: agent).foregroundStyle(ink)
+                    .frame(width: 19, height: 19).accessibilityHidden(true)
+                Text(agent.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                    .help(reading.map { $0.source.label + " · " + PanelDate.dateAndTime($0.capturedAt) } ?? agent.name)
+            }
+            if let reading, reading.isStale(at: now) {
+                Text("上次读数 " + PanelDate.stamp(reading.capturedAt, relativeTo: now))
+                    .font(.caption).foregroundStyle(warningColor)
+            } else if group?.windows.isEmpty != false || store.issues[agent] != nil {
+                Text(store.issues[agent]?.label ?? (store.refreshing ? "正在读取额度…" : "暂无额度读数"))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let groups = reading?.groups, groups.count > 1, let group {
+                modelGroupMenu(groups, selected: group, agent: agent, inlineIndicator: true)
+            }
+            if let value = creditValue(agent, now: now) {
+                balanceButton(agent, value: value)
+            }
+            if group?.windows.isEmpty != false {
+                Button("管理登录") { openWorkspace(.account(agent)) }.buttonStyle(.link).font(.caption)
+            }
+        }
+    }
+
+    @ViewBuilder
+    func overviewMetric(_ agent: Agent, period: QuotaPeriod, window: QuotaWindow?, stale: Bool, ink: Color, now: Date) -> some View {
+        if let window {
+            let remaining = percent(window.remaining)
+            let overdue = window.resetAt.map { $0 <= now } ?? false
+            let reset = window.resetAt.map { PanelDate.reset($0, relativeTo: now) }
+            let timing = overdue ? "到点待确认" : reset.map { $0 + " 重置" } ?? "重置时间未知"
+            let detail = window.resetAt.map { PanelDate.dateAndTime($0) + " · " + countdown(until: $0, now: now) }
+            let fill = stale ? Color.secondary : window.remaining <= 10 ? warningColor : ink
+            VStack(alignment: .leading, spacing: 5) {
+                Text(remaining).font(.system(size: 24, weight: .semibold))
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(dark ? 0.20 : 0.14))
+                        Capsule().fill(fill).frame(width: geometry.size.width * window.remaining / 100)
+                    }
+                }
+                .frame(maxWidth: 152).frame(height: 4)
+                Text(timing).font(.caption).foregroundStyle(overdue ? warningColor : Color.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .monospacedDigit()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(agent.name)，\(period.name)，剩余 \(remaining)，\(timing)")
+            .help("本周期已用 " + percent(window.used) + "\n" + (detail.map { "下次重置 " + $0 } ?? timing))
+        } else {
+            Text("—").font(.system(size: 19, weight: .medium)).foregroundStyle(.secondary)
+                .frame(height: 54, alignment: .topLeading)
+                .accessibilityLabel("\(agent.name)，\(period.name)，未报告")
+                .help("未报告该周期的额度")
+        }
+    }
+
+    func historyButton(_ agent: Agent) -> some View {
+        let isExpanded = expandedHistory == agent
+        return Button {
+            expandedHistory = isExpanded ? nil : agent
+        } label: {
+            Image(systemName: "chart.bar.xaxis")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(isExpanded ? Color.primary : Color.secondary)
+                .frame(width: 27, height: 27)
+                .background(Color.secondary.opacity(isExpanded ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 5))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(isExpanded ? "收起时段消耗" : "查看时段消耗")
+        .accessibilityLabel("\(agent.name) 时段消耗")
+        .accessibilityAddTraits(isExpanded ? .isSelected : [])
+    }
+
+    func overviewHistory(_ reading: QuotaReading?, group: QuotaGroup, periods: [QuotaPeriod], ink: Color,
+                         now: Date, width: CGFloat) -> some View {
+        let plot = QuotaColumns(width: width)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Text("时段消耗").font(.system(size: 12, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text("低")
+                HStack(spacing: 3) {
+                    ForEach(0..<5, id: \.self) { level in
+                        PixelMark(shape: store.settings.shape, color: levelColor(level, ink: ink), size: 6)
+                    }
+                }.accessibilityHidden(true)
+                Text("高")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .help("色深表示额度消耗，淡色空心表示未观测。时段按列从左到右，每列从上到下。")
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(periods) { period in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(period.name + " · " + period.bucketCaption).font(.caption)
+                        heatmap(store.quota.heatmap(for: reading, group: group.id, period: period, now: now),
+                                period: period, ink: ink, columns: plot)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.secondary.opacity(dark ? 0.10 : 0.055), in: RoundedRectangle(cornerRadius: 6))
+        .padding(.top, 7)
+    }
+}
+
+private struct QuotaOverviewColumns {
+    let width: CGFloat
+    let periods: [QuotaPeriod]
+
+    let actionsWidth: CGFloat = 58
+    var gap: CGFloat { width < 600 ? 12 : 22 }
+    var agentWidth: CGFloat { min(215, max(128, width * 0.25)) }
+    var periodWidth: CGFloat {
+        (width - agentWidth - actionsWidth - CGFloat(periods.count + 1) * gap) / CGFloat(max(1, periods.count))
+    }
+}
+
 private struct QuotaColumns {
     let width: CGFloat
     var compact: Bool { width < 430 }
@@ -411,27 +651,6 @@ private struct QuotaColumns {
     var pixel: CGFloat { compact ? 5.5 : 7 }
     var pixelGap: CGFloat { compact ? 1 : 1.5 }
     var chartWidth: CGFloat { 15 * (pixel + pixelGap) - pixelGap }
-}
-
-private struct PixelMark: View {
-    let shape: PixelShape
-    let color: Color?
-    let size: CGFloat
-
-    var body: some View {
-        Group {
-            if let color {
-                switch shape {
-                case .square: RoundedRectangle(cornerRadius: 1.5).fill(color)
-                case .round: Circle().fill(color)
-                case .bead: Circle().strokeBorder(color, lineWidth: 1.7)
-                }
-            } else {
-                Capsule().fill(.secondary.opacity(0.5)).frame(width: size * 0.5, height: 1)
-            }
-        }
-        .frame(width: size, height: size)
-    }
 }
 
 @MainActor

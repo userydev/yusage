@@ -295,16 +295,16 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
                 notice: store.lastNotice?.agent == agent ? store.lastNotice : nil
             )
         }
+        let appearance = item?.button?.effectiveAppearance ?? NSApp.effectiveAppearance
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        item?.button?.image = MenuGlyphImage.make(glyphs, palette: store.settings.selectedMenuPalette,
+                                                 shape: store.settings.shape, now: now, dark: dark,
+                                                 motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         if glyphs.isEmpty {
-            item?.button?.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "YUsage")
             item?.button?.toolTip = "YUsage · Agent 与登录"
             item?.button?.setAccessibilityLabel("YUsage · Agent 与登录")
             return
         }
-        let appearance = item?.button?.effectiveAppearance ?? NSApp.effectiveAppearance
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        item?.button?.image = MenuGlyphImage.make(glyphs, palette: store.settings.selectedMenuPalette, now: now, dark: dark,
-                                                 motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         let text = glyphs.map { glyph in
             let periods = glyph.agent.periods(in: glyph.group)
             let windows = periods.map { period in

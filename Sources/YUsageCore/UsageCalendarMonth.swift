@@ -31,3 +31,38 @@ public struct UsageCalendarMonth {
         return calendar.date(byAdding: .day, value: day - 1, to: next)!
     }
 }
+
+public struct UsageCalendarRange {
+    private let center: UsageCalendarMonth
+    private let end: Date
+    public let monthStarts: [Date]
+    public let weeks: [[Date]]
+    public var calendar: Calendar { center.calendar }
+
+    public init(centeredOn date: Date, timeZone: TimeZone = .autoupdatingCurrent) {
+        let middle = UsageCalendarMonth(containing: date, timeZone: timeZone)
+        let calendar = middle.calendar
+        let start = middle.moving(middle.start, months: -1)
+        let end = middle.moving(middle.start, months: 2)
+        let firstMonday = calendar.dateInterval(of: .weekOfYear, for: start)!.start
+        let days = calendar.dateComponents([.day], from: firstMonday, to: end).day!
+        center = middle
+        self.end = end
+        monthStarts = [start, middle.start, middle.moving(middle.start, months: 1)]
+        weeks = (0..<((days + 6) / 7)).map { week in
+            (0..<7).map { weekday in
+                calendar.date(byAdding: .day, value: week * 7 + weekday, to: firstMonday)!
+            }
+        }
+    }
+
+    public func includes(_ date: Date) -> Bool {
+        date >= monthStarts[0] && date < end
+    }
+
+    public func key(_ date: Date) -> String { center.key(date) }
+
+    public func shifting(by months: Int) -> Date {
+        center.moving(center.start, months: months)
+    }
+}

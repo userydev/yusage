@@ -156,6 +156,24 @@ final class DailyTokenTests: XCTestCase {
         XCTAssertEqual(dst[1].timeIntervalSince(dst[0]), 23 * 3600)
     }
 
+    func testThreeMonthCalendarStitchesCompleteWeeksAcrossMonthAndYearBoundaries() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let anchor = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-28T20:00:00Z"))
+        let range = UsageCalendarRange(centeredOn: anchor, timeZone: zone)
+        XCTAssertEqual(range.monthStarts.map(range.key), ["2026-10-01", "2026-11-01", "2026-12-01"])
+        XCTAssertEqual(range.weeks.count, 14)
+        XCTAssertTrue(range.weeks.allSatisfy { $0.count == 7 && range.calendar.component(.weekday, from: $0[0]) == 2 })
+        let dates = range.weeks.flatMap { $0 }
+        let visible = dates.filter(range.includes)
+        XCTAssertEqual(dates.map(range.key).first, "2026-09-28")
+        XCTAssertEqual(dates.map(range.key).last, "2027-01-03")
+        XCTAssertEqual(visible.count, 92)
+        XCTAssertEqual(Set(visible).count, visible.count)
+        XCTAssertEqual(visible.map(range.key).last, "2026-12-31")
+        let forward = UsageCalendarRange(centeredOn: range.shifting(by: 1), timeZone: zone)
+        XCTAssertEqual(forward.monthStarts.map(forward.key), ["2026-11-01", "2026-12-01", "2027-01-01"])
+    }
+
     func testResetCalendarKeepsConfirmedDateAndSeparatesCoincidentAgents() throws {
         var ledger = QuotaLedger()
         let midnight = local.calendar.date(from: DateComponents(year: 2024, month: 5, day: 10))!

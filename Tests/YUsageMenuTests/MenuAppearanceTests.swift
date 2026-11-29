@@ -62,11 +62,40 @@ final class MenuAppearanceTests: XCTestCase {
         }
     }
 
+    func testSharedMarkersUseARealCutoutForBeads() {
+        let rect = CGRect(x: 0, y: 0, width: 20, height: 20)
+        let center = CGPoint(x: 10, y: 10)
+        let corner = CGPoint(x: 1, y: 1)
+        let rim = CGPoint(x: 10, y: 2)
+        XCTAssertTrue(PixelShape.square.mark(in: rect).contains(corner, using: .evenOdd))
+        XCTAssertFalse(PixelShape.round.mark(in: rect).contains(corner, using: .evenOdd))
+        XCTAssertTrue(PixelShape.round.mark(in: rect).contains(center, using: .evenOdd))
+        XCTAssertFalse(PixelShape.bead.mark(in: rect).contains(center, using: .evenOdd))
+        XCTAssertTrue(PixelShape.bead.mark(in: rect).contains(rim, using: .evenOdd))
+    }
+
+    @MainActor
+    func testMenuBarRendersEveryShapeInBothPalettes() throws {
+        let group = QuotaGroup(id: "test", name: "Test", windows: [
+            .fiveHours: try XCTUnwrap(QuotaWindow(used: 20, resetAt: Date(timeIntervalSince1970: 7_200))),
+            .week: try XCTUnwrap(QuotaWindow(used: 45, resetAt: Date(timeIntervalSince1970: 432_000)))
+        ])
+        for palette in MenuPalette.allCases {
+            for reading in [group, nil] {
+                let images = PixelShape.allCases.map { shape in
+                    render(.antigravity, group: reading, unread: false, palette: palette, shape: shape)
+                }
+                XCTAssertTrue(images.allSatisfy { $0.size == images[0].size && $0.isTemplate == (palette == .black) })
+                XCTAssertEqual(Set(try images.map { try XCTUnwrap($0.tiffRepresentation) }).count, PixelShape.allCases.count)
+            }
+        }
+    }
+
     @MainActor
     private func render(_ agent: Agent, group: QuotaGroup? = nil, unread: Bool, palette: MenuPalette,
-                        second: Int = 0, motion: Bool = true) -> NSImage {
+                        second: Int = 0, motion: Bool = true, shape: PixelShape = .square) -> NSImage {
         let glyph = MenuGlyph(agent: agent, group: group, creditMessage: unread, notice: nil)
-        return MenuGlyphImage.make([glyph], palette: palette, now: Date(timeIntervalSince1970: Double(second)),
+        return MenuGlyphImage.make([glyph], palette: palette, shape: shape, now: Date(timeIntervalSince1970: Double(second)),
                                    dark: false, motion: motion)
     }
 

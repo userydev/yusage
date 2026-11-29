@@ -4,13 +4,13 @@ YUsage 是一个原生 macOS 工具，在菜单栏查看 Agent 额度、重置�
 
 菜单栏可在齿轮菜单的「菜单栏风格」中选黑色或彩色，初始沿用彩色。每个 Agent 的图标放在 22 点额度方框左侧，粗边长度表示剩余比例，框内实心像素表示距重置的时间。未读重置卡预告或到账时，Agent 图标原位换成闪烁的红票券，打开该 Agent 的卡片记录即恢复。开启系统「减少动态效果」时红票券常亮。前台是已启用监控的 Agent 时优先显示该 Agent，切到其他应用后恢复所选方式，单格轮询每 12 秒切换。
 
-主窗口默认打开「用量日历」。日期底色按本月每天已记录的 token 总量分级，点选后右侧显示各 Agent 的精确用量。日期上的彩圈对应 Agent，同日多个 Agent 重置时分段显示。圈标来自已确认的重置和客户端报告的重置时间，右侧列出周期、时间及确认状态。可翻月或点「今天」返回。
+主窗口默认打开「用量日历」，在同一张热力图里显示上月、本月、下月。每列一周，每格一天，颜色深浅按区间内每天的 token 总量分级。点选一天，右侧显示各 Agent 的用量。月合计和右侧明细统一使用万和亿，悬停日期格或数字可查看完整计数。日期上的圈标对应 Agent，同日多个 Agent 重置时分色显示。左右按钮按月移动整个区间，点「今天」返回当前区间。
 
 日历按本机时区汇总客户端记录的 token，包含来源计入的缓存用量。首次打开会在后台扫描，之后增量更新本机索引。可读取 Codex、Claude Code、Antigravity、Grok Build 的会话，以及 Cursor、OpenCode、Kimi Code 和 GitHub Copilot 客户端提供的计数。缺少计数的 Agent 显示在「未取得记录」中。
 
-侧栏的「额度一览」按 Agent 分组，每个额度周期占一行，可直接比较当前剩余、下次重置与时段消耗。窄窗口把周期名放在百分比上方。热力图按列从左往右，每列从上往下，短横表示未观测。齿轮菜单可切换方块、实心圆和拼豆环。未读发卡消息可直接点开，已确认的额度重置显示在对应 Agent 名下。「…」菜单可分别设置额度重置和发放到账提醒，或查看卡片记录。[Agent 图标来源](https://github.com/lobehub/lobe-icons)
+侧栏的「额度一览」每个 Agent 一行，按周期对齐剩余量和下次重置时间。点该行的图表按钮展开时段消耗。热力图按列从左往右，每列从上往下，淡色空心表示未观测。日历工具栏和齿轮菜单均可设置全局像素形状，像素、实心圆和带孔拼豆应用到菜单栏计时格、两种热力图和侧栏状态灯。未读发卡消息可直接点开，已确认的额度重置显示在对应 Agent 名下。「…」菜单可分别设置额度重置和发放到账提醒，或查看卡片记录。[Agent 图标来源](https://github.com/lobehub/lobe-icons)
 
-用示例额度拍摄的 Mac 实机截图。[额度一览](docs/research/native-ui/overview.png) · [540 点窄窗口](docs/research/native-ui/narrow.png) · [黑色菜单栏](docs/research/native-ui/black.png) · [彩色菜单栏](docs/research/native-ui/color.png) · [未读票券动图](docs/research/native-ui/color-unread.gif)
+用示例额度拍摄的 Mac 实机截图。[早期额度一览](docs/research/native-ui/overview.png) · [540 点窄窗口](docs/research/native-ui/narrow.png) · [黑色菜单栏](docs/research/native-ui/black.png) · [彩色菜单栏](docs/research/native-ui/color.png) · [未读票券动图](docs/research/native-ui/color-unread.gif)
 
 ## 启动
 

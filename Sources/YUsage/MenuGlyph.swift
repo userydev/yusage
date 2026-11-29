@@ -86,8 +86,9 @@ struct MenuGlyph {
 
 @MainActor
 enum MenuGlyphImage {
-    static func make(_ glyphs: [MenuGlyph], palette style: MenuPalette, now: Date, dark: Bool, motion: Bool) -> NSImage {
-        let width = glyphs.reduce(CGFloat.zero) { $0 + $1.width } + CGFloat(max(0, glyphs.count - 1) * 5)
+    static func make(_ glyphs: [MenuGlyph], palette style: MenuPalette, shape: PixelShape = .square,
+                     now: Date, dark: Bool, motion: Bool) -> NSImage {
+        let width = glyphs.isEmpty ? 22 : glyphs.reduce(0) { $0 + $1.width } + CGFloat((glyphs.count - 1) * 5)
         let masks = AgentArtwork.masks
         let monochrome = NSColor(white: dark ? 1 : 0, alpha: 1).cgColor
         let ticketAlpha = !motion || Int(now.timeIntervalSince1970).isMultiple(of: 2) ? 1.0 : 0.32
@@ -96,6 +97,15 @@ enum MenuGlyphImage {
             context.saveGState()
             context.translateBy(x: 0, y: 22)
             context.scaleBy(x: 1, y: -1)
+            if glyphs.isEmpty {
+                context.setFillColor(monochrome)
+                for x in [4, 12] {
+                    for y in [4, 12] {
+                        context.addPath(shape.mark(in: CGRect(x: x, y: y, width: 6, height: 6)))
+                    }
+                }
+                context.fillPath(using: .evenOdd)
+            }
             for glyph in glyphs {
                 let elapsed = glyph.notice.map { now.timeIntervalSince($0.observedAt) } ?? 2
                 let flash = motion && elapsed >= 0 && elapsed < 0.85
@@ -116,7 +126,8 @@ enum MenuGlyphImage {
                 }
                 context.translateBy(x: MenuGlyph.markWidth, y: 0)
                 for period in glyph.periods {
-                    square(context, window: glyph.group?.windows[period], period: period, palette: palette, now: now, opacity: fade)
+                    square(context, window: glyph.group?.windows[period], period: period, shape: shape,
+                           palette: palette, now: now, opacity: fade)
                     context.translateBy(x: 24, y: 0)
                 }
                 context.translateBy(x: 5, y: 0)
@@ -124,12 +135,12 @@ enum MenuGlyphImage {
             context.restoreGState()
             return true
         }
-        image.isTemplate = style == .black && !glyphs.contains(where: \.creditMessage)
+        image.isTemplate = glyphs.isEmpty || (style == .black && !glyphs.contains(where: \.creditMessage))
         return image
     }
 
     private nonisolated static func square(
-        _ context: CGContext, window: QuotaWindow?, period: QuotaPeriod,
+        _ context: CGContext, window: QuotaWindow?, period: QuotaPeriod, shape: PixelShape,
         palette: [CGColor], now: Date, opacity: Double
     ) {
         let bounds = CGRect(x: 1.5, y: 1.5, width: 19, height: 19)
@@ -151,10 +162,15 @@ enum MenuGlyphImage {
         }
         for i in 0..<hollow {
             let rect = pixel(index: i, bottom: false).insetBy(dx: 0.5, dy: 0.5)
-            stroke(context, path: CGPath(rect: rect, transform: nil), width: 0.65, palette: palette, alpha: 0.36)
+            if shape == .bead {
+                paint(context, path: shape.mark(in: rect), palette: palette, alpha: 0.26, rule: .evenOdd)
+            } else {
+                stroke(context, path: shape.outline(in: rect), width: 0.65, palette: palette, alpha: 0.36)
+            }
         }
         for i in 0..<solid {
-            paint(context, path: CGPath(rect: pixel(index: i, bottom: true), transform: nil), palette: palette, alpha: opacity)
+            paint(context, path: shape.mark(in: pixel(index: i, bottom: true)),
+                  palette: palette, alpha: opacity, rule: .evenOdd)
         }
     }
 
@@ -189,18 +205,19 @@ enum MenuGlyphImage {
         context.restoreGState()
     }
 
-    private nonisolated static func paint(_ context: CGContext, path: CGPath, palette: [CGColor], alpha: CGFloat) {
+    private nonisolated static func paint(_ context: CGContext, path: CGPath, palette: [CGColor], alpha: CGFloat,
+                                          rule: CGPathFillRule = .winding) {
         context.saveGState()
         context.setAlpha(alpha)
         if palette.count == 4, let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
             colors: palette as CFArray, locations: [0, 0.30, 0.53, 0.82]) {
             context.addPath(path)
-            context.clip()
+            context.clip(using: rule)
             context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: 22), options: [.drawsAfterEndLocation])
         } else if let color = palette.first {
             context.addPath(path)
             context.setFillColor(color)
-            context.fillPath()
+            context.fillPath(using: rule)
         }
         context.restoreGState()
     }

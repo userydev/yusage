@@ -74,10 +74,9 @@ struct WorkspacePanel: View {
                             .accessibilityHidden(true)
                         Text(agent.name).fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 2)
-                        Image(systemName: status == .missing ? "circle.dashed" : "circle.fill")
-                            .foregroundStyle(status.tint)
-                            .font(.system(size: status == .missing ? 10 : 6))
+                        PixelMark(shape: store.settings.shape, color: status == .missing ? nil : status.tint, size: 8)
                             .frame(width: 12)
+                            .accessibilityElement(children: .ignore)
                             .help(status.label)
                             .accessibilityLabel(status.label)
                     }

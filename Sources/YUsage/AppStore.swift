@@ -4,18 +4,6 @@ import SwiftUI
 import UserNotifications
 import YUsageCore
 
-enum PixelShape: String, CaseIterable, Codable, Identifiable {
-    case square, round, bead
-    var id: Self { self }
-    var name: String {
-        switch self {
-        case .square: "方块"
-        case .round: "圆形"
-        case .bead: "拼豆环"
-        }
-    }
-}
-
 enum MenuPalette: String, CaseIterable, Codable, Identifiable {
     case black, color
     var id: Self { self }
