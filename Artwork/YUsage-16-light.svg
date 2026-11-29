@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <title>YUsage</title>
+  <defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFEFB"/><stop offset="1" stop-color="#EEE9E0"/></linearGradient><mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="#fff"/><rect x="-4" y="6.6" width="24" height="2.8" fill="#000" transform="rotate(-45 8 8)"/></mask></defs>
+  <path d="M10.5669,1 C11.8434,1 12.4816,1.0616 13.1687,1.2172 C13.9188,1.4826 14.5174,2.0812 14.7828,2.8313 C14.9384,3.5184 15,4.1566 15,5.4331 L15,10.5669 C15,11.8434 14.9384,12.4816 14.7828,13.1687 C14.5174,13.9188 13.9188,14.5174 13.1687,14.7828 C12.4816,14.9384 11.8434,15 10.5669,15 L5.4331,15 C4.1566,15 3.5184,14.9384 2.8313,14.7828 C2.0812,14.5174 1.4826,13.9188 1.2172,13.1687 C1.0616,12.4816 1,11.8434 1,10.5669 L1,5.4331 C1,4.1566 1.0616,3.5184 1.2172,2.8313 C1.4826,2.0812 2.0812,1.4826 2.8313,1.2172 C3.5184,1.0616 4.1566,1 5.4331,1 Z" fill="url(#t)" stroke="#D5CEC2" stroke-width=".5"/>
+  <path mask="url(#cut)" fill="#0E0F12" fill-rule="evenodd" d="M13.6 8 A5.6 5.6 0 1 0 2.4 8 A5.6 5.6 0 1 0 13.6 8 Z M12.5 8 A4.5 4.5 0 1 1 3.5 8 A4.5 4.5 0 1 1 12.5 8 Z"/>
+  <path fill="#0E0F12" d="M3.3331 12.6669 C6.9733 10.2401 10.2401 6.9733 12.6669 3.3331 C9.0267 5.7599 5.7599 9.0267 3.3331 12.6669 Z"/>
+  <rect id="gemini" x="5" y="5" width="2" height="2" fill="#E09A12"/>
+  <rect id="codex" x="9" y="5" width="2" height="2" fill="#5B44E4"/>
+  <rect id="claude" x="7" y="7" width="2" height="2" fill="#E0603C"/>
+  <rect id="antigravity" x="5" y="9" width="2" height="2" fill="#18A657"/>
+</svg>

@@ -1,0 +1,60 @@
+{
+  "code": 200,
+  "results": [
+    {
+      "type": "status",
+      "id": "2123848516581892181",
+      "url": "https://x.com/_mohansolo/status/2123848516581892181",
+      "created_timestamp": 1795199920,
+      "author": {
+        "id": "1086145626633494528",
+        "screen_name": "_mohansolo"
+      },
+      "text": "Neon by around 4% on Antigravity.\n\nWill issue a reset after it’s done since it burned quota faster!"
+    },
+    {
+      "type": "status",
+      "id": "2124070033534161407",
+      "url": "https://x.com/_mohansolo/status/2124070033534161407",
+      "created_timestamp": 1795252733,
+      "author": {
+        "id": "1086145626633494528",
+        "screen_name": "_mohansolo"
+      },
+      "text": "Reset everyone’s Gemini quota on Antigravity."
+    },
+    {
+      "type": "status",
+      "id": "2125851902009311306",
+      "url": "https://x.com/_mohansolo/status/2125851902009311306",
+      "created_timestamp": 1795677564,
+      "author": {
+        "id": "1086145626633494528",
+        "screen_name": "_mohansolo"
+      },
+      "text": "Resetting Gemini quota for all Antigravity users for Thanksgiving!"
+    },
+    {
+      "type": "status",
+      "id": "2125641696377712968",
+      "url": "https://x.com/_mohansolo/status/2125641696377712968",
+      "created_timestamp": 1795627447,
+      "author": {
+        "id": "1086145626633494528",
+        "screen_name": "_mohansolo"
+      },
+      "text": "We've increased the cache hit rate for Neon in Antigravity again by another 4.5%"
+    },
+    {
+      "type": "status",
+      "id": "2124960419429458207",
+      "url": "https://x.com/_mohansolo/status/2124960419429458207",
+      "created_timestamp": 1795465018,
+      "author": {
+        "id": "1086145626633494528",
+        "screen_name": "_mohansolo"
+      },
+      "text": "Resetting Gemini quotas for everyone on Antigravity because we’re upgrading models across tiers!\n\nPaid Pro users will now have access to Carbon"
+    }
+  ]
+}

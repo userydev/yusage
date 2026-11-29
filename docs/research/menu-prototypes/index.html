@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>YUsage · 像素双窗清单</title>
+  <link rel="stylesheet" href="ledger.css">
+  <link rel="stylesheet" href="ledger-icons.css">
+  <style>
+    html { color-scheme: light dark; }
+    body { margin: 0; background: light-dark(#f0f0f5, #15161f); }
+    main { width: min(100% - 24px, 784px); margin: clamp(12px, 5vh, 52px) auto; }
+    .prototype-switch { display: flex; justify-content: center; gap: 5px; margin: 0 0 10px; }
+    .prototype-switch button { font: 600 12px/1.4 -apple-system, BlinkMacSystemFont, sans-serif; color: light-dark(#505367,#bfc3d6); padding: 6px 10px; border: 1px solid transparent; border-radius: 4px; background: none; }
+    .prototype-switch button[aria-pressed="true"] { color: light-dark(#5140a7,#c9bdff); border-color: light-dark(#ded9f1,#4d456d); background: light-dark(#eeebf8,#292739); }
+    @media (max-width: 430px) { main { width: calc(100% - 8px); } }
+  </style>
+</head>
+<body>
+<main>
+<nav class="prototype-switch" aria-label="菜单栏方案">
+  <button type="button" data-select-mode="pinned">自选常驻</button>
+  <button type="button" data-select-mode="rotate">单格轮询</button>
+  <button type="button" data-select-mode="events">事件优先</button>
+</nav>
+<!-- Begin YUsage fragment -->
+<div id="yu-agent-ledger" lang="zh-CN" aria-label="YUsage 菜单栏图标" data-motion="on">
+  <svg class="yl-definitions" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs><linearGradient id="yl-antigravity-ink" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="1.5" y2="20.5">
+      <stop class="yl-ag-coral" offset="0"></stop><stop class="yl-ag-gold" offset=".30"></stop>
+      <stop class="yl-ag-green" offset=".53"></stop><stop class="yl-ag-blue" offset=".82"></stop>
+    </linearGradient></defs>
+  </svg>
+  <div class="yl-stage viz-dotted-background">
+    <div class="viz-carousel" data-modes aria-label="方框图标的显示方式" data-previous-label="上一个方案" data-next-label="下一个方案">
+      <section class="yl-mode" data-mode="pinned" data-variant="自选常驻" aria-label="自选常驻">
+        <div class="yl-desktop">
+          <div class="yl-bar" role="group" aria-label="macOS 菜单栏">
+            <div class="yl-space" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="yl-signals" data-signals role="group" aria-label="菜单栏额度"></div>
+            <div class="yl-system" aria-hidden="true"><i data-lucide="battery-full"></i><time data-clock>14:12</time></div>
+          </div>
+          <div class="yl-pocket" data-pocket></div>
+        </div>
+        <div class="yl-settings">
+          <div class="yl-guide"><strong>左框 5 小时 · 右框周额度</strong><span>常驻 1–2 个</span></div>
+          <div class="yl-choose-row">
+            <div class="yl-choices" data-choices role="group" aria-label="自选常驻的 agent 选择"></div>
+          </div>
+        </div>
+      </section>
+      <section class="yl-mode" data-mode="rotate" data-variant="单格轮询" aria-label="单格轮询" hidden>
+        <div class="yl-desktop">
+          <div class="yl-bar" role="group" aria-label="macOS 菜单栏">
+            <div class="yl-space" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="yl-signals" data-signals role="group" aria-label="菜单栏额度"></div>
+            <div class="yl-system" aria-hidden="true"><i data-lucide="battery-full"></i><time data-clock>14:12</time></div>
+          </div>
+          <div class="yl-pocket" data-pocket></div>
+        </div>
+        <div class="yl-settings">
+          <div class="yl-guide"><strong>左框 5 小时 · 右框周额度</strong><span>每 4 秒切换</span></div>
+          <div class="yl-choose-row">
+            <div class="yl-choices" data-choices role="group" aria-label="单格轮询的 agent 选择"></div><div class="yl-rotation"><button class="yl-smallbtn cursor-interaction" type="button" data-cycle>开始轮询</button><button class="yl-smallbtn cursor-interaction" type="button" data-step>下一个</button></div>
+          </div>
+        </div>
+      </section>
+      <section class="yl-mode" data-mode="events" data-variant="事件优先" aria-label="事件优先" hidden>
+        <div class="yl-desktop">
+          <div class="yl-bar" role="group" aria-label="macOS 菜单栏">
+            <div class="yl-space" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="yl-signals" data-signals role="group" aria-label="菜单栏额度"></div>
+            <div class="yl-system" aria-hidden="true"><i data-lucide="battery-full"></i><time data-clock>14:12</time></div>
+          </div>
+          <div class="yl-pocket" data-pocket></div>
+        </div>
+        <div class="yl-settings">
+          <div class="yl-guide"><strong>左框 5 小时 · 右框周额度</strong><span>优先显示有未读到账的 agent</span></div>
+          <div class="yl-choose-row">
+            <div class="yl-choices" data-choices role="group" aria-label="事件优先的 agent 选择"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <section class="yl-panel" id="yu-quota-panel" aria-labelledby="yl-panel-title" hidden>
+      <header class="yl-header">
+        <div class="yl-brand">
+          <span class="yl-monogram" aria-hidden="true"><b></b><b></b><b></b></span>
+          <div><span class="yl-wordmark">YUsage</span><h1 id="yl-panel-title">额度一览</h1></div>
+        </div>
+        <div class="yl-head-actions">
+          <button type="button" class="yl-refresh cursor-interaction" data-refresh aria-label="刷新示例读数"><i data-lucide="refresh-cw" aria-hidden="true"></i></button>
+          <button type="button" class="yl-collapse cursor-interaction" data-close>收起<span aria-hidden="true">⌃</span></button>
+        </div>
+      </header>
+      <div class="yl-heat-options">
+        <div class="yl-intensity" role="img" aria-label="颜色越深，用量越高">
+          <span>用量低</span>
+          <div class="yl-intensity-steps" aria-hidden="true">
+            <span class="yl-cell" data-shade="0"></span><span class="yl-cell" data-shade="1"></span>
+            <span class="yl-cell" data-shade="2"></span><span class="yl-cell" data-shade="3"></span><span class="yl-cell" data-shade="4"></span>
+          </div>
+          <span>高</span>
+        </div>
+        <div class="yl-shapes" role="group" aria-label="热力图像素样式">
+          <button type="button" class="yl-shape cursor-interaction" data-shape="square" aria-pressed="true">
+            <span class="yl-swatch" aria-hidden="true"></span>方块
+          </button>
+          <button type="button" class="yl-shape cursor-interaction" data-shape="round" aria-pressed="false">
+            <span class="yl-swatch" aria-hidden="true"></span>圆形
+          </button>
+          <button type="button" class="yl-shape cursor-interaction" data-shape="bead" aria-pressed="false" aria-label="拼豆（环形）">
+            <span class="yl-swatch" aria-hidden="true"></span>拼豆
+          </button>
+        </div>
+      </div>
+      <div class="yl-rows" data-rows></div>
+      <footer class="yl-foot"><span>示例数据</span><span>洛杉矶时间</span></footer>
+    </section>
+    <div class="yl-notice" data-notice role="status" hidden></div>
+  </div>
+  <div class="yl-demo" data-demo role="group" aria-label="用示例数据演示状态变化">
+    <div class="yl-demo-head"><span>图标放大 3×</span><small>模拟时间 <time data-sim-clock></time></small></div>
+    <div class="yl-inspector" data-inspect></div>
+    <div class="yl-legend">粗边表示已用额度 · 实心格数表示距重置</div>
+    <div class="yl-inputs">
+      <select class="cursor-interaction" name="target" aria-label="演示哪个 agent"><option value="codex">Codex</option><option value="claude" selected>Claude Code</option><option value="ag">Antigravity</option></select>
+      <button type="button" data-advance="60" class="yl-apply cursor-interaction">快进 1 小时</button>
+      <button type="button" data-advance="1440" class="yl-smallbtn cursor-interaction">快进 1 天</button>
+      <button type="button" class="yl-restart cursor-interaction" data-restart>还原示例</button>
+    </div>
+    <div class="yl-inputs yl-more">
+      <button type="button" data-fire="recoverFive" class="yl-smallbtn cursor-interaction">5 小时重置</button>
+      <button type="button" data-fire="recoverWeek" class="yl-smallbtn cursor-interaction">周额度重置</button>
+      <button type="button" data-fire="credit" class="yl-smallbtn yl-credit-action cursor-interaction">新卡到账</button>
+    </div>
+    <details class="yl-extra">
+      <summary class="cursor-interaction">其他场景</summary>
+      <div class="yl-inputs yl-more">
+        <select class="cursor-interaction" name="event" aria-label="其他演示事件">
+        <option value="announce">官方发卡公告</option><option value="low">5 小时余量偏低</option><option value="emptyFive">5 小时额度用尽</option><option value="emptyWeek">周额度用尽</option>
+        <option value="wait">到点待确认</option><option value="unknown">周读数暂缺</option>
+      </select>
+        <button type="button" data-fire="custom" class="yl-smallbtn cursor-interaction">触发</button>
+      </div>
+    </details>
+  </div>
+  <span class="yl-sr" data-live aria-live="polite" aria-atomic="true"></span>
+</div>
+<!-- End YUsage fragment -->
+</main>
+<script src="ledger.js"></script>
+<script>
+  const modeTabs = [...document.querySelectorAll('[data-select-mode]')];
+  function showMode(requested) {
+    const name = modeTabs.some(item => item.dataset.selectMode === requested) ? requested : 'pinned';
+    for (const item of modeTabs) item.setAttribute('aria-pressed', String(item.dataset.selectMode === name));
+    for (const section of document.querySelectorAll('[data-mode]')) section.hidden = section.dataset.mode !== name;
+  }
+  modeTabs.forEach(item => item.addEventListener('click', () => { location.hash = item.dataset.selectMode; }));
+  window.addEventListener('hashchange', () => showMode(location.hash.slice(1)));
+  showMode(location.hash.slice(1));
+</script>
+</body>
+</html>

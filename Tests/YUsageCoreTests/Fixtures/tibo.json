@@ -1,0 +1,49 @@
+{
+  "code": 200,
+  "results": [
+    {
+      "type": "status",
+      "id": "2125853628250599730",
+      "url": "https://x.com/thsottiaux/status/2125853628250599730",
+      "created_timestamp": 1795677976,
+      "author": {
+        "id": "1953337039510003712",
+        "screen_name": "thsottiaux"
+      },
+      "text": "Banked reset is online"
+    },
+    {
+      "type": "status",
+      "id": "2125784147889393806",
+      "url": "https://x.com/thsottiaux/status/2125784147889393806",
+      "created_timestamp": 1795661410,
+      "author": {
+        "id": "1953337039510003712",
+        "screen_name": "thsottiaux"
+      },
+      "text": "we’ll be adding one banked reset for everyone on Go, Plus, Pro, and Business."
+    },
+    {
+      "type": "status",
+      "id": "2125299248782778588",
+      "url": "https://x.com/thsottiaux/status/2125299248782778588",
+      "created_timestamp": 1795545801,
+      "author": {
+        "id": "1953337039510003712",
+        "screen_name": "thsottiaux"
+      },
+      "text": "To all the ChatGPT Business teams …\nWe have … a banked reset and fast mode at no extra charge through Dec 31."
+    },
+    {
+      "type": "status",
+      "id": "2120410480204525936",
+      "url": "https://x.com/thsottiaux/status/2120410480204525936",
+      "created_timestamp": 1794380228,
+      "author": {
+        "id": "1953337039510003712",
+        "screen_name": "thsottiaux"
+      },
+      "text": "Thursday is feeling codexy to me. Perhaps also a good time for a banked reset."
+    }
+  ]
+}

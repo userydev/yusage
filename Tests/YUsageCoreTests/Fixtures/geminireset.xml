@@ -1,0 +1,48 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rss version="2.0">
+  <channel>
+    <title>Gemini Reset Tracker — Antigravity quota resets</title>
+    <item>
+      <title>[Reset] Thanksgiving reset for all Antigravity users</title>
+      <link>https://geminireset.com/resets/2026-11-26/</link>
+      <guid isPermaLink="false">geminireset:2026-11-26:2125851902009311306</guid>
+      <pubDate>Thu, 26 Nov 2026 07:19:24 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>“Resetting Gemini quota for all Antigravity users for Thanksgiving!” — @_mohansolo https://x.com/_mohansolo/status/2125851902009311306</description>
+    </item>
+    <item>
+      <title>[Limit change] Neon cache hit rate raised again, 28% more tasks per quota</title>
+      <link>https://geminireset.com/resets/2026-11-25-neon-cache/</link>
+      <guid isPermaLink="false">geminireset:2026-11-25-neon-cache:2125641696377712968</guid>
+      <pubDate>Wed, 25 Nov 2026 17:24:07 GMT</pubDate>
+      <category>Limit change</category>
+      <description>“We've increased the cache hit rate for Neon in Antigravity again by another 4.5%” — @_mohansolo https://x.com/_mohansolo/status/2125641696377712968</description>
+    </item>
+    <item>
+      <title>[Reset] Promised reset delivered after the Neon cache fix</title>
+      <link>https://geminireset.com/resets/2026-11-21/</link>
+      <guid isPermaLink="false">geminireset:2026-11-21:2124070033534161407</guid>
+      <pubDate>Sat, 21 Nov 2026 09:18:53 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>“Reset everyone’s Gemini quota on Antigravity.” — @_mohansolo https://x.com/_mohansolo/status/2124070033534161407</description>
+    </item>
+    <item>
+      <title>[Promised] Neon cache fix rolling out, reset promised after</title>
+      <link>https://geminireset.com/resets/2026-11-20-promise/</link>
+      <guid isPermaLink="false">geminireset:2026-11-20-promise:2123848516581892181</guid>
+      <pubDate>Fri, 20 Nov 2026 18:38:40 GMT</pubDate>
+      <category>Reset promised</category>
+      <description>“Neon by around 4% on Antigravity.
+
+Will issue a reset after it’s done since it burned quota faster!” — @_mohansolo https://x.com/_mohansolo/status/2123848516581892181</description>
+    </item>
+    <item>
+      <title>[Reset] Weekly reset alongside the new quota dashboard</title>
+      <link>https://geminireset.com/resets/2026-06-11/</link>
+      <guid isPermaLink="false">geminireset:2026-06-11:2065159034869830019</guid>
+      <pubDate>Thu, 11 Jun 2026 19:47:37 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>“We are also resetting everyone’s weekly Gemini quotas (rolling out) - keep building!” — @_anshulr https://x.com/_anshulr/status/2065159034869830019</description>
+    </item>
+  </channel>
+</rss>
