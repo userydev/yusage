@@ -447,6 +447,11 @@ private extension QuotaPanel {
             if let value = creditValue(agent, now: now) {
                 balanceButton(agent, value: value)
             }
+            if agent == .codex, let value = store.codexCreditValue(at: now) {
+                Text(value).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .help(value)
+            }
             if group?.windows.isEmpty != false {
                 Button(locale.text("管理登录")) { openWorkspace(.account(agent)) }.buttonStyle(.link).font(.caption)
             }

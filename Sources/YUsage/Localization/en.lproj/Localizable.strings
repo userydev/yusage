@@ -26,6 +26,8 @@
 "像素" = "Pixel";
 "圆形" = "Circle";
 "拼豆" = "Bead";
+"额度外框" = "Quota Frame";
+"方形" = "Square";
 "发送测试通知" = "Send Test Notification";
 "系统通知暂不可用" = "System notifications unavailable";
 "本机记录暂无法保存" = "Unable to save local records";
@@ -178,6 +180,8 @@
 "%@，查看 %@ 发放记录" = "%@. View %@ release history.";
 "1 张" = "1 card";
 "%lld 张" = "%lld cards";
+"积分 %@" = "%@ credits";
+"积分不限量" = "Unlimited credits";
 "Google AI 积分" = "Google AI credits";
 " · 最早到期 %@" = " · Earliest expiry %@";
 "最近公开公告 · %@" = "Latest public announcement · %@";
