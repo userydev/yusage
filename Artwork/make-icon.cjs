@@ -130,10 +130,54 @@ function launchOptions() {  // macOS 沙箱里用 chrome-headless-shell 加单�
   const tmpRoot = fs.mkdtempSync(path.join(dir, '.make-icon-'));
   const tmpIconset = path.join(tmpRoot, 'YUsage.iconset');
   const tmpIcns = path.join(tmpRoot, 'YUsage.icns');
-  const backup = path.join(tmpRoot, 'YUsage.iconset.bak');
+  let browser = null, backupDir = null, backup = null, published = false, exiting = false;
+
+  const cleanupStaging = () => {
+    fs.rmSync(tmpRoot, {recursive: true, force: true});
+  };
+  const cleanupBackupIfDone = () => {
+    if (backupDir && fs.existsSync(backupDir)) {
+      fs.rmSync(backupDir, {recursive: true, force: true});
+    }
+    backup = null;
+    backupDir = null;
+  };
+  const restoreBackupOnInterrupt = () => {
+    if (!backup || !fs.existsSync(backup)) {
+      cleanupBackupIfDone();
+      return;
+    }
+    if (published) {
+      cleanupBackupIfDone();
+      return;
+    }
+    if (!fs.existsSync(out)) {
+      try {
+        fs.renameSync(backup, out);
+        cleanupBackupIfDone();
+        return;
+      } catch {}
+    }
+    console.error(`make-icon: 保留旧图标备份于 ${backup}`);
+  };
+  const onSignal = sig => {
+    if (exiting) return;
+    exiting = true;
+    try {
+      const proc = browser && typeof browser.process === 'function' ? browser.process() : null;
+      if (proc) proc.kill();
+    } catch {}
+    cleanupStaging();
+    restoreBackupOnInterrupt();
+    process.exit(sig === 'SIGINT' ? 130 : sig === 'SIGTERM' ? 143 : 1);
+  };
+
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+
   try {
     fs.mkdirSync(tmpIconset);
-    const browser = await pw.chromium.launch(launchOptions());
+    browser = await pw.chromium.launch(launchOptions());
     try {
       const page = await browser.newPage();
       for (const [file, src, size] of slots) {
@@ -148,17 +192,37 @@ function launchOptions() {  // macOS 沙箱里用 chrome-headless-shell 加单�
       }
     } finally {
       await browser.close();
+      browser = null;
     }
     execFileSync('/usr/bin/iconutil', ['--convert', 'icns', '--output', tmpIcns, tmpIconset], {stdio: 'inherit'});
-    if (fs.existsSync(out)) fs.renameSync(out, backup);
+    if (fs.existsSync(out)) {
+      backupDir = fs.mkdtempSync(path.join(dir, '.YUsage.iconset.backup-'));
+      backup = path.join(backupDir, 'YUsage.iconset');
+      fs.renameSync(out, backup);
+    }
     try {
       fs.renameSync(tmpIconset, out);
+      published = true;
     } catch (err) {
-      if (fs.existsSync(backup) && !fs.existsSync(out)) fs.renameSync(backup, out);
+      if (backup && fs.existsSync(backup) && !fs.existsSync(out)) {
+        try {
+          fs.renameSync(backup, out);
+          cleanupBackupIfDone();
+        } catch (rollbackErr) {
+          console.error(`make-icon: 回滚失败，备份保留于 ${backup}`);
+          throw new Error(`${err.message}; rollback failed: ${rollbackErr.message}`);
+        }
+      }
       throw err;
     }
+    cleanupBackupIfDone();
   } finally {
-    fs.rmSync(tmpRoot, {recursive: true, force: true});
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+    cleanupStaging();
+    if (backupDir && fs.existsSync(backupDir) && (!backup || !fs.existsSync(backup))) {
+      fs.rmSync(backupDir, {recursive: true, force: true});
+    }
   }
   console.log(`make-icon: ${slots.length} 张 PNG → ${path.relative(process.cwd(), out)}`);
 })().catch(err => {

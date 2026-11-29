@@ -64,15 +64,20 @@ private final class SQL {
     func add(_ samples: [TokenSample], to fileID: Int64) throws {
         guard !samples.isEmpty else { return }
         let sql = """
-            INSERT INTO samples(file_id,key,stamp,tokens) VALUES(?,?,?,?)
-            ON CONFLICT(file_id,key) DO UPDATE SET stamp=MIN(stamp,excluded.stamp), tokens=MAX(tokens,excluded.tokens)
+            INSERT INTO samples(file_id,key,stamp,tokens,provisional) VALUES(?,?,?,?,?)
+            ON CONFLICT(file_id,key) DO UPDATE SET
+                stamp=CASE WHEN excluded.provisional < provisional THEN excluded.stamp ELSE MIN(stamp,excluded.stamp) END,
+                tokens=CASE WHEN excluded.provisional < provisional THEN excluded.tokens ELSE MAX(tokens,excluded.tokens) END,
+                provisional=excluded.provisional
+            WHERE excluded.provisional <= provisional
             """
         var statement: OpaquePointer?
         let code = sqlite3_prepare_v2(db, sql, -1, &statement, nil)
         guard code == SQLITE_OK, let statement else { throw IndexError.sqlite(code) }
         defer { sqlite3_finalize(statement) }
         for sample in samples {
-            try bind([.integer(fileID), .text(sample.id), .real(sample.time), .integer(sample.tokens)], to: statement)
+            try bind([.integer(fileID), .text(sample.id), .real(sample.time), .integer(sample.tokens),
+                      .integer(sample.provisional ? 1 : 0)], to: statement)
             let next = sqlite3_step(statement)
             guard next == SQLITE_DONE else { throw IndexError.sqlite(next) }
             sqlite3_reset(statement)
@@ -120,17 +125,18 @@ public actor DailyTokenIndex {
             """)
         var version: Int32 = 0
         try db.run("PRAGMA user_version") { version = sqlite3_column_int($0, 0) }
-        if version < 2 {
+        if version < 3 {
             try db.run("BEGIN IMMEDIATE")
             do {
                 try db.run("PRAGMA user_version") { version = sqlite3_column_int($0, 0) }
                 if version == 0 {
                     try db.run("UPDATE sources SET modified=-1,offset=0,tail='' WHERE agent IN ('claude','kimi')")
                 }
-                if version < 2 {
-                    // Reconcile the Codex format boundary even for already indexed files.
+                if version < 3 {
+                    try db.run("ALTER TABLE samples ADD COLUMN provisional INTEGER NOT NULL DEFAULT 0")
+                    // Rebuild Codex rows created with timestamp-based reconciliation.
                     try db.run("UPDATE sources SET modified=-1,offset=0,tail='' WHERE agent='codex'")
-                    try db.run("PRAGMA user_version=2")
+                    try db.run("PRAGMA user_version=3")
                 }
                 try db.run("COMMIT")
             } catch {
@@ -169,7 +175,9 @@ public actor DailyTokenIndex {
         var days: [String: [Agent: Int64]] = [:]
         try db.run("""
             SELECT date(first_seen,'unixepoch','localtime'),agent,SUM(n) FROM (
-                SELECT MIN(stamp) AS first_seen, MAX(tokens) AS n, sources.agent AS agent FROM samples
+                SELECT COALESCE(MIN(stamp) FILTER (WHERE provisional=0), MIN(stamp)) AS first_seen,
+                       COALESCE(MAX(tokens) FILTER (WHERE provisional=0), MAX(tokens)) AS n, sources.agent AS agent
+                FROM samples
                 JOIN sources ON sources.id = samples.file_id GROUP BY sources.agent, samples.key
             ) GROUP BY 1,2
             """) { row in
@@ -219,20 +227,13 @@ public actor DailyTokenIndex {
     private func index(_ file: TokenFile, after old: IndexedFile?, in db: SQL) throws -> Bool? {
         if old?.matches(file) == true { return false }
         let appendOnly = !file.compressed && [.codex, .claude, .kimi].contains(file.input)
-        var append = old.map { appendOnly && $0.inode == file.inode && $0.size < file.size && $0.offset <= file.size &&
+        let append = old.map { appendOnly && $0.inode == file.inode && $0.size < file.size && $0.offset <= file.size &&
             !$0.tail.isEmpty && $0.tail == fingerprint(file.url, size: $0.size) } ?? false
-        var parser = TokenLogParser(file: file, legacyTotal: append ? old?.legacyTotal : 0)
+        let parser = TokenLogParser(file: file, legacyTotal: append ? old?.legacyTotal : 0)
         let samples: [TokenSample]
-        var offset: Int64
+        let offset: Int64
         if file.input.logFormat != nil || file.input == .grok {
             offset = try parser.read(file, startingAt: append ? old?.offset ?? 0 : 0)
-            if file.input == .codex, append, old?.legacyTotal != nil, parser.legacyTotal == nil {
-                // The matching status may already be in SQLite. Replay once at the transition
-                // so it can be replaced with the response ID in the same write transaction.
-                append = false
-                parser = TokenLogParser(file: file, legacyTotal: 0)
-                offset = try parser.read(file, startingAt: 0)
-            }
             samples = parser.samples
         } else {
             samples = try databaseSamples(file)

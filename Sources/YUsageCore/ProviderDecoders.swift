@@ -94,11 +94,13 @@ enum ProviderDecoders {
                       credits: value.creditReading(account: account, at: date))
     }
 
-    static func claudeStatusLine(_ data: Data, at date: Date) throws -> QuotaReading? {
-        let limits = try JSONDecoder().decode(ClaudeStatusPayload.self, from: data).rateLimits
+    static func claudeStatusLine(_ data: Data, identity: ClaudeCacheIdentity? = nil, at date: Date) throws -> QuotaReading? {
+        let payload = try JSONDecoder().decode(ClaudeStatusPayload.self, from: data)
+        let limits = payload.rateLimits
+        let account = identity?.statusLineKey(durationMS: payload.cost?.totalDurationMS, at: date) ?? "local-claude-statusline"
         let windows = claudeWindows(limits?.fiveHour?.window, limits?.sevenDay?.window)
         guard !windows.isEmpty else { return nil }
-        return QuotaReading(agent: .claude, account: "local-claude-statusline", source: .claudeStatusLine,
+        return QuotaReading(agent: .claude, account: account, source: .claudeStatusLine,
                             capturedAt: date, groups: [QuotaGroup(id: "claude", name: "共用额度", windows: windows)])
     }
 
@@ -327,10 +329,23 @@ private struct ClaudeOAuthUsage: Decodable {
 }
 
 private struct ClaudeStatusPayload: Decodable {
+    let cost: Cost?
     let rateLimits: RateLimits?
 
+    struct Cost: Decodable {
+        let totalDurationMS: Double?
+        enum CodingKeys: String, CodingKey { case totalDurationMS = "total_duration_ms" }
+    }
+
     enum CodingKeys: String, CodingKey {
+        case cost
         case rateLimits = "rate_limits"
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        rateLimits = try fields.decodeIfPresent(RateLimits.self, forKey: .rateLimits)
+        cost = try? fields.decode(Cost.self, forKey: .cost)
     }
 
     struct RateLimits: Decodable {

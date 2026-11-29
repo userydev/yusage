@@ -58,7 +58,11 @@ public actor LocalProviders {
     }
 
     public nonisolated static func captureClaudeStatusLine(_ data: Data, into files: UsageFiles) throws {
-        guard let reading = try ProviderDecoders.claudeStatusLine(data, at: .now) else { return }
+        try captureClaudeStatusLine(data, into: files, identity: ClaudeCacheIdentity.current(), at: .now)
+    }
+
+    static func captureClaudeStatusLine(_ data: Data, into files: UsageFiles, identity: ClaudeCacheIdentity?, at date: Date) throws {
+        guard let reading = try ProviderDecoders.claudeStatusLine(data, identity: identity, at: date) else { return }
         try files.write(reading, to: "claude-statusline.json")
     }
 
@@ -193,9 +197,7 @@ public actor LocalProviders {
         if let login, !login.loggedIn {
             return ProbeReport(issue: .signInRequired)
         }
-        let cliAccount: String? = login.flatMap { login in
-            login.orgId?.isEmpty == false || login.email?.isEmpty == false ? login.account : nil
-        }
+        let cliAccount = login.flatMap { ClaudeCacheIdentity.account(for: $0, profile: ClaudeCacheIdentity.current()) }
         if let login, !login.hasSubscriptionLogin {
             return claudeFallback(ProbeReport(issue: .noWindows, login: .authenticated), account: cliAccount, organization: login.orgId)
         }
@@ -214,8 +216,10 @@ public actor LocalProviders {
             }
         }
         // The CLI identity takes precedence when both clients report a login.
-        return claudeFallback(report, account: cliAccount ?? oauth.account,
-                              organization: cliAccount == nil ? oauth.organization : login?.orgId)
+        let organization = login?.orgId ?? oauth.organization
+        let oauthMatchesOrganization = login?.orgId == nil || login?.orgId == oauth.organization
+        return claudeFallback(report, account: cliAccount ?? (oauthMatchesOrganization ? oauth.account : nil),
+                              organization: organization)
     }
 
     private func claudeOAuth() async -> (report: ProbeReport, account: String?, organization: String?) {
@@ -269,8 +273,14 @@ public actor LocalProviders {
         guard report.issue != .signInRequired else { return ProbeReport(issue: .signInRequired) }
         var report = report
         let bridge = files.read(QuotaReading.self, from: "claude-statusline.json").flatMap { reading -> QuotaReading? in
-            guard reading.agent == .claude, reading.source == .claudeStatusLine,
-                  account.map({ reading.account == $0 }) ?? (organization == nil) else { return nil }
+            guard reading.agent == .claude, reading.source == .claudeStatusLine else { return nil }
+            if let account {
+                guard reading.account == account else { return nil }
+            } else if let organization {
+                guard reading.account == ClaudeCacheIdentity.organizationKey(organization) else { return nil }
+            } else if reading.account != "local-claude-statusline" {
+                return nil
+            }
             return reading
         }
         if let bridge, !bridge.isStale(at: date) {
@@ -306,8 +316,9 @@ public actor LocalProviders {
               let profile = try? JSONDecoder().decode(ClaudeProfile.self, from: data) else {
             return (credential, nil)
         }
-        guard let account = profile.account?.uuid else { return (credential, nil) }
-        let key = opaqueID(account + ":" + (profile.organization?.uuid ?? ""))
+        guard let key = ClaudeCacheIdentity.accountKey(profile.account?.uuid, organization: profile.organization?.uuid) else {
+            return (credential, nil)
+        }
         claudeIdentity = (credential, key, profile.organization?.uuid)
         return (key, profile.organization?.uuid)
     }
@@ -349,6 +360,75 @@ public actor LocalProviders {
             defer { SecKeychainSetUserInteractionAllowed(allowed.boolValue) }
             return try query()
         }
+    }
+}
+
+struct ClaudeCacheIdentity: Decodable, Sendable {
+    let accountUuid: String?
+    let organizationUuid: String?
+    let emailAddress: String?
+    var profileFetchedAt: Double?
+
+    func statusLineKey(durationMS: Double?, at date: Date) -> String? {
+        // A running session can keep rendering old limits after another session switches accounts.
+        // Only use a disk profile that was already current when this session began.
+        if let profileFetchedAt {
+            guard let durationMS, durationMS.isFinite, durationMS >= 0,
+                  date.timeIntervalSince1970 * 1_000 - durationMS >= profileFetchedAt else { return nil }
+        }
+        return accountKey ?? organizationKey
+    }
+
+    var accountKey: String? { Self.accountKey(accountUuid, organization: organizationUuid) }
+    var organizationKey: String? { organizationUuid.flatMap(Self.organizationKey) }
+
+    static func accountKey(_ uuid: String?, organization: String?) -> String? {
+        guard let uuid, !uuid.isEmpty else { return nil }
+        return opaqueID(uuid + ":" + (organization ?? ""))
+    }
+
+    static func organizationKey(_ uuid: String) -> String? {
+        uuid.isEmpty ? nil : "org-" + opaqueID(uuid)
+    }
+
+    static func current(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                        environment: [String: String] = ProcessInfo.processInfo.environment) -> Self? {
+        let account = environment["CLAUDE_CODE_ACCOUNT_UUID"]
+        let org = environment["CLAUDE_CODE_ORGANIZATION_UUID"]
+        if account != nil || org != nil {
+            return Self(accountUuid: account, organizationUuid: org, emailAddress: environment["CLAUDE_CODE_USER_EMAIL"])
+        }
+        // A session-specific credential can belong to someone other than the saved login.
+        guard environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil, environment["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"] == nil,
+              environment["ANTHROPIC_AUTH_TOKEN"] == nil, environment["ANTHROPIC_API_KEY"] == nil else { return nil }
+        let directory: URL
+        if let custom = environment["CLAUDE_CONFIG_DIR"], !custom.isEmpty {
+            guard custom.hasPrefix("/") else { return nil }
+            directory = URL(fileURLWithPath: custom, isDirectory: true)
+        } else {
+            directory = home
+        }
+        struct Config: Decodable { let oauthAccount: ClaudeCacheIdentity? }
+        let url = directory.appending(path: ".claude.json")
+        guard let data = boundedData(url),
+              var profile = (try? JSONDecoder().decode(Config.self, from: data))?.oauthAccount else { return nil }
+        if profile.profileFetchedAt == nil {
+            guard let modified = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return nil }
+            profile.profileFetchedAt = modified.timeIntervalSince1970 * 1_000
+        }
+        if let email = environment["CLAUDE_CODE_USER_EMAIL"], profile.emailAddress?.lowercased() != email.lowercased() {
+            return nil
+        }
+        return profile
+    }
+
+    static func account(for login: ClaudeCodeUsage.Login, profile: Self?) -> String? {
+        guard let email = login.email, !email.isEmpty else { return nil }
+        if let profile, profile.emailAddress?.lowercased() == email.lowercased(),
+           profile.organizationUuid == login.orgId, let key = profile.accountKey {
+            return key
+        }
+        return login.account
     }
 }
 

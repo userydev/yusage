@@ -6,15 +6,32 @@ cd "$project_dir"
 swift build -c release
 binary_dir="$(swift build -c release --show-bin-path)"
 staging="$(mktemp -d "$project_dir/.build/package.XXXXXX")"
+result="$project_dir/.build/YUsage.app"
 backup_dir=""
 backup=""
+published=0
+rollback_failed=0
 
 cleanup() {
-    trap - EXIT INT TERM
+    trap - EXIT INT TERM HUP
     rm -rf -- "$staging"
     if [ -n "$backup_dir" ] && [ -d "$backup_dir" ]; then
         if [ -n "$backup" ] && { [ -e "$backup" ] || [ -L "$backup" ]; }; then
-            printf 'Preserved previous app bundle at: %s\n' "$backup" >&2
+            if [ "$published" -eq 1 ]; then
+                rm -rf -- "$backup_dir"
+                backup=""
+                backup_dir=""
+            elif [ "$rollback_failed" -eq 0 ] && [ ! -e "$result" ] && [ ! -L "$result" ]; then
+                if mv -- "$backup" "$result"; then
+                    rmdir -- "$backup_dir" 2>/dev/null || true
+                    backup=""
+                    backup_dir=""
+                else
+                    printf 'Rollback failed; previous app bundle kept at: %s\n' "$backup" >&2
+                fi
+            else
+                printf 'Preserved previous app bundle at: %s\n' "$backup" >&2
+            fi
         else
             rmdir -- "$backup_dir" 2>/dev/null || true
         fi
@@ -22,6 +39,7 @@ cleanup() {
 }
 
 trap 'cleanup' EXIT
+trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -37,7 +55,6 @@ install -m 644 "$project_dir/scripts/licenses/xxhash.txt" "$bundle/Contents/Reso
 /usr/bin/iconutil --convert icns --output "$bundle/Contents/Resources/YUsage.icns" "$project_dir/Artwork/YUsage.iconset"
 /usr/bin/codesign --force --sign - "$bundle"
 /usr/bin/codesign --verify --strict "$bundle"
-result="$project_dir/.build/YUsage.app"
 if [ -e "$result" ] || [ -L "$result" ]; then
     backup_dir="$(mktemp -d "$project_dir/.build/YUsage.backup.XXXXXX")"
     backup="$backup_dir/YUsage.app"
@@ -50,13 +67,12 @@ if ! mv -- "$bundle" "$result"; then
             backup=""
             backup_dir=""
         else
-            printf 'Rollback failed; previous app bundle kept at: %s\n' "$backup" >&2
-            backup=""
-            backup_dir=""
+            rollback_failed=1
         fi
     fi
     exit 1
 fi
+published=1
 if [ -n "$backup_dir" ]; then
     rm -rf -- "$backup_dir"
     backup=""

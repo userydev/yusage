@@ -5,6 +5,7 @@ struct TokenSample {
     let id: String
     let time: Double
     let tokens: Int64
+    var provisional = false
 }
 
 enum TokenInput: Equatable {
@@ -136,7 +137,6 @@ final class TokenLogParser {
     // A nil checkpoint means this log has switched to authoritative per-response records.
     var legacyTotal: Int64?
     var samples: [TokenSample] = []
-    private var lastLegacyResponseID: String?
     private let json = JSONDecoder()
     private let fractional = ISO8601DateFormatter()
     private let whole = ISO8601DateFormatter()
@@ -163,16 +163,7 @@ final class TokenLogParser {
             guard let row = try? json.decode(CodexLine.self, from: data) else { return }
             let p = row.payload
             if row.type == "token_usage_record", let id = p.response_id, !id.isEmpty, let usage = p.usage {
-                if usage.total_tokens > 0, let time = date(row.timestamp) {
-                    if legacyTotal != nil, let last = samples.last {
-                        // An ID-less status must also match the usage and timestamp
-                        // (allow subsecond skew between the two log writes).
-                        let matches = lastLegacyResponseID.map { $0 == id } ??
-                            (last.tokens == usage.total_tokens && abs(time - last.time) < 1)
-                        if matches { samples.removeLast() }
-                    }
-                    samples.append(TokenSample(id: id, time: time, tokens: usage.total_tokens))
-                }
+                append(id, row.timestamp, usage.total_tokens)
                 // token_count is a status echo; its baseline can lag behind after a fork or compaction.
                 legacyTotal = nil
             } else if row.type == "event_msg", p.type == "token_count", let info = p.info,
@@ -180,8 +171,12 @@ final class TokenLogParser {
                 let delta = previous > 0 && total > previous ? total - previous : info.last_token_usage?.total_tokens ?? total
                 legacyTotal = total
                 guard delta > 0, let time = date(row.timestamp) else { return }
-                lastLegacyResponseID = p.response_id
-                samples.append(TokenSample(id: "legacy-\(row.timestamp)-\(total)", time: time, tokens: delta))
+                if let id = p.response_id, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // The authoritative record can arrive in another import or a fork.
+                    samples.append(TokenSample(id: id, time: time, tokens: delta, provisional: true))
+                } else {
+                    samples.append(TokenSample(id: "legacy-\(row.timestamp)-\(total)", time: time, tokens: delta))
+                }
             }
         case .claude:
             guard let row = try? json.decode(ClaudeLine.self, from: data), row.type == "assistant",

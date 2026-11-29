@@ -33,7 +33,13 @@ public struct QuotaLedger: Codable, Sendable {
     private var buckets: [String: [Int: Double]] = [:]
     private var deliveredResets: [String: Date] = [:]
     // Each agent retains windows only for its current account and source.
-    private var resetBaselines: [Agent: [String: QuotaWindow]]?
+    private struct ResetBaseline: Codable, Sendable {
+        let window: QuotaWindow
+        let expiresAt: Date
+    }
+
+    // Older ledgers have undated resetBaselines. Resume from their timestamped readings.
+    private var datedResetBaselines: [Agent: [String: ResetBaseline]]?
     private var resetDates: [CalendarReset]?
     private var seededThrough: [String: Date] = [:]
 
@@ -44,18 +50,20 @@ public struct QuotaLedger: Codable, Sendable {
         if let previous, previous.capturedAt >= reading.capturedAt { return [] }
         readings[reading.agent] = reading
         guard let previous, sameSource(previous, reading) else {
-            resetBaselines?[reading.agent] = nil
+            datedResetBaselines?[reading.agent] = nil
             return []
         }
         if reading.source.canConfirmReset {
-            var windows = resetBaselines?[reading.agent] ?? [:]
+            var windows = datedResetBaselines?[reading.agent] ?? [:]
             for group in previous.groups {
-                for (period, window) in group.windows where window.resetAt != nil {
-                    windows[key(previous, group: group.id, period: period)] = window
+                for (period, window) in group.windows {
+                    guard let due = window.resetAt else { continue }
+                    let expiresAt = min(previous.capturedAt, due).addingTimeInterval(Double(period.windowMinutes * 60))
+                    windows[key(previous, group: group.id, period: period)] = ResetBaseline(window: window, expiresAt: expiresAt)
                 }
             }
-            if resetBaselines == nil { resetBaselines = [:] }
-            resetBaselines?[reading.agent] = windows
+            if datedResetBaselines == nil { datedResetBaselines = [:] }
+            datedResetBaselines?[reading.agent] = windows.filter { $0.value.expiresAt >= reading.capturedAt }
         }
         addMeasurements(from: previous, to: reading)
         prune(now: now)
@@ -169,7 +177,7 @@ public struct QuotaLedger: Codable, Sendable {
         for group in current.groups {
             for period in QuotaPeriod.allCases {
                 let windowKey = key(current, group: group.id, period: period)
-                guard let left = resetBaselines?[current.agent]?[windowKey], let arrived = group.windows[period],
+                guard let left = datedResetBaselines?[current.agent]?[windowKey]?.window, let arrived = group.windows[period],
                       let due = left.resetAt, let next = arrived.resetAt,
                       due <= current.capturedAt, next > current.capturedAt, next > due,
                       arrived.used < left.used || arrived.used == 0 else { continue }

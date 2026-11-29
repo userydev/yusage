@@ -197,6 +197,50 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(matched.historicalReadings.map(\.account), [opaqueID("one")])
     }
 
+    func testClaudeStatusLineCaptureMatchesCurrentAccountAndRejectsSwitchedLogin() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = UsageFiles(directory: directory)
+        let profileURL = directory.appending(path: ".claude.json")
+        func profile(_ id: String, email: String) throws -> ClaudeCacheIdentity {
+            let config = Data("""
+                {"oauthAccount":{"accountUuid":"\(id)","organizationUuid":"org","emailAddress":"\(email)","profileFetchedAt":\(start.addingTimeInterval(-30).timeIntervalSince1970 * 1000)}}
+                """.utf8)
+            try config.write(to: profileURL)
+            return try XCTUnwrap(ClaudeCacheIdentity.current(home: directory, environment: [:]))
+        }
+        func login(_ email: String) -> ClaudeCodeUsage.Login {
+            ClaudeCodeUsage.Login(loggedIn: true, apiProvider: "firstParty", authMethod: "oauth",
+                                  email: email, orgId: "org")
+        }
+        func cached(_ account: String?, org: String?) -> QuotaReading? {
+            LocalProviders.claudeFallback(ProbeReport(issue: .throttled), account: account, organization: org,
+                                          files: files, desktop: directory.appending(path: "absent"), at: start).reading
+        }
+        let data = Data(#"{"cost":{"total_duration_ms":2000},"rate_limits":{"five_hour":{"used_percentage":23}}}"#.utf8)
+        let first = try profile("a", email: "a@example.test")
+        try LocalProviders.captureClaudeStatusLine(data, into: files, identity: first, at: start)
+        let oauthKey = opaqueID("a:org")
+        XCTAssertEqual(ClaudeCacheIdentity.account(for: login("A@example.test"), profile: first), oauthKey)
+        XCTAssertEqual(cached(oauthKey, org: "org")?.groups.first?.windows[.fiveHours]?.used, 23)
+        let second = try profile("b", email: "b@example.test")
+        XCTAssertNil(cached(ClaudeCacheIdentity.account(for: login("b@example.test"), profile: second), org: "org"))
+        XCTAssertNil(cached(ClaudeCacheIdentity.account(for: login("b@example.test"), profile: first), org: "org"))
+        XCTAssertNil(cached(nil, org: "org"))
+        XCTAssertNil(cached(nil, org: nil))
+
+        let olderSession = Data(#"{"cost":{"total_duration_ms":60000},"rate_limits":{"five_hour":{"used_percentage":90}}}"#.utf8)
+        try LocalProviders.captureClaudeStatusLine(olderSession, into: files, identity: second, at: start)
+        XCTAssertNil(cached(second.accountKey, org: "org"))
+
+        let orgOnly = ClaudeCacheIdentity.current(home: directory, environment: ["CLAUDE_CODE_ORGANIZATION_UUID": "org"])
+        try LocalProviders.captureClaudeStatusLine(data, into: files, identity: orgOnly, at: start)
+        XCTAssertEqual(cached(nil, org: "org")?.source, .claudeStatusLine)
+        XCTAssertNil(cached(nil, org: "other"))
+        XCTAssertNil(cached(second.accountKey, org: "org"))
+    }
+
     func testKeychainProbeRestoresInteractionAfterSuccessAndFailure() throws {
         func interactionAllowed() throws -> Bool {
             var state = DarwinBoolean(false)
@@ -366,6 +410,25 @@ final class YUsageCoreTests: XCTestCase {
         var restored = try JSONDecoder().decode(QuotaLedger.self, from: JSONEncoder().encode(ledger))
         XCTAssertEqual(restored.record(refill, now: due).map(\.kind), [.reset])
         XCTAssertTrue(restored.record(refill, now: due).isEmpty)
+    }
+
+    func testResetBaselineExpiresAfterMultipleWindowsWithoutResetTime() throws {
+        var ledger = QuotaLedger()
+        let length = TimeInterval(QuotaPeriod.fiveHours.windowMinutes * 60)
+        let due = start.addingTimeInterval(120)
+        let first = quota(used: 80, reset: due, time: start)
+        XCTAssertTrue(ledger.record(first, now: start).isEmpty)
+        for elapsed in [60, length, length * 2] {
+            let missing = quota(used: 80, reset: nil, time: start.addingTimeInterval(elapsed))
+            XCTAssertTrue(ledger.record(missing, now: missing.capturedAt).isEmpty)
+        }
+        let time = start.addingTimeInterval(length * 2 + 60)
+        let nextDue = time.addingTimeInterval(180)
+        var restored = try JSONDecoder().decode(QuotaLedger.self, from: JSONEncoder().encode(ledger))
+        let resumed = quota(used: 1, reset: nextDue, time: time)
+        XCTAssertTrue(restored.record(resumed, now: time).isEmpty)
+        let next = quota(used: 0, reset: nextDue.addingTimeInterval(length), time: nextDue)
+        XCTAssertEqual(restored.record(next, now: nextDue).map(\.kind), [.reset])
     }
 
     func testCreditNotificationOnceForNewGrantAndNoBalanceInference() throws {
