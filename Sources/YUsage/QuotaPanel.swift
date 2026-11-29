@@ -57,22 +57,20 @@ struct QuotaPanel: View {
             }
             .disabled(store.refreshing)
             .help("刷新本机额度").accessibilityLabel(store.refreshing ? "正在读取额度" : "刷新本机额度")
-            if !store.activeAgents.isEmpty { historyLegend }
             menuSettings
         }
         .buttonStyle(.plain)
         .padding(.horizontal, inset).padding(.vertical, 9)
     }
 
-    private var historyLegend: some View {
-        HStack(spacing: 4) {
-            Text("时段消耗")
+    private var usageHeading: some View {
+        HStack(spacing: 5) {
+            Text("使用信息")
             ForEach(0..<5, id: \.self) { level in
                 PixelMark(shape: store.settings.shape, color: levelColor(level, ink: .primary), size: 5)
                     .accessibilityHidden(true)
             }
         }
-        .font(.caption).foregroundStyle(.secondary)
         .help("色深表示消耗，淡色空心表示未观测。时段按列从左到右，每列从上到下。")
     }
 
@@ -306,14 +304,9 @@ struct QuotaPanel: View {
 private extension QuotaPanel {
     func overview(width: CGFloat, now: Date) -> some View {
         let agents = store.activeAgents
-        let periods = Set(agents.flatMap { agent in
-            let group = store.group(for: agent)
-            return agent.periods(in: group) + (group.map { Array($0.windows.keys) } ?? [])
-        })
-        let columns = QuotaOverviewColumns(
-            width: min(1_040, width - 2 * inset),
-            periods: QuotaPeriod.allCases.filter(periods.contains)
-        )
+        let showsMonthlyQuota = agents.contains { store.group(for: $0)?.windows[.month] != nil }
+        let columns = QuotaOverviewColumns(width: max(0, min(1_040, width - 2 * inset)),
+                                           showsMonthlyQuota: showsMonthlyQuota)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 Section {
@@ -334,10 +327,10 @@ private extension QuotaPanel {
     func overviewHeadings(_ columns: QuotaOverviewColumns) -> some View {
         HStack(spacing: columns.gap) {
             Text("Agent").frame(width: columns.agentWidth, alignment: .leading)
-            ForEach(columns.periods) { period in
-                Text(period.name + "剩余").frame(width: columns.periodWidth, alignment: .leading)
-            }
-            Spacer(minLength: 0)
+            Text("5 小时额度剩余").frame(width: columns.quotaWidth, alignment: .leading)
+            Text(columns.showsMonthlyQuota ? "周 / 月额度剩余" : "周额度剩余")
+                .frame(width: columns.quotaWidth, alignment: .leading)
+            usageHeading.frame(width: columns.usageWidth, alignment: .leading)
         }
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(.secondary)
@@ -345,7 +338,7 @@ private extension QuotaPanel {
         .background(paper)
         .overlay(alignment: .bottom) { Divider() }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("剩余额度、重置时间与时段消耗")
+        .accessibilityLabel("额度与使用信息")
     }
 
     func overviewAgent(_ agent: Agent, columns: QuotaOverviewColumns, now: Date) -> some View {
@@ -353,32 +346,23 @@ private extension QuotaPanel {
         let group = store.group(for: agent)
         let activity = store.credit.activity.filter { $0.agent == agent }
         let ink = Color(nsColor: agent.ink(dark: dark))
+        let stale = reading?.isStale(at: now) == true
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .top, spacing: columns.gap) {
-                overviewIdentity(agent, reading: reading, group: group, ink: ink, now: now)
+                overviewIdentity(agent, reading: reading, group: group, ink: ink, now: now,
+                                 hasRecords: supportsRecords(agent, activity: activity),
+                                 inlineActions: columns.agentWidth >= 156)
                     .frame(width: columns.agentWidth, alignment: .leading)
                     .padding(.top, 4)
-                ForEach(columns.periods) { period in
-                    let window = group?.windows[period]
-                    VStack(alignment: .leading, spacing: 6) {
-                        overviewMetric(agent, period: period, window: window,
-                                       stale: reading?.isStale(at: now) == true, ink: ink, now: now)
-                        if let group, let window {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("已用 " + formatQuotaPercent(window.used))
-                                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                                heatmap(store.quota.heatmap(for: reading, group: group.id, period: period, now: now),
-                                        agent: agent, period: period, ink: ink, width: columns.periodWidth)
-                            }
-                        }
-                    }
-                    .frame(width: columns.periodWidth, alignment: .leading)
-                }
-                if columns.periods.isEmpty { Spacer(minLength: 0) }
-                agentMenu(agent, quota: !agent.periods(in: group).isEmpty,
-                          cards: supportsRecords(agent, activity: activity))
-                    .frame(width: columns.actionsWidth, alignment: .trailing)
-                    .padding(.top, 2)
+                overviewMetric(agent, period: .fiveHours, window: group?.windows[.fiveHours],
+                               stale: stale, ink: ink, now: now)
+                    .frame(width: columns.quotaWidth, alignment: .leading)
+                longerQuota(agent, group: group, showsPeriod: columns.showsMonthlyQuota,
+                            stale: stale, ink: ink, now: now)
+                    .frame(width: columns.quotaWidth, alignment: .leading)
+                usageInfo(agent, reading: reading, group: group, ink: ink, now: now, width: columns.usageWidth)
+                    .frame(width: columns.usageWidth, alignment: .leading)
+                    .padding(.top, 3)
             }
             .frame(minHeight: 54, alignment: .topLeading)
             agentUpdates(agent, activity: activity, now: now, ink: ink)
@@ -386,14 +370,71 @@ private extension QuotaPanel {
         .padding(.vertical, 11)
     }
 
-    func overviewIdentity(_ agent: Agent, reading: QuotaReading?, group: QuotaGroup?, ink: Color, now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    func longerQuota(_ agent: Agent, group: QuotaGroup?, showsPeriod: Bool,
+                     stale: Bool, ink: Color, now: Date) -> some View {
+        let periods = [QuotaPeriod.week, .month].filter { group?.windows[$0] != nil }
+        return VStack(alignment: .leading, spacing: 9) {
+            if periods.isEmpty {
+                overviewMetric(agent, period: .week, window: nil, stale: stale, ink: ink, now: now)
+            }
+            ForEach(periods) { period in
+                VStack(alignment: .leading, spacing: 3) {
+                    if showsPeriod {
+                        Text(period.name).font(.caption).foregroundStyle(.secondary)
+                    }
+                    overviewMetric(agent, period: period, window: group?.windows[period],
+                                   stale: stale, ink: ink, now: now)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    func usageInfo(_ agent: Agent, reading: QuotaReading?, group: QuotaGroup?, ink: Color,
+                   now: Date, width: CGFloat) -> some View {
+        let periods = QuotaPeriod.allCases.filter { group?.windows[$0] != nil }
+        if let group, !periods.isEmpty {
+            let gap: CGFloat = 12
+            let sharedWidth = (width - gap * CGFloat(periods.count - 1)) / CGFloat(periods.count)
+            let sideBySide = sharedWidth >= 102
+            let tileWidth = min(139, sideBySide ? sharedWidth : width)
+            let arrangement = sideBySide
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: gap))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 9))
+            arrangement {
+                ForEach(periods) { period in
+                    if let window = group.windows[period] {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(period.name + " · 已用 " + formatQuotaPercent(window.used))
+                                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                            heatmap(store.quota.heatmap(for: reading, group: group.id, period: period, now: now),
+                                    agent: agent, period: period, ink: ink, width: tileWidth)
+                        }
+                        .frame(width: tileWidth, alignment: .leading)
+                    }
+                }
+            }
+        } else {
+            Text("—").font(.system(size: 19, weight: .medium)).foregroundStyle(.secondary)
+                .accessibilityLabel(agent.name + "，暂无用量读数")
+        }
+    }
+
+    func overviewIdentity(_ agent: Agent, reading: QuotaReading?, group: QuotaGroup?, ink: Color, now: Date,
+                          hasRecords: Bool, inlineActions: Bool) -> some View {
+        let actions = agentMenu(agent, quota: !agent.periods(in: group).isEmpty, cards: hasRecords)
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 AgentMark(agent: agent).foregroundStyle(ink)
                     .frame(width: 19, height: 19).accessibilityHidden(true)
                 Text(agent.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                     .help(reading.map { $0.source.label + " · " + PanelDate.dateAndTime($0.capturedAt) } ?? agent.name)
+                if inlineActions {
+                    Spacer(minLength: 4)
+                    actions
+                }
             }
             if let reading, reading.isStale(at: now) {
                 Text("上次读数 " + PanelDate.stamp(reading.capturedAt, relativeTo: now))
@@ -410,6 +451,9 @@ private extension QuotaPanel {
             }
             if group?.windows.isEmpty != false {
                 Button("管理登录") { openWorkspace(.account(agent)) }.buttonStyle(.link).font(.caption)
+            }
+            if !inlineActions {
+                actions
             }
         }
     }
@@ -438,7 +482,7 @@ private extension QuotaPanel {
             .monospacedDigit()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(agent.name)，\(period.name)，剩余 \(remaining)，\(timing)")
-            .help("本周期已用 " + formatQuotaPercent(window.used) + "\n" + (detail.map { "下次重置 " + $0 } ?? timing))
+            .help(detail.map { "下次重置 " + $0 } ?? timing)
         } else {
             Text("—").font(.system(size: 19, weight: .medium)).foregroundStyle(.secondary)
                 .frame(height: 54, alignment: .topLeading)
@@ -451,14 +495,13 @@ private extension QuotaPanel {
 
 private struct QuotaOverviewColumns {
     let width: CGFloat
-    let periods: [QuotaPeriod]
+    let showsMonthlyQuota: Bool
 
-    let actionsWidth: CGFloat = 30
-    var gap: CGFloat { width < 600 ? 12 : 22 }
-    var agentWidth: CGFloat { min(215, max(128, width * 0.25)) }
-    var periodWidth: CGFloat {
-        (width - agentWidth - actionsWidth - CGFloat(periods.count + 1) * gap) / CGFloat(max(1, periods.count))
-    }
+    var gap: CGFloat { width < 630 ? 10 : 20 }
+    private var contentWidth: CGFloat { max(0, width - 3 * gap) }
+    var agentWidth: CGFloat { min(214, max(132, contentWidth * 0.225), contentWidth * 0.30) }
+    var quotaWidth: CGFloat { min(158, max(93, contentWidth * 0.16), contentWidth * 0.21) }
+    var usageWidth: CGFloat { contentWidth - agentWidth - 2 * quotaWidth }
 }
 
 func formatQuotaPercent(_ value: Double) -> String {

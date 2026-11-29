@@ -8,7 +8,7 @@ YUsage 是一个原生 macOS 工具，在菜单栏查看 Agent 额度、重置�
 
 日历按本机时区汇总客户端记录的 token，包含来源计入的缓存用量。首次打开会在后台扫描，之后增量更新本机索引。可读取 Codex、Claude Code、Antigravity、Grok Build 的会话，以及 Cursor、OpenCode、Kimi Code 和 GitHub Copilot 客户端提供的计数。缺少计数的 Agent 显示在「未取得记录」中。
 
-侧栏的「额度一览」每个 Agent 一行，按周期对齐剩余量、下次重置时间、已用比例和时段消耗。热力图按列从左往右，每列从上往下，淡色空心表示未观测。日历工具栏和齿轮菜单均可设置全局像素形状，像素、实心圆和带孔拼豆应用到菜单栏计时格、两种热力图和侧栏状态灯。未读发卡消息可直接点开，已确认的额度重置显示在对应 Agent 名下。「…」菜单可分别设置额度重置和发放到账提醒，或查看卡片记录。[Agent 图标来源](https://github.com/lobehub/lobe-icons)
+侧栏的「额度一览」每个 Agent 一行。5 小时额度和周 / 月额度各占一列，最右侧的「使用信息」按周期显示已用比例和时段消耗。热力图按列从左往右，每列从上往下，淡色空心表示未观测。日历工具栏和齿轮菜单均可设置全局像素形状，像素、实心圆和带孔拼豆应用到菜单栏计时格、两种热力图和侧栏状态灯。未读发卡消息可直接点开，已确认的额度重置显示在对应 Agent 名下。「…」菜单可分别设置额度重置和发放到账提醒，或查看卡片记录。[Agent 图标来源](https://github.com/lobehub/lobe-icons)
 
 用示例额度拍摄的 Mac 实机截图。[早期额度一览](docs/research/native-ui/overview.png) · [540 点窄窗口](docs/research/native-ui/narrow.png) · [黑色菜单栏](docs/research/native-ui/black.png) · [彩色菜单栏](docs/research/native-ui/color.png) · [未读票券动图](docs/research/native-ui/color-unread.gif)
 
