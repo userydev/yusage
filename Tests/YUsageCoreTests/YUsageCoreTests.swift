@@ -132,6 +132,23 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertNil(ClaudeCodeUsage.reading(from: scoped, account: "fixture", at: start))
     }
 
+    func testClaudeCodeUsageRecognizesScreenReaderTrustAndCommandPrompts() {
+        let trust = """
+            Quick safety check: Is this a project you created or one you trust?
+            y. Yes, I trust this folder
+            n. No, exit
+            Enter y/n:
+            Enter to confirm · Esc to cancel
+            """
+        XCTAssertEqual(ClaudeCodeUsage.probeFolderTrustReply(in: trust), "y\r")
+        XCTAssertEqual(ClaudeCodeUsage.probeFolderTrustReply(in: "Workspace trust\nYes, proceed"), "\r")
+        XCTAssertNil(ClaudeCodeUsage.probeFolderTrustReply(in: "Enter y/n:\ny. Yes, continue"))
+        XCTAssertFalse(ClaudeCodeUsage.commandPromptIsReady(in: trust))
+        XCTAssertFalse(ClaudeCodeUsage.commandPromptIsReady(in: "An unrelated shell\n$"))
+        XCTAssertTrue(ClaudeCodeUsage.commandPromptIsReady(in: "Claude Code v2.1.314\nClaude Max\n$"))
+        XCTAssertTrue(ClaudeCodeUsage.commandPromptIsReady(in: "❯ "))
+    }
+
     func testClaudeGrantActivationSupportsAdvanceAndConfirmedCount() throws {
         let scheduled = start.addingTimeInterval(90)
         let fixture = Data("""

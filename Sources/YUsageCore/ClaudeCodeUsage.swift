@@ -110,19 +110,34 @@ enum ClaudeCodeUsage {
                     try write("\r", to: master)
                     submitted = true
                 }
-            } else if !trusted, lower.contains("yes, proceed"),
-                      lower.contains("trust") || lower.contains("safety check") {
-                try write("\r", to: master)
+            } else if !trusted, let reply = probeFolderTrustReply(in: lower) {
+                try write(reply, to: master)
                 trusted = true
                 raw.removeAll(keepingCapacity: true)
-            } else if text.contains("❯") || lower.contains("for shortcuts") ||
-                      text.range(of: #"(?m)^\s*>\s"#, options: .regularExpression) != nil {
+            } else if commandPromptIsReady(in: text) {
                 try write("/usage", to: master)
                 typedAt = elapsed
             }
         }
         if submitted, let reading = reading(from: plainText(raw), account: account, at: .now) { return reading }
         throw process.isRunning ? ProbeIssue.timedOut : ProbeIssue.unavailable
+    }
+
+    static func probeFolderTrustReply(in screen: String) -> String? {
+        let text = screen.lowercased()
+        guard text.contains("trust") || text.contains("safety check") else { return nil }
+        // Screen-reader prompts wait for an explicit yes/no choice before Enter.
+        if text.contains("enter y/n:"), text.contains("y. yes, i trust this folder") { return "y\r" }
+        return text.contains("yes, proceed") ? "\r" : nil
+    }
+
+    static func commandPromptIsReady(in screen: String) -> Bool {
+        let text = screen.lowercased()
+        guard !text.contains("quick safety check"), !text.contains("enter y/n:") else { return false }
+        if screen.contains("❯") || text.contains("for shortcuts") ||
+            screen.range(of: #"(?m)^\s*>\s"#, options: .regularExpression) != nil { return true }
+        return text.contains("claude code v") &&
+            screen.range(of: #"(?m)^[ \t]*\$+[ \t]*$"#, options: .regularExpression) != nil
     }
 
     private static func write(_ text: String, to handle: Int32) throws {
