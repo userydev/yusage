@@ -3,6 +3,7 @@ import YUsageCore
 
 struct MenuQuotaPanel: View {
     @ObservedObject var store: UsageStore
+    let openWorkspace: () -> Void
     @Environment(\.colorScheme) private var appearance
 
     var body: some View {
@@ -47,6 +48,11 @@ struct MenuQuotaPanel: View {
                     }
                 }
             }
+            Divider()
+            Button("打开 YUsage", action: openWorkspace)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 13).padding(.vertical, 11)
         .fixedSize()

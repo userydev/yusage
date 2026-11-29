@@ -114,11 +114,13 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         status.button?.action = #selector(statusItemClicked(_:))
         status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         status.button?.imagePosition = .imageOnly
-        status.button?.setAccessibilityHelp("点按查看剩余额度，右键打开主窗口。")
+        status.button?.setAccessibilityHelp("点按查看剩余额度，可从弹窗或右键菜单打开主窗口。")
         popover.delegate = self
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let panelHost = NSHostingController(rootView: MenuQuotaPanel(store: store))
+        let panelHost = NSHostingController(rootView: MenuQuotaPanel(store: store) { [weak self] in
+            self?.showWorkspace()
+        })
         panelHost.sizingOptions = [.preferredContentSize]
         popover.contentViewController = panelHost
         refreshFrontmostApplication()
