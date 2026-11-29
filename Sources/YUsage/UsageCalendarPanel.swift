@@ -127,34 +127,35 @@ struct UsageCalendarPanel: View {
         }.mapValues { days in days.reduce(0) { $0 + (amounts[range.key($1)] ?? 0) } }
 
         return HStack(alignment: .top, spacing: layout.axisGap) {
-            VStack(alignment: .leading, spacing: layout.rowGap) {
+            VStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: layout.headingHeight).accessibilityHidden(true)
                 ForEach(["周一", "周二", "周三", "周四", "周五", "周六", "周日"], id: \.self) { day in
                     Text(day).font(.system(size: 10)).foregroundStyle(.secondary)
-                        .frame(height: layout.rowHeight)
+                        .frame(height: layout.cellPitch)
                 }
             }
             .frame(width: layout.axisWidth)
-            VStack(alignment: .leading, spacing: layout.rowGap) {
-                HStack(alignment: .top, spacing: layout.columnGap) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 0) {
                     ForEach(range.monthStarts.indices, id: \.self) { index in
                         let date = range.monthStarts[index]
                         let next = index + 1 < range.monthStarts.count ? range.monthStartWeeks[index + 1] : range.weeks.count
                         monthLabel(date, calendar: range.calendar, total: totals[date] ?? 0, today: today)
+                            .padding(.leading, layout.markInset)
                             .frame(width: layout.width(for: next - range.monthStartWeeks[index]), height: layout.headingHeight,
                                    alignment: .topLeading)
                     }
                 }
-                HStack(alignment: .top, spacing: layout.columnGap) {
+                HStack(alignment: .top, spacing: 0) {
                     ForEach(range.weeks.indices, id: \.self) { column in
-                        VStack(spacing: layout.rowGap) {
+                        VStack(spacing: 0) {
                             ForEach(range.weeks[column], id: \.self) { date in
                                 if range.includes(date) {
                                     let key = range.key(date)
                                     dayCell(date, count: amounts[key] ?? 0, peak: peak,
                                             events: events[key] ?? CalendarDayEvents(), layout: layout, today: today)
                                 } else {
-                                    Color.clear.frame(width: layout.columnWidth, height: layout.rowHeight)
+                                    Color.clear.frame(width: layout.cellPitch, height: layout.cellPitch)
                                         .accessibilityHidden(true)
                                 }
                             }
@@ -189,36 +190,28 @@ struct UsageCalendarPanel: View {
         let expiryAgents = Agent.allCases.filter { agent in events.expirations.contains { $0.agent == agent } }
         let hasExpiry = !expiryAgents.isEmpty
         let isSelected = range.calendar.isDate(date, inSameDayAs: selected)
-        let isToday = range.calendar.isDate(date, inSameDayAs: today)
         let isFuture = date > today
         let level = count > 0 && peak > 0 ? min(5, max(1, Int(ceil(sqrt(Double(count) / Double(peak)) * 5)))) : 0
         let label = "用量 " + range.key(date) + "，" + (count > 0 ? UsageTokenFormat.full(count) : "暂无记录") +
             (resetAgents.isEmpty ? "" : "，额度重置：" + resetAgents.map(\.name).joined(separator: "、")) +
             (expiryAgents.isEmpty ? "" : "，重置卡到期：" + expiryAgents.map(\.name).joined(separator: "、"))
+        let usageColor = isFuture && level == 0
+            ? Color.secondary.opacity(dark ? 0.055 : 0.045)
+            : heatColor(level)
         return Button { select(date) } label: {
-            ZStack {
-                let color = isFuture && level == 0 ? Color.secondary.opacity(dark ? 0.055 : 0.045) : heatColor(level)
-                PixelMark(shape: shape, color: color, size: layout.markSize)
+            ZStack(alignment: .topTrailing) {
+                PixelMark(shape: shape, color: isSelected ? .accentColor : usageColor, size: layout.markSize)
                 if !resetAgents.isEmpty {
-                    resetBorder(resetAgents).frame(width: layout.resetSize, height: layout.resetSize)
+                    resetBorder(resetAgents).frame(width: layout.markSize, height: layout.markSize)
                 }
-            }
-            .frame(height: layout.resetSize)
-            .padding(.bottom, hasExpiry ? 0.6 : 0)
-            .frame(width: layout.columnWidth, height: layout.rowHeight, alignment: hasExpiry ? .bottom : .center)
-            .background(ink.opacity(isSelected ? 0.11 : 0), in: RoundedRectangle(cornerRadius: 2))
-            .overlay {
-                if isSelected || isToday {
-                    RoundedRectangle(cornerRadius: 2).strokeBorder(ink, lineWidth: isSelected ? 1 : 0.6)
-                }
-            }
-            .overlay(alignment: .top) {
                 if hasExpiry {
-                    expiryMark.font(.system(size: min(7, max(5, layout.columnWidth - 1.2)), weight: .bold))
-                        .frame(height: layout.rowHeight - layout.resetSize)
+                    expiryMark.font(.system(size: layout.badgeSize, weight: .bold))
+                        .padding(0.5)
+                        .background(paper, in: RoundedRectangle(cornerRadius: 1))
                         .accessibilityHidden(true)
                 }
             }
+            .frame(width: layout.cellPitch, height: layout.cellPitch)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -422,18 +415,18 @@ private struct CalendarHeatmapLayout {
     let axisWidth: CGFloat = 20
     let axisGap: CGFloat = 6
     let headingHeight: CGFloat = 27
-    let rowGap: CGFloat = 1.5
+    private let referenceMark: CGFloat = 22
+    private let referencePitch: CGFloat = 28.4
 
-    private var plotWidth: CGFloat { width - axisWidth - axisGap }
-    var columnGap: CGFloat { plotWidth < 500 ? 1 : 1.25 }
-    var columnWidth: CGFloat { max(1, (plotWidth - CGFloat(weeks - 1) * columnGap) / CGFloat(weeks)) }
-    var rowHeight: CGFloat { min(16, max(13, columnWidth + 4)) }
-    var resetSize: CGFloat { max(1, min(columnWidth - 1, rowHeight - 5.5)) }
-    var markSize: CGFloat { max(1, resetSize - 1.7) }
-
-    func width(for columns: Int) -> CGFloat {
-        CGFloat(columns) * (columnWidth + columnGap) - columnGap
+    var cellPitch: CGFloat {
+        let gridWidth = width - axisWidth - axisGap
+        return min(referencePitch, max(1, gridWidth / CGFloat(weeks)))
     }
+    var markSize: CGFloat { cellPitch * referenceMark / referencePitch }
+    var markInset: CGFloat { (cellPitch - markSize) / 2 }
+    var badgeSize: CGFloat { min(9, max(4.5, markSize * 0.49)) }
+
+    func width(for columns: Int) -> CGFloat { CGFloat(columns) * cellPitch }
 }
 
 private struct UsageHoverTarget {
