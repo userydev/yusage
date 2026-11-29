@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
+  <title>YUsage</title>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#FFFDF9"/>
+      <stop offset="1" stop-color="#F1EEE8"/>
+    </linearGradient>
+  </defs>
+
+  <path fill="url(#tile)" stroke="#D9D6D0" stroke-width=".25" d="
+    M 32 5.5
+    C 44.5 5.5 50.75 5.5 54.625 9.375
+    C 58.5 13.25 58.5 19.5 58.5 32
+    C 58.5 44.5 58.5 50.75 54.625 54.625
+    C 50.75 58.5 44.5 58.5 32 58.5
+    C 19.5 58.5 13.25 58.5 9.375 54.625
+    C 5.5 50.75 5.5 44.5 5.5 32
+    C 5.5 19.5 5.5 13.25 9.375 9.375
+    C 13.25 5.5 19.5 5.5 32 5.5 Z"/>
+  <!-- A closed track under the clockwise seven-eighths quota stroke. -->
+  <g fill="none" stroke="#292A2D">
+    <rect x="13.25" y="13.25" width="37.5" height="37.5" stroke-width=".875"/>
+    <path d="M13.25 13.25 H50.75 V50.75 H13.25 V32" stroke-width="2.5"/>
+  </g>
+
+  <circle id="codex" cx="22" cy="22" r="4.75" fill="#5C47C4"/>
+  <rect id="claude" x="27.75" y="27.75" width="8.5" height="8.5" fill="#D97757"/>
+  <circle id="google" cx="42" cy="42" r="3.75" fill="none" stroke="#34A853" stroke-width="3"/>
+</svg>

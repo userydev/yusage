@@ -263,7 +263,7 @@ private struct ClaudeOAuthUsage: Decodable {
     func creditReading(account: String, at date: Date) -> CreditReading? {
         guard let resets, resets.eligible, resets.grants.count <= 200 else { return nil }
         var count = 0
-        var earliest: Date?
+        var expirations: [CreditInventoryExpiration] = []
         var pending: [ScheduledCredit] = []
         for grant in resets.grants {
             guard !grant.paused, (1...50).contains(grant.resetsLeft),
@@ -278,12 +278,13 @@ private struct ClaudeOAuthUsage: Decodable {
                 pending.append(ScheduledCredit(id: opaqueID(id), quantity: grant.resetsLeft, startsAt: start, expiresAt: end))
             } else {
                 count += grant.resetsLeft
-                if let end, earliest.map({ end < $0 }) ?? true { earliest = end }
+                if let end { expirations.append(CreditInventoryExpiration(quantity: grant.resetsLeft, expiresAt: end)) }
             }
         }
         guard count <= 50 else { return nil }
         return CreditReading(agent: .claude, source: "Claude Code 用量", account: account, capturedAt: date,
-                             value: .inventory(count: count, grants: nil), scheduled: pending, inventoryExpiry: earliest)
+                             value: .inventory(count: count, grants: nil), scheduled: pending,
+                             inventoryExpirations: expirations)
     }
 
     struct ResetInventory: Decodable {

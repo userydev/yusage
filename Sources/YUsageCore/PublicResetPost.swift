@@ -42,6 +42,8 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    public var usesFxTwitter: Bool { fxTwitterAuthorID != nil }
+
     var feedURL: URL {
         switch self {
         case .tibo, .claudeDevs, .varun:
@@ -69,18 +71,19 @@ enum PublicResetStage: String, Codable {
 }
 
 public struct PublicCreditLead: Codable, Equatable, Sendable {
-    let source: PublicResetSource
+    public let source: PublicResetSource
     public let sourceURL: URL
-    let author: String
+    public let author: String
     public let publishedAt: Date
     let stage: PublicResetStage
-    var scope: String?
-    var deliveryAt: Date?
-    let timing: String?
+    public internal(set) var scope: String?
+    public internal(set) var deliveryAt: Date?
+    public let timing: String?
     let mirrorSignature: String?
     let legacyID: String?
 
     public var agent: Agent { source.agent }
+    public var isAnnouncement: Bool { stage == .announced }
     var isOriginalLink: Bool { sourceURL.host == "x.com" }
     var noticeID: String { "public-\(agent.rawValue)-" + opaqueID(sourceURL.absoluteString) }
     var oldNoticeID: String? { legacyID.map { "public-codex-" + opaqueID($0) } }
@@ -136,7 +139,7 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
     func notice(id: String, observedAt: Date) -> UsageNotice {
         let subject = agent == .antigravity ? "额外额度重置" : "重置卡发放"
         let title = "\(agent.name) \(subject)" + (stage == .announced ? "预告" : "公告")
-        let via = source.fxTwitterAuthorID != nil ? "FxTwitter" : source.label
+        let via = source.usesFxTwitter ? "FxTwitter" : source.label
         let accountTime = agent == .antigravity ? "个人额度以 /quota 为准" : "个人到账以账户库存为准"
         let time = deliveryAt.map { "预计 " + $0.formatted(date: .abbreviated, time: .shortened) } ?? timing
             ?? (stage == .announced ? "具体时间未公布" : accountTime)

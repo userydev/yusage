@@ -85,20 +85,25 @@ private struct ProbeLine: Encodable {
 }
 
 @MainActor
-private final class UsageApplication: NSObject, NSApplicationDelegate {
+private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let store: UsageStore
     private let popover = NSPopover()
+    private var localPopoverClickMonitor: Any?
+    private var globalPopoverClickMonitor: Any?
     private let workspaceNavigation = WorkspaceNavigation()
     private var workspace: NSWindow?
+    private weak var sidebarButton: NSButton?
     private var item: NSStatusItem?
     private var changes: AnyCancellable?
     private var tick: Timer?
     private var animation: Timer?
     private var wake: NSObjectProtocol?
     private var activation: NSObjectProtocol?
+    private var displayOptions: NSObjectProtocol?
     private var menuSelection = MenuSelection()
     private var lastMinute = Int.min
     private var animatedNotice: String?
+    private var chromeLocale: AppLocale?
 
     init(files: UsageFiles) {
         store = UsageStore(files: files)
@@ -108,15 +113,12 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item = status
         status.button?.target = self
-        status.button?.action = #selector(togglePanel)
+        status.button?.action = #selector(statusItemClicked(_:))
+        status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         status.button?.imagePosition = .imageOnly
+        popover.delegate = self
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.contentViewController = NSHostingController(rootView: QuotaPanel(
-            store: store,
-            openWorkspace: { [weak self] route in self?.showWorkspace(route) },
-            close: { [weak self] in self?.popover.performClose(nil) }
-        ))
         refreshFrontmostApplication()
         updateGlyph()
         changes = store.objectWillChange.sink { [weak self] _ in
@@ -141,6 +143,11 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshFrontmostApplication() }
         }
+        displayOptions = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.updateGlyph() }
+        }
         store.start()
         if CommandLine.arguments.contains("--show-workspace") {
             showWorkspace()
@@ -158,33 +165,89 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopPopoverClickMonitoring()
         tick?.invalidate()
         animation?.invalidate()
         if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) }
         if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
+        if let displayOptions { NSWorkspace.shared.notificationCenter.removeObserver(displayOptions) }
     }
 
-    @objc private func togglePanel() {
-        if popover.isShown {
+    @objc private func statusItemClicked(_ button: NSStatusBarButton) {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
+            showStatusMenu(from: button)
+        } else if popover.isShown {
             popover.performClose(nil)
         } else {
             showPanel()
         }
     }
 
-    private func showPanel() {
-        guard !popover.isShown, let button = item?.button, button.window != nil else { return }
-        let bounds = button.window?.screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 690, height: 760)
-        popover.contentSize = NSSize(width: min(690, bounds.width - 24), height: min(745, bounds.height - 36))
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    private func showStatusMenu(from button: NSStatusBarButton) {
+        popover.performClose(nil)
+        let menu = NSMenu()
+        menu.addItem(withTitle: store.locale.text("打开主窗口"), action: #selector(openWorkspaceFromStatusMenu),
+                     keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: store.locale.text("退出 YUsage"), action: #selector(NSApplication.terminate(_:)),
+                     keyEquivalent: "q").target = NSApp
+        menu.popUp(positioning: nil, at: NSPoint(x: button.bounds.minX, y: button.bounds.minY), in: button)
     }
 
-    private func showWorkspace(_ route: WorkspaceRoute = .overview) {
+    @objc private func openWorkspaceFromStatusMenu() { showWorkspace() }
+
+    private func showPanel() {
+        guard !popover.isShown, let button = item?.button, button.window != nil else { return }
+        let panelHost = NSHostingController(rootView: MenuQuotaPanel(store: store) { [weak self] in
+            self?.showWorkspace()
+        })
+        panelHost.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = panelHost
+        popover.contentSize = panelHost.view.fittingSize
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if popover.isShown { startPopoverClickMonitoring() }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        if !popover.isShown { stopPopoverClickMonitoring() }
+    }
+
+    private func startPopoverClickMonitoring() {
+        stopPopoverClickMonitoring()
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        localPopoverClickMonitor = NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
+            MainActor.assumeIsolated { self?.dismissPopoverIfOutside(event) }
+            return event
+        }
+        globalPopoverClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in
+            Task { @MainActor in self?.popover.performClose(nil) }
+        }
+    }
+
+    private func stopPopoverClickMonitoring() {
+        if let localPopoverClickMonitor { NSEvent.removeMonitor(localPopoverClickMonitor) }
+        if let globalPopoverClickMonitor { NSEvent.removeMonitor(globalPopoverClickMonitor) }
+        localPopoverClickMonitor = nil
+        globalPopoverClickMonitor = nil
+    }
+
+    private func dismissPopoverIfOutside(_ event: NSEvent) {
+        guard popover.isShown, event.window !== popover.contentViewController?.view.window else { return }
+        if let button = item?.button, let window = button.window {
+            let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+            let click = event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
+            if anchor.contains(click) { return }
+        }
+        popover.performClose(nil)
+    }
+
+    private func showWorkspace(_ route: WorkspaceRoute = .calendar) {
         popover.performClose(nil)
         workspaceNavigation.select(route)
         if workspace == nil {
             let initialSize = NSSize(width: 920, height: 715)
-            let minimumSize = NSSize(width: 850, height: 480)
+            let minimumSize = NSSize(width: 540, height: 440)
             let frameName = NSWindow.FrameAutosaveName("YUsageWorkspace")
             let window = NSWindow(
                 contentRect: NSRect(origin: .zero, size: initialSize),
@@ -192,6 +255,16 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
             )
             window.title = "YUsage"
             window.isReleasedWhenClosed = false
+            let sidebarButton = NSButton(image: NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: nil)!,
+                                         target: self, action: #selector(toggleWorkspaceSidebar))
+            sidebarButton.isBordered = false
+            sidebarButton.frame.size = NSSize(width: 36, height: 24)
+            self.sidebarButton = sidebarButton
+            localizeSidebarButton(in: store.locale)
+            let accessory = NSTitlebarAccessoryViewController()
+            accessory.layoutAttribute = .right
+            accessory.view = sidebarButton
+            window.addTitlebarAccessoryViewController(accessory)
             let host = NSHostingController(rootView: WorkspacePanel(
                 store: store, navigation: workspaceNavigation
             ))
@@ -209,6 +282,20 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         }
         NSApp.activate()
         workspace?.makeKeyAndOrderFront(nil)
+    }
+
+    private func localizeSidebarButton(in locale: AppLocale) {
+        let label = locale.text("显示或隐藏侧栏")
+        sidebarButton?.toolTip = label
+        sidebarButton?.setAccessibilityLabel(label)
+    }
+
+    @objc private func toggleWorkspaceSidebar() {
+        if let workspace, workspace.contentLayoutRect.width < WorkspaceNavigation.compactWidth {
+            workspaceNavigation.compactSidebar.toggle()
+        } else {
+            workspaceNavigation.showsSidebar.toggle()
+        }
     }
 
     private func visibleAgents(at now: Date) -> [Agent] {
@@ -235,14 +322,16 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         let changed = menuSelection.advance(
             mode: store.settings.mode, panelOpen: popover.isShown, now: now, eligible: store.activeAgents
         )
-        if changed || store.settings.mode == .events || minute != lastMinute {
+        let pulse = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion &&
+            visibleAgents(at: now).contains { store.credit.hasUnread(agent: $0) }
+        if changed || store.settings.mode == .events || minute != lastMinute || pulse {
             updateGlyph()
         }
         lastMinute = minute
     }
 
     private func startAnimation() {
-        guard let current = store.lastNotice, animatedNotice != current.id,
+        guard let current = store.lastNotice, current.kind == .reset, animatedNotice != current.id,
               Date.now.timeIntervalSince(current.observedAt) < 1,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         animatedNotice = current.id
@@ -260,33 +349,47 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
 
     private func updateGlyph() {
         let now = Date.now
+        let locale = store.locale
+        if chromeLocale != locale {
+            chromeLocale = locale
+            item?.button?.setAccessibilityHelp(locale.text("点按查看剩余额度。弹窗底部可打开主窗口和快捷设置。"))
+            localizeSidebarButton(in: locale)
+        }
         let glyphs = visibleAgents(at: now).map { agent in
             MenuGlyph(
                 agent: agent, group: store.group(for: agent), creditMessage: store.credit.hasUnread(agent: agent),
                 notice: store.lastNotice?.agent == agent ? store.lastNotice : nil
             )
         }
-        if glyphs.isEmpty {
-            item?.button?.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "YUsage")
-            item?.button?.toolTip = "YUsage · Agent 与登录"
-            item?.button?.setAccessibilityLabel("YUsage · Agent 与登录")
-            return
-        }
         let appearance = item?.button?.effectiveAppearance ?? NSApp.effectiveAppearance
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        item?.button?.image = MenuGlyphImage.make(glyphs, now: now, dark: dark,
+        item?.button?.image = MenuGlyphImage.make(glyphs, palette: store.settings.selectedMenuPalette,
+                                                 shape: store.settings.shape, now: now, dark: dark,
                                                  motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        if glyphs.isEmpty {
+            let title = "YUsage · " + locale.text("Agent 与登录")
+            item?.button?.toolTip = title
+            item?.button?.setAccessibilityLabel(title)
+            return
+        }
         let text = glyphs.map { glyph in
             let periods = glyph.agent.periods(in: glyph.group)
             let windows = periods.map { period in
-                let value = glyph.group?.windows[period]?.remaining.formatted(.number.precision(.fractionLength(0...1)))
-                return period.name + (value.map { "剩余 \($0)%" } ?? "暂无额度")
-            }.joined(separator: "，")
-            let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? "，上次读数" : ""
-            let unread = glyph.creditMessage ? "，有未读重置卡消息" : ""
-            return glyph.agent.name + " " + (periods.isEmpty ? "暂无额度" : windows) + stale + unread
-        }.joined(separator: " · ")
-        item?.button?.toolTip = text
-        item?.button?.setAccessibilityLabel("YUsage " + text)
+                let name = locale.period(period)
+                guard let window = glyph.group?.windows[period] else { return locale.text("%@暂无额度", name) }
+                let value = formatQuotaPercent(window.remaining, locale: locale)
+                let reset = window.resetAt.map {
+                    $0 <= now ? locale.text("到点待确认") : locale.text("%@ 重置", PanelDate.reset($0, relativeTo: now, locale: locale))
+                }
+                return locale.text("%@剩余 %@", name, value) + (reset.map { " · " + $0 } ?? "")
+            }.joined(separator: locale.text("，"))
+            let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? locale.text("，上次读数") : ""
+            let unread = glyph.creditMessage ? locale.text("，有未读重置卡消息") : ""
+            return glyph.agent.name + " " + (periods.isEmpty ? locale.text("暂无额度") : windows) + stale + unread
+        }.joined(separator: "\n")
+        if let button = item?.button, button.toolTip != text {
+            button.toolTip = text
+            button.setAccessibilityLabel("YUsage " + text)
+        }
     }
 }

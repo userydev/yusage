@@ -9,7 +9,7 @@ enum ClaudeCodeSignIn {
         let directory = files.temporaryDirectory.appending(path: "YUsage-Claude-\(UUID().uuidString)")
         try files.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: directory) }
-        let launcher = directory.appending(path: "Claude Code 登录.command")
+        let launcher = directory.appending(path: "Claude Code Login.command")
         let completion = directory.appending(path: "result")
         let config = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"].map {
             "export CLAUDE_CONFIG_DIR=" + shellQuote($0)

@@ -18,11 +18,21 @@ public struct HeatTile: Identifiable, Sendable {
     }
 }
 
+public struct CalendarReset: Codable, Hashable, Sendable {
+    public enum Status: String, Codable, Sendable { case scheduled, awaiting, confirmed }
+    public let agent: Agent
+    public let period: QuotaPeriod
+    public let time: Date
+    public let group: String?
+    public let status: Status
+}
+
 public struct QuotaLedger: Codable, Sendable {
     public private(set) var readings: [Agent: QuotaReading] = [:]
     public private(set) var lastResets: [Agent: UsageNotice]?
     private var buckets: [String: [Int: Double]] = [:]
     private var deliveredResets: [String: Date] = [:]
+    private var resetDates: [CalendarReset]?
     private var seededThrough: [String: Date] = [:]
 
     public init() {}
@@ -68,6 +78,32 @@ public struct QuotaLedger: Codable, Sendable {
         }
     }
 
+    public func calendarResets(now: Date) -> [CalendarReset] {
+        var result = Set(resetDates ?? legacyResetDates())
+        for (agent, reading) in readings {
+            for group in reading.groups {
+                for (period, window) in group.windows {
+                    guard let date = window.resetAt else { continue }
+                    result.insert(CalendarReset(agent: agent, period: period, time: date,
+                        group: reading.groups.count > 1 ? group.name : nil, status: date > now ? .scheduled : .awaiting))
+                }
+            }
+        }
+        return result.sorted { ($0.time, $0.agent.rawValue, $0.period.rawValue, $0.group ?? "") <
+            ($1.time, $1.agent.rawValue, $1.period.rawValue, $1.group ?? "") }
+    }
+
+    private func legacyResetDates() -> [CalendarReset] {
+        deliveredResets.keys.compactMap { key in
+            let parts = key.split(separator: ":")
+            guard parts.count >= 6, let agent = Agent(rawValue: String(parts[0])),
+                  let period = QuotaPeriod(rawValue: String(parts[parts.count - 2])),
+                  let seconds = TimeInterval(parts[parts.count - 1]) else { return nil }
+            return CalendarReset(agent: agent, period: period, time: Date(timeIntervalSince1970: seconds),
+                                 group: nil, status: .confirmed)
+        }
+    }
+
     private func sameSource(_ a: QuotaReading, _ b: QuotaReading) -> Bool {
         a.agent == b.agent && a.source == b.source && a.account == b.account
     }
@@ -105,7 +141,7 @@ public struct QuotaLedger: Codable, Sendable {
     }
 
     private mutating func resetNotices(from previous: QuotaReading, to current: QuotaReading) -> [UsageNotice] {
-        var changes: [String] = []
+        var changes: [CalendarReset] = []
         var cycles: [String] = []
         for group in current.groups {
             guard let old = previous.groups.first(where: { $0.id == group.id }) else { continue }
@@ -117,16 +153,19 @@ public struct QuotaLedger: Codable, Sendable {
                 let cycle = key(current, group: group.id, period: period) + ":" + String(Int(due.timeIntervalSince1970))
                 guard deliveredResets[cycle] == nil else { continue }
                 deliveredResets[cycle] = current.capturedAt
+                let confirmed = CalendarReset(agent: current.agent, period: period, time: due,
+                    group: current.groups.count > 1 ? group.name : nil, status: .confirmed)
+                if resetDates?.contains(confirmed) == false { resetDates?.append(confirmed) }
                 cycles.append(cycle)
-                let prefix = current.groups.count > 1 ? "\(group.name) " : ""
-                changes.append(prefix + period.name)
+                changes.append(confirmed)
             }
         }
         guard !changes.isEmpty else { return [] }
+        let periods = changes.map { ($0.group.map { $0 + " " } ?? "") + $0.period.name }
         let notice = UsageNotice(
             id: "reset-" + opaqueID(cycles.sorted().joined(separator: "|")), agent: current.agent, kind: .reset,
-            title: "\(current.agent.name) 额度已重置", body: changes.joined(separator: "、") + "进入新周期",
-            observedAt: current.capturedAt
+            title: "\(current.agent.name) 额度已重置", body: periods.joined(separator: "、") + "进入新周期",
+            observedAt: current.capturedAt, details: .quotaReset(changes)
         )
         var recent = lastResets ?? [:]
         recent[current.agent] = notice
@@ -143,6 +182,7 @@ public struct QuotaLedger: Codable, Sendable {
             buckets[key] = buckets[key]?.filter { $0.key >= cutoff }
             if buckets[key]?.isEmpty == true { buckets.removeValue(forKey: key) }
         }
+        if resetDates == nil { resetDates = legacyResetDates() }
         deliveredResets = deliveredResets.filter { $0.value >= cutoff }
         seededThrough = seededThrough.filter { $0.value >= cutoff }
     }

@@ -3,13 +3,16 @@ import SwiftUI
 import YUsageCore
 
 enum WorkspaceRoute: Hashable {
-    case overview
+    case calendar, overview
     case account(Agent)
 }
 
 @MainActor
 final class WorkspaceNavigation: ObservableObject {
-    @Published var selection: WorkspaceRoute? = .overview
+    @Published var selection: WorkspaceRoute? = .calendar { didSet { compactSidebar = false } }
+    @Published var showsSidebar = true
+    @Published var compactSidebar = false
+    static let compactWidth: CGFloat = 760
 
     func select(_ route: WorkspaceRoute) { selection = route }
 }
@@ -18,44 +21,72 @@ struct WorkspacePanel: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var navigation: WorkspaceNavigation
     @Environment(\.colorScheme) private var appearance
+    private var locale: AppLocale { store.locale }
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $navigation.selection) {
-                Label("额度一览", systemImage: "square.grid.3x3")
-                    .tag(WorkspaceRoute.overview)
-                Section("Agent 与登录") {
-                    ForEach(Agent.allCases) { agent in
-                        let status = store.accountStatus(for: agent, at: .now)
-                        HStack {
-                            Label {
-                                Text(agent.name)
-                            } icon: {
-                                Image(systemName: agent.symbol)
-                                    .foregroundStyle(Color(nsColor: agent.ink(dark: appearance == .dark)))
-                            }
-                            Spacer()
-                            Image(systemName: status == .missing ? "circle.dashed" : "circle.fill")
-                                .foregroundStyle(status.tint)
-                                .font(.system(size: status == .missing ? 10 : 6))
-                                .help(status.label)
-                                .accessibilityLabel(status.label)
+        GeometryReader { geometry in
+            let compact = geometry.size.width < WorkspaceNavigation.compactWidth
+            ZStack(alignment: .leading) {
+                HSplitView {
+                    if !compact && navigation.showsSidebar { sidebar.frame(minWidth: 188, idealWidth: 195, maxWidth: 218) }
+                    Group {
+                        switch navigation.selection {
+                        case .account(let agent): AgentAccountPanel(agent: agent, store: store).id(agent)
+                        case .overview: QuotaPanel(store: store, openWorkspace: navigation.select)
+                        case .calendar, nil: UsageCalendarPanel(store: store, tokens: store.tokenCalendar)
                         }
-                        .tag(WorkspaceRoute.account(agent))
                     }
+                    .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
+                }
+                if compact && navigation.compactSidebar {
+                    Color.black.opacity(0.15).onTapGesture { navigation.compactSidebar = false }
+                    sidebar.frame(width: 195).background(.regularMaterial).onExitCommand { navigation.compactSidebar = false }
                 }
             }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 165, ideal: 195, max: 235)
-        } detail: {
-            switch navigation.selection {
-            case .account(let agent):
-                AgentAccountPanel(agent: agent, store: store).id(agent)
-            case .overview, nil:
-                QuotaPanel(store: store, openWorkspace: navigation.select)
+        }
+        .environment(\.locale, locale.foundation)
+    }
+
+    private var sidebar: some View {
+        List(selection: $navigation.selection) {
+            HStack(spacing: 8) {
+                Image(systemName: "calendar").frame(width: 18)
+                Text(locale.text("用量日历"))
+            }
+            .tag(WorkspaceRoute.calendar)
+            HStack(spacing: 8) {
+                Image(systemName: "square.grid.3x3").frame(width: 18)
+                Text(locale.text("额度一览"))
+                let unread = store.credit.activity.filter { store.isMonitoring($0.agent) && store.credit.unread.contains($0.id) }.count
+                if unread > 0 {
+                    Spacer()
+                    Text(String(unread)).font(.caption.bold()).monospacedDigit()
+                        .foregroundStyle(.red).accessibilityLabel(locale.text("%lld 条未读发放消息", unread))
+                }
+            }
+            .tag(WorkspaceRoute.overview)
+            Section(locale.text("Agent 与登录")) {
+                ForEach(Agent.allCases) { agent in
+                    let status = store.accountStatus(for: agent, at: .now)
+                    HStack(spacing: 8) {
+                        AgentMark(agent: agent)
+                            .foregroundStyle(Color(nsColor: agent.ink(dark: appearance == .dark)))
+                            .frame(width: 18, height: 17)
+                            .accessibilityHidden(true)
+                        Text(agent.name).fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 2)
+                        PixelMark(shape: store.settings.shape, color: status == .missing ? nil : status.tint, size: 8)
+                            .frame(width: 12)
+                            .accessibilityElement(children: .ignore)
+                            .help(locale.text(status.label))
+                            .accessibilityLabel(locale.text(status.label))
+                    }
+                    .tag(WorkspaceRoute.account(agent))
+                }
             }
         }
-        .navigationSplitViewStyle(.balanced)
+        .listStyle(.sidebar)
     }
 }
 
@@ -74,40 +105,42 @@ private struct AgentAccountPanel: View {
     @ObservedObject var store: UsageStore
     @Environment(\.colorScheme) private var appearance
     @State private var copied = false
+    private var locale: AppLocale { store.locale }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             let status = store.accountStatus(for: agent, at: timeline.date)
             Form {
                 HStack(spacing: 12) {
-                    Image(systemName: agent.symbol)
+                    AgentMark(agent: agent)
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(ink)
+                        .frame(width: 25, height: 25)
                         .frame(width: 44, height: 44)
                         .background(ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(agent.name).font(.title2.bold())
-                        Text(status.label)
+                        Text(locale.text(status.label))
                             .foregroundStyle(status == .connected ? Color.green : Color.secondary)
                     }
                     Spacer()
-                    Button("重新检测") { Task { await store.refresh(agent: agent) } }
+                    Button(locale.text("重新检测")) { Task { await store.refresh(agent: agent) } }
                         .disabled(store.refreshing)
                 }
                 .padding(.vertical, 4)
 
-                Section("本机客户端") {
+                Section(locale.text("本机客户端")) {
                     if let client = store.clients[agent], client.installed {
                         if let app = client.app {
-                            LabeledContent("桌面应用") {
-                                Button("打开 " + app.deletingPathExtension().lastPathComponent) {
+                            LabeledContent(locale.text("桌面应用")) {
+                                Button(locale.text("打开 %@", app.deletingPathExtension().lastPathComponent)) {
                                     NSWorkspace.shared.open(app)
                                 }
                             }
                         }
                         if let cli = client.cli {
-                            LabeledContent("命令行") {
+                            LabeledContent(locale.text("命令行")) {
                                 Text(cli.path(percentEncoded: false).replacingOccurrences(
                                     of: FileManager.default.homeDirectoryForCurrentUser.path + "/", with: "~/",
                                     options: .anchored
@@ -118,38 +151,38 @@ private struct AgentAccountPanel: View {
                             }
                         }
                     } else {
-                        Text("未检测到支持的桌面应用或命令行").foregroundStyle(.secondary)
+                        Text(locale.text("未检测到支持的桌面应用或命令行")).foregroundStyle(.secondary)
                     }
                 }
 
-                Section("登录") {
+                Section(locale.text("登录")) {
                     if agent == .claude, store.clients[.claude]?.cli != nil,
                        store.claudeSigningIn || status == .signIn || status == .permission {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(store.claudeSigningIn ? "等待 Claude Code 登录…" : "复用 Claude Code 登录")
+                                Text(locale.text(store.claudeSigningIn ? "等待 Claude Code 登录…" : "复用 Claude Code 登录"))
                                     .fontWeight(.semibold)
-                                Text(store.claudeSignInMessage ?? "在终端和浏览器完成登录后，YUsage 会自动刷新。")
+                                Text(locale.text(store.claudeSignInMessage ?? "在终端和浏览器完成登录后，YUsage 会自动刷新。"))
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
                             if store.claudeSigningIn { ProgressView().controlSize(.small) }
-                            Button("授权登录 Claude Code…") { Task { await store.signInClaude() } }
+                            Button(locale.text("授权登录 Claude Code…")) { Task { await store.signInClaude() } }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(store.claudeSigningIn)
                         }
                         .padding(.vertical, 3)
                     } else if status == .permission {
-                        Text("请先在本机客户端确认登录和额度读取权限，再重新检测。")
+                        Text(locale.text("请先在本机客户端确认登录和额度读取权限，再重新检测。"))
                             .foregroundStyle(.secondary)
                     }
                     if agent == .opencode {
-                        Text("OpenCode 按供应商维护登录配置。")
+                        Text(locale.text("OpenCode 按供应商维护登录配置。"))
                             .foregroundStyle(.secondary)
                     }
                     if store.clients[agent]?.cli != nil {
                         LabeledContent {
-                            Button(copied ? "已复制" : "复制命令") {
+                            Button(locale.text(copied ? "已复制" : "复制命令")) {
                                 let pasteboard = NSPasteboard.general
                                 pasteboard.clearContents()
                                 copied = pasteboard.setString(agent.loginCommand, forType: .string)
@@ -160,12 +193,12 @@ private struct AgentAccountPanel: View {
                                 .textSelection(.enabled)
                         }
                     }
-                    Link("官方登录说明", destination: agent.loginGuide)
+                    Link(locale.text("官方登录说明"), destination: agent.loginGuide)
                 }
 
                 if agent.monitorsQuota {
-                    Section("额度监控") {
-                        Toggle("显示额度并接收已开启的提醒", isOn: Binding(
+                    Section(locale.text("额度监控")) {
+                        Toggle(locale.text("显示额度并接收已开启的提醒"), isOn: Binding(
                             get: { store.isMonitoring(agent) },
                             set: { enabled in
                                 store.setMonitoring(enabled, for: agent)
@@ -173,14 +206,14 @@ private struct AgentAccountPanel: View {
                             }
                         ))
                         if let reading = store.quota.readings[agent] {
-                            LabeledContent("最近读数") {
+                            LabeledContent(locale.text("最近读数")) {
                                 Text(reading.capturedAt, format: .dateTime.month().day().hour().minute())
                                     .monospacedDigit()
                             }
-                            LabeledContent("额度来源", value: reading.source.label)
+                            LabeledContent(locale.text("额度来源"), value: locale.text(reading.source.label))
                         }
                         if let issue = store.issues[agent] {
-                            Text(issue.label).foregroundStyle(.secondary)
+                            Text(locale.text(issue.label)).foregroundStyle(.secondary)
                         }
                     }
                 }
