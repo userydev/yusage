@@ -5,65 +5,59 @@ struct UsageCalendarPanel: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var tokens: TokenCalendarStore
     @Environment(\.colorScheme) private var appearance
-    @State private var range: UsageCalendarRange
-    @State private var leadingWeek: Int
-    @State private var scrollViewportWidth: CGFloat?
+    @State private var range = UsageCalendarRange(anchoredOn: .now)
     @State private var selected = Date.now
     @State private var showMissing = false
     private var shape: PixelShape { store.settings.shape }
     private var dark: Bool { appearance == .dark }
     private var ink: Color { Color(nsColor: Agent.codex.ink(dark: dark)) }
     private var paper: Color { Color(nsColor: .controlBackgroundColor) }
-    private let calendarScrollSpace = "usageCalendarScroll"
-
-    init(store: UsageStore, tokens: TokenCalendarStore) {
-        self.store = store
-        self.tokens = tokens
-        let range = UsageCalendarRange(anchoredOn: .now)
-        _range = State(initialValue: range)
-        _leadingWeek = State(initialValue: range.initialWeeks.lowerBound)
-    }
 
     var body: some View {
         GeometryReader { geometry in
             let now = Date.now
             let today = range.calendar.startOfDay(for: now)
-            let compact = geometry.size.width < 670
-            let inspectorWidth = min(252, max(compact ? 154 : 202, geometry.size.width * 0.31))
-            let available = geometry.size.width - inspectorWidth - 1
-            let inset: CGFloat = compact ? 12 : 17
+            let stacked = geometry.size.width < 690
+            let inspectorWidth = min(232, max(184, geometry.size.width * 0.27))
+            let calendarWidth = stacked ? geometry.size.width : geometry.size.width - inspectorWidth - 1
+            let inset: CGFloat = stacked ? 12 : 17
             let amounts = tokens.snapshot.days.mapValues { $0.values.reduce(0, +) }
             let visibleDays = range.weeks.flatMap { $0 }.filter(range.includes)
             let peak = visibleDays.compactMap { amounts[range.key($0)] }.max() ?? 0
             let events = calendarEvents(now: now)
+            let layout = CalendarHeatmapLayout(width: calendarWidth - 2 * inset, weeks: range.weeks.count)
+            let chart = VStack(alignment: .leading, spacing: 9) {
+                rangeHeading
+                calendarGrid(amounts: amounts, peak: peak, events: events, layout: layout, today: today)
+                legend
+            }
+            .padding(.horizontal, inset)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            let details = dayDetails(events[range.key(selected)] ?? CalendarDayEvents(),
+                                     compact: !stacked && inspectorWidth < 218, now: now)
+                .padding(.horizontal, inset)
+                .padding(.vertical, stacked ? 14 : 19)
+            let detailBackground = Color.secondary.opacity(dark ? 0.065 : 0.035)
             VStack(spacing: 0) {
                 header
                 Divider()
-                HStack(alignment: .top, spacing: 0) {
+                if stacked {
                     ScrollView {
-                        ScrollViewReader { scroll in
-                            let layout = CalendarHeatmapLayout(width: available - 2 * inset, visibleWeeks: range.initialWeeks.count)
-                            VStack(alignment: .leading, spacing: 9) {
-                                rangeHeading { scroll.scrollTo(CalendarWeek(index: $0), anchor: .leading) }
-                                calendarGrid(amounts: amounts, peak: peak, events: events, layout: layout, today: today) {
-                                    scroll.scrollTo(CalendarWeek(index: $0), anchor: .leading)
-                                }
-                                .onChange(of: range.monthStarts[0]) {
-                                    scroll.scrollTo(CalendarWeek(index: range.initialWeeks.lowerBound), anchor: .leading)
-                                }
-                                legend
-                            }
-                            .padding(.horizontal, inset).padding(.vertical, compact ? 11 : 14)
+                        VStack(spacing: 0) {
+                            chart
+                            Divider()
+                            details.background(detailBackground)
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    Divider()
-                    ScrollView {
-                        dayDetails(events[range.key(selected)] ?? CalendarDayEvents(), compact: inspectorWidth < 220, now: now)
-                            .padding(.horizontal, inset).padding(.vertical, compact ? 17 : 22)
+                } else {
+                    HStack(alignment: .top, spacing: 0) {
+                        chart.frame(maxHeight: .infinity, alignment: .top)
+                        Divider()
+                        ScrollView { details }
+                            .frame(width: inspectorWidth)
+                            .background(detailBackground)
                     }
-                    .frame(width: inspectorWidth)
-                    .background(Color.secondary.opacity(dark ? 0.065 : 0.035))
                 }
             }
             .background(paper)
@@ -106,41 +100,28 @@ struct UsageCalendarPanel: View {
         .padding(.horizontal, 16).padding(.vertical, 9)
     }
 
-    private func rangeHeading(scrollTo: @escaping (Int) -> Void) -> some View {
+    private var rangeHeading: some View {
         let first = range.calendar.dateComponents([.year, .month], from: range.monthStarts.first!)
         let last = range.calendar.dateComponents([.year, .month], from: range.monthStarts.last!)
         let title = first.year == last.year
             ? "\(first.year!) 年 \(first.month!)–\(last.month!) 月"
             : String(format: "%04d.%02d–%04d.%02d", first.year!, first.month!, last.year!, last.month!)
-        let week = leadingWeek
-        let previous = range.monthStartWeeks.last { $0 < week } ?? 0
-        let nextMonth = range.monthStartWeeks.first { $0 > week } ?? range.lastLeadingWeek
-        let next = min(nextMonth, range.lastLeadingWeek)
         return HStack(spacing: 4) {
             Text(title).font(.system(size: 17, weight: .semibold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.83).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
-            monthButton("chevron.left", "向左查看月份") { scrollTo(previous) }.disabled(week <= 0)
             Button("今天") {
                 let today = Date.now
                 let current = UsageCalendarRange(anchoredOn: today)
                 if current.monthStarts != range.monthStarts { range = current }
                 select(today)
-                scrollTo(range.initialWeeks.lowerBound)
             }
             .controlSize(.small).accessibilityLabel("返回今天")
-            monthButton("chevron.right", "向右查看月份") { scrollTo(next) }.disabled(week >= range.lastLeadingWeek)
         }
     }
 
-    private func monthButton(_ symbol: String, _ title: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) { Image(systemName: symbol).font(.caption.weight(.semibold)).frame(width: 24, height: 24) }
-            .buttonStyle(.plain).help(title).accessibilityLabel(title)
-    }
-
     private func calendarGrid(amounts: [String: Int64], peak: Int64, events: [String: CalendarDayEvents],
-                              layout: CalendarHeatmapLayout, today: Date, scrollTo: @escaping (Int) -> Void) -> some View {
-        let lastLeadingWeek = range.lastLeadingWeek
+                              layout: CalendarHeatmapLayout, today: Date) -> some View {
         let totals = Dictionary(grouping: range.weeks.flatMap { $0 }.filter(range.includes)) { date in
             range.calendar.dateInterval(of: .month, for: date)!.start
         }.mapValues { days in days.reduce(0) { $0 + (amounts[range.key($1)] ?? 0) } }
@@ -154,66 +135,48 @@ struct UsageCalendarPanel: View {
                 }
             }
             .frame(width: layout.axisWidth)
-            ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: layout.rowGap) {
-                    HStack(alignment: .top, spacing: layout.columnGap) {
-                        ForEach(range.monthStarts.indices, id: \.self) { index in
-                            let date = range.monthStarts[index]
-                            let next = index + 1 < range.monthStarts.count ? range.monthStartWeeks[index + 1] : range.weeks.count
-                            monthLabel(date, calendar: range.calendar, total: totals[date] ?? 0, today: today)
-                                .frame(width: layout.width(for: next - range.monthStartWeeks[index]), height: layout.headingHeight,
-                                       alignment: .topLeading)
-                        }
-                    }
-                    HStack(alignment: .top, spacing: layout.columnGap) {
-                        ForEach(range.weeks.indices, id: \.self) { column in
-                            VStack(spacing: layout.rowGap) {
-                                ForEach(range.weeks[column], id: \.self) { date in
-                                    if range.includes(date) {
-                                        let key = range.key(date)
-                                        dayCell(date, count: amounts[key] ?? 0, peak: peak,
-                                                events: events[key] ?? CalendarDayEvents(), layout: layout, today: today)
-                                    } else {
-                                        Color.clear.frame(width: layout.columnWidth, height: layout.rowHeight)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                            }
-                            .id(CalendarWeek(index: column))
-                        }
+            VStack(alignment: .leading, spacing: layout.rowGap) {
+                HStack(alignment: .top, spacing: layout.columnGap) {
+                    ForEach(range.monthStarts.indices, id: \.self) { index in
+                        let date = range.monthStarts[index]
+                        let next = index + 1 < range.monthStarts.count ? range.monthStartWeeks[index + 1] : range.weeks.count
+                        monthLabel(date, calendar: range.calendar, total: totals[date] ?? 0, today: today)
+                            .frame(width: layout.width(for: next - range.monthStartWeeks[index]), height: layout.headingHeight,
+                                   alignment: .topLeading)
                     }
                 }
-                .frame(width: layout.width(for: range.weeks.count), alignment: .leading)
-                .onGeometryChange(for: CalendarScrollMetrics.self) { geometry in
-                    let offset = -geometry.frame(in: .named(calendarScrollSpace)).minX
-                    let week = min(lastLeadingWeek, max(0, Int((offset + 0.5) / layout.columnStride)))
-                    return CalendarScrollMetrics(width: layout.plotWidth, leadingWeek: week)
-                } action: { metrics in
-                    if scrollViewportWidth != metrics.width {
-                        scrollViewportWidth = metrics.width
-                        scrollTo(min(leadingWeek, lastLeadingWeek))
-                    } else if leadingWeek != metrics.leadingWeek {
-                        leadingWeek = metrics.leadingWeek
+                HStack(alignment: .top, spacing: layout.columnGap) {
+                    ForEach(range.weeks.indices, id: \.self) { column in
+                        VStack(spacing: layout.rowGap) {
+                            ForEach(range.weeks[column], id: \.self) { date in
+                                if range.includes(date) {
+                                    let key = range.key(date)
+                                    dayCell(date, count: amounts[key] ?? 0, peak: peak,
+                                            events: events[key] ?? CalendarDayEvents(), layout: layout, today: today)
+                                } else {
+                                    Color.clear.frame(width: layout.columnWidth, height: layout.rowHeight)
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        }
                     }
                 }
             }
-            .coordinateSpace(name: calendarScrollSpace)
-            .scrollIndicators(.visible)
-            .frame(width: layout.plotWidth, height: layout.plotHeight)
-            .accessibilityLabel("可横向滚动的一年用量日历")
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("一年用量日历")
     }
 
     private func monthLabel(_ date: Date, calendar: Calendar, total: Int64, today: Date) -> some View {
         let current = calendar.isDate(date, equalTo: today, toGranularity: .month)
-        return VStack(alignment: .leading, spacing: 3) {
-            Text("\(calendar.component(.month, from: date)) 月")
-                .font(.system(size: 12, weight: current ? .semibold : .medium))
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("\(calendar.component(.month, from: date))月")
+                .font(.system(size: 11, weight: current ? .semibold : .medium))
                 .foregroundStyle(current ? Color.primary : .secondary)
             if total > 0 {
-                Text(UsageTokenFormat.compact(total) + " tokens")
-                    .font(.system(size: 10)).foregroundStyle(.secondary).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.78)
+                Text(UsageTokenFormat.compact(total))
+                    .font(.system(size: 9)).foregroundStyle(.secondary).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.72)
                     .accessibilityLabel(UsageTokenFormat.full(total))
                     .usageHoverHelp(UsageTokenFormat.full(total))
             }
@@ -224,6 +187,7 @@ struct UsageCalendarPanel: View {
                          layout: CalendarHeatmapLayout, today: Date) -> some View {
         let resetAgents = Agent.allCases.filter { agent in events.resets.contains { $0.agent == agent } }
         let expiryAgents = Agent.allCases.filter { agent in events.expirations.contains { $0.agent == agent } }
+        let hasExpiry = !expiryAgents.isEmpty
         let isSelected = range.calendar.isDate(date, inSameDayAs: selected)
         let isToday = range.calendar.isDate(date, inSameDayAs: today)
         let isFuture = date > today
@@ -236,21 +200,22 @@ struct UsageCalendarPanel: View {
                 let color = isFuture && level == 0 ? Color.secondary.opacity(dark ? 0.055 : 0.045) : heatColor(level)
                 PixelMark(shape: shape, color: color, size: layout.markSize)
                 if !resetAgents.isEmpty {
-                    resetBorder(resetAgents).frame(width: layout.markSize + 5, height: layout.markSize + 5)
+                    resetBorder(resetAgents).frame(width: layout.resetSize, height: layout.resetSize)
                 }
             }
-            .frame(width: layout.columnWidth, height: layout.rowHeight)
-            .background(ink.opacity(isSelected ? 0.11 : 0), in: RoundedRectangle(cornerRadius: 4))
+            .frame(height: layout.resetSize)
+            .padding(.bottom, hasExpiry ? 0.6 : 0)
+            .frame(width: layout.columnWidth, height: layout.rowHeight, alignment: hasExpiry ? .bottom : .center)
+            .background(ink.opacity(isSelected ? 0.11 : 0), in: RoundedRectangle(cornerRadius: 2))
             .overlay {
                 if isSelected || isToday {
-                    RoundedRectangle(cornerRadius: 4).strokeBorder(ink, lineWidth: isSelected ? 1.5 : 0.75)
+                    RoundedRectangle(cornerRadius: 2).strokeBorder(ink, lineWidth: isSelected ? 1 : 0.6)
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                if !expiryAgents.isEmpty {
-                    expiryMark.font(.system(size: layout.columnWidth < 24 ? 7 : 8, weight: .bold))
-                        .padding(1).background(paper, in: RoundedRectangle(cornerRadius: 2))
-                        .padding(.trailing, layout.columnWidth < 24 ? 0 : 2)
+            .overlay(alignment: .top) {
+                if hasExpiry {
+                    expiryMark.font(.system(size: min(7, max(5, layout.columnWidth - 1.2)), weight: .bold))
+                        .frame(height: layout.rowHeight - layout.resetSize)
                         .accessibilityHidden(true)
                 }
             }
@@ -270,12 +235,12 @@ struct UsageCalendarPanel: View {
     private func resetBorder(_ agents: [Agent]) -> some View {
         let outline = PixelOutline(shape: shape)
         return ZStack {
-            outline.strokeBorder(paper, lineWidth: 2.5)
+            outline.strokeBorder(paper, lineWidth: 1.5)
             ForEach(Array(agents.enumerated()), id: \.element) { index, agent in
                 let part = 1 / CGFloat(agents.count)
-                outline.inset(by: 1)
+                outline.inset(by: 0.5)
                     .trim(from: CGFloat(index) * part, to: CGFloat(index + 1) * part - (agents.count > 1 ? 0.025 : 0))
-                    .stroke(Color(nsColor: agent.ink(dark: dark)), lineWidth: 1.75)
+                    .stroke(Color(nsColor: agent.ink(dark: dark)), lineWidth: 1)
             }
         }
     }
@@ -446,15 +411,6 @@ struct UsageCalendarPanel: View {
     private func select(_ date: Date) { selected = date; showMissing = false }
 }
 
-private struct CalendarWeek: Hashable {
-    let index: Int
-}
-
-private struct CalendarScrollMetrics: Equatable, Sendable {
-    let width: CGFloat
-    let leadingWeek: Int
-}
-
 private struct CalendarDayEvents {
     var resets: [CalendarReset] = []
     var expirations: [CalendarCreditExpiration] = []
@@ -462,19 +418,18 @@ private struct CalendarDayEvents {
 
 private struct CalendarHeatmapLayout {
     let width: CGFloat
-    let visibleWeeks: Int
-    let axisWidth: CGFloat = 22
+    let weeks: Int
+    let axisWidth: CGFloat = 20
     let axisGap: CGFloat = 6
-    let headingHeight: CGFloat = 30
-    let rowGap: CGFloat = 2
+    let headingHeight: CGFloat = 27
+    let rowGap: CGFloat = 1.5
 
-    var plotWidth: CGFloat { max(150, width - axisWidth - axisGap) }
-    var columnGap: CGFloat { plotWidth < 400 ? 2 : 3 }
-    var columnWidth: CGFloat { (plotWidth - CGFloat(visibleWeeks - 1) * columnGap) / CGFloat(visibleWeeks) }
-    var columnStride: CGFloat { columnWidth + columnGap }
-    var rowHeight: CGFloat { min(22, max(15, (columnWidth * 0.59).rounded())) }
-    var markSize: CGFloat { rowHeight - 5 }
-    var plotHeight: CGFloat { headingHeight + 7 * (rowHeight + rowGap) + 10 }
+    private var plotWidth: CGFloat { width - axisWidth - axisGap }
+    var columnGap: CGFloat { plotWidth < 500 ? 1 : 1.25 }
+    var columnWidth: CGFloat { max(1, (plotWidth - CGFloat(weeks - 1) * columnGap) / CGFloat(weeks)) }
+    var rowHeight: CGFloat { min(16, max(13, columnWidth + 4)) }
+    var resetSize: CGFloat { max(1, min(columnWidth - 1, rowHeight - 5.5)) }
+    var markSize: CGFloat { max(1, resetSize - 1.7) }
 
     func width(for columns: Int) -> CGFloat {
         CGFloat(columns) * (columnWidth + columnGap) - columnGap

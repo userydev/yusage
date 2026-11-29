@@ -38,9 +38,7 @@ public struct UsageCalendarRange {
     public let monthStarts: [Date]
     public let monthStartWeeks: [Int]
     public let weeks: [[Date]]
-    public let initialWeeks: Range<Int>
     public var calendar: Calendar { anchor.calendar }
-    public var lastLeadingWeek: Int { weeks.count - initialWeeks.count }
 
     public init(anchoredOn date: Date, timeZone: TimeZone = .autoupdatingCurrent) {
         let current = UsageCalendarMonth(containing: date, timeZone: timeZone)
@@ -53,13 +51,11 @@ public struct UsageCalendarRange {
             calendar.dateComponents([.day], from: firstMonday, to: date).day!
         }
         let monthWeeks = months.map { dayOffset($0) / 7 }
-        let firstSevenDays = calendar.date(byAdding: .day, value: 6, to: months[11])!
 
         anchor = current
         self.end = end
         monthStarts = months
         monthStartWeeks = monthWeeks
-        initialWeeks = monthWeeks[8]..<(dayOffset(firstSevenDays) / 7 + 1)
         weeks = (0..<((dayOffset(end) + 6) / 7)).map { week in
             (0..<7).map { weekday in
                 calendar.date(byAdding: .day, value: week * 7 + weekday, to: firstMonday)!

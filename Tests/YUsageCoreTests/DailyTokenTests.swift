@@ -156,7 +156,7 @@ final class DailyTokenTests: XCTestCase {
         XCTAssertEqual(dst[1].timeIntervalSince(dst[0]), 23 * 3600)
     }
 
-    func testYearCalendarKeepsWholeWeeksAndInitialThreeMonthsPlusPreview() throws {
+    func testYearCalendarIncludesEveryDayAndAlignsAllMonthHeadings() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
         let anchor = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-28T20:00:00Z"))
         let range = UsageCalendarRange(anchoredOn: anchor, timeZone: zone)
@@ -168,11 +168,11 @@ final class DailyTokenTests: XCTestCase {
         XCTAssertEqual(visible.count, 365)
         XCTAssertEqual(Set(visible).count, visible.count)
         XCTAssertEqual(visible.map(range.key).last, "2027-01-31")
-        let preview = range.weeks[range.initialWeeks].flatMap { $0 }.map(range.key)
-        XCTAssertEqual(preview.first, "2026-09-28")
-        XCTAssertEqual(preview.last, "2027-01-10")
-        XCTAssertTrue((1...7).allSatisfy { preview.contains(String(format: "2027-01-%02d", $0)) })
-        XCTAssertFalse(preview.contains("2027-01-11"))
+        XCTAssertEqual(range.monthStartWeeks, range.monthStartWeeks.sorted())
+        XCTAssertEqual(Set(range.monthStartWeeks).count, 12)
+        for (month, week) in zip(range.monthStarts, range.monthStartWeeks) {
+            XCTAssertTrue(range.weeks[week].contains(month))
+        }
 
         let leapDay = try XCTUnwrap(ISO8601DateFormatter().date(from: "2024-10-01T20:00:00Z"))
         let leapYear = UsageCalendarRange(anchoredOn: leapDay, timeZone: zone)
