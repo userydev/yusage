@@ -86,6 +86,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
     private var animation: Timer?
     private var wake: NSObjectProtocol?
     private var activation: NSObjectProtocol?
+    private var displayOptions: NSObjectProtocol?
     private var menuSelection = MenuSelection()
     private var lastMinute = Int.min
     private var animatedNotice: String?
@@ -102,11 +103,13 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         status.button?.imagePosition = .imageOnly
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        popover.contentViewController = NSHostingController(rootView: QuotaPanel(
+        let panelHost = NSHostingController(rootView: QuotaPanel(
             store: store,
             openWorkspace: { [weak self] route in self?.showWorkspace(route) },
             close: { [weak self] in self?.popover.performClose(nil) }
         ))
+        panelHost.sizingOptions = []
+        popover.contentViewController = panelHost
         refreshFrontmostApplication()
         updateGlyph()
         changes = store.objectWillChange.sink { [weak self] _ in
@@ -131,6 +134,11 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshFrontmostApplication() }
         }
+        displayOptions = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.updateGlyph() }
+        }
         store.start()
         if CommandLine.arguments.contains("--show-workspace") {
             showWorkspace()
@@ -152,6 +160,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         animation?.invalidate()
         if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) }
         if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
+        if let displayOptions { NSWorkspace.shared.notificationCenter.removeObserver(displayOptions) }
     }
 
     @objc private func togglePanel() {
@@ -174,7 +183,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         workspaceNavigation.select(route)
         if workspace == nil {
             let initialSize = NSSize(width: 920, height: 715)
-            let minimumSize = NSSize(width: 850, height: 480)
+            let minimumSize = NSSize(width: 540, height: 440)
             let frameName = NSWindow.FrameAutosaveName("YUsageWorkspace")
             let window = NSWindow(
                 contentRect: NSRect(origin: .zero, size: initialSize),
@@ -182,6 +191,16 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
             )
             window.title = "YUsage"
             window.isReleasedWhenClosed = false
+            let sidebarButton = NSButton(image: NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: nil)!,
+                                         target: self, action: #selector(toggleWorkspaceSidebar))
+            sidebarButton.isBordered = false
+            sidebarButton.toolTip = "显示或隐藏侧栏"
+            sidebarButton.setAccessibilityLabel("显示或隐藏侧栏")
+            sidebarButton.frame.size = NSSize(width: 36, height: 24)
+            let accessory = NSTitlebarAccessoryViewController()
+            accessory.layoutAttribute = .right
+            accessory.view = sidebarButton
+            window.addTitlebarAccessoryViewController(accessory)
             let host = NSHostingController(rootView: WorkspacePanel(
                 store: store, navigation: workspaceNavigation
             ))
@@ -200,6 +219,8 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         NSApp.activate()
         workspace?.makeKeyAndOrderFront(nil)
     }
+
+    @objc private func toggleWorkspaceSidebar() { workspaceNavigation.showsSidebar.toggle() }
 
     private func visibleAgents(at now: Date) -> [Agent] {
         let eligible = store.activeAgents
@@ -225,14 +246,16 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         let changed = menuSelection.advance(
             mode: store.settings.mode, panelOpen: popover.isShown, now: now, eligible: store.activeAgents
         )
-        if changed || store.settings.mode == .events || minute != lastMinute {
+        let pulse = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion &&
+            visibleAgents(at: now).contains { store.credit.hasUnread(agent: $0) }
+        if changed || store.settings.mode == .events || minute != lastMinute || pulse {
             updateGlyph()
         }
         lastMinute = minute
     }
 
     private func startAnimation() {
-        guard let current = store.lastNotice, animatedNotice != current.id,
+        guard let current = store.lastNotice, current.kind == .reset, animatedNotice != current.id,
               Date.now.timeIntervalSince(current.observedAt) < 1,
               !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         animatedNotice = current.id
@@ -264,19 +287,23 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         }
         let appearance = item?.button?.effectiveAppearance ?? NSApp.effectiveAppearance
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        item?.button?.image = MenuGlyphImage.make(glyphs, now: now, dark: dark,
+        item?.button?.image = MenuGlyphImage.make(glyphs, palette: store.settings.selectedMenuPalette, now: now, dark: dark,
                                                  motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         let text = glyphs.map { glyph in
             let periods = glyph.agent.periods(in: glyph.group)
             let windows = periods.map { period in
-                let value = glyph.group?.windows[period]?.remaining.formatted(.number.precision(.fractionLength(0...1)))
-                return period.name + (value.map { "剩余 \($0)%" } ?? "暂无额度")
+                guard let window = glyph.group?.windows[period] else { return period.name + "暂无额度" }
+                let value = window.remaining.formatted(.number.precision(.fractionLength(0...1)))
+                let reset = window.resetAt.map { $0 <= now ? "到点待确认" : PanelDate.reset($0, relativeTo: now) + " 重置" }
+                return period.name + "剩余 \(value)%" + (reset.map { " · " + $0 } ?? "")
             }.joined(separator: "，")
             let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? "，上次读数" : ""
             let unread = glyph.creditMessage ? "，有未读重置卡消息" : ""
             return glyph.agent.name + " " + (periods.isEmpty ? "暂无额度" : windows) + stale + unread
-        }.joined(separator: " · ")
-        item?.button?.toolTip = text
-        item?.button?.setAccessibilityLabel("YUsage " + text)
+        }.joined(separator: "\n")
+        if let button = item?.button, button.toolTip != text {
+            button.toolTip = text
+            button.setAccessibilityLabel("YUsage " + text)
+        }
     }
 }

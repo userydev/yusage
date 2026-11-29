@@ -10,6 +10,7 @@ enum WorkspaceRoute: Hashable {
 @MainActor
 final class WorkspaceNavigation: ObservableObject {
     @Published var selection: WorkspaceRoute? = .overview
+    @Published var showsSidebar = true
 
     func select(_ route: WorkspaceRoute) { selection = route }
 }
@@ -20,42 +21,52 @@ struct WorkspacePanel: View {
     @Environment(\.colorScheme) private var appearance
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: $navigation.selection) {
-                Label("额度一览", systemImage: "square.grid.3x3")
-                    .tag(WorkspaceRoute.overview)
-                Section("Agent 与登录") {
-                    ForEach(Agent.allCases) { agent in
-                        let status = store.accountStatus(for: agent, at: .now)
-                        HStack {
-                            Label {
-                                Text(agent.name)
-                            } icon: {
-                                Image(systemName: agent.symbol)
-                                    .foregroundStyle(Color(nsColor: agent.ink(dark: appearance == .dark)))
-                            }
-                            Spacer()
-                            Image(systemName: status == .missing ? "circle.dashed" : "circle.fill")
-                                .foregroundStyle(status.tint)
-                                .font(.system(size: status == .missing ? 10 : 6))
-                                .help(status.label)
-                                .accessibilityLabel(status.label)
-                        }
-                        .tag(WorkspaceRoute.account(agent))
-                    }
+        HSplitView {
+            if navigation.showsSidebar {
+                sidebar.frame(minWidth: 188, idealWidth: 195, maxWidth: 218)
+            }
+            Group {
+                switch navigation.selection {
+                case .account(let agent):
+                    AgentAccountPanel(agent: agent, store: store).id(agent)
+                case .overview, nil:
+                    QuotaPanel(store: store, openWorkspace: navigation.select)
                 }
             }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 165, ideal: 195, max: 235)
-        } detail: {
-            switch navigation.selection {
-            case .account(let agent):
-                AgentAccountPanel(agent: agent, store: store).id(agent)
-            case .overview, nil:
-                QuotaPanel(store: store, openWorkspace: navigation.select)
+            .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(1)
+        }
+    }
+
+    private var sidebar: some View {
+        List(selection: $navigation.selection) {
+            HStack(spacing: 8) {
+                Image(systemName: "square.grid.3x3").frame(width: 18)
+                Text("额度一览")
+            }
+            .tag(WorkspaceRoute.overview)
+            Section("Agent 与登录") {
+                ForEach(Agent.allCases) { agent in
+                    let status = store.accountStatus(for: agent, at: .now)
+                    HStack(spacing: 8) {
+                        AgentMark(agent: agent)
+                            .foregroundStyle(Color(nsColor: agent.ink(dark: appearance == .dark)))
+                            .frame(width: 18, height: 17)
+                            .accessibilityHidden(true)
+                        Text(agent.name).fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 2)
+                        Image(systemName: status == .missing ? "circle.dashed" : "circle.fill")
+                            .foregroundStyle(status.tint)
+                            .font(.system(size: status == .missing ? 10 : 6))
+                            .frame(width: 12)
+                            .help(status.label)
+                            .accessibilityLabel(status.label)
+                    }
+                    .tag(WorkspaceRoute.account(agent))
+                }
             }
         }
-        .navigationSplitViewStyle(.balanced)
+        .listStyle(.sidebar)
     }
 }
 
@@ -80,9 +91,10 @@ private struct AgentAccountPanel: View {
             let status = store.accountStatus(for: agent, at: timeline.date)
             Form {
                 HStack(spacing: 12) {
-                    Image(systemName: agent.symbol)
+                    AgentMark(agent: agent)
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(ink)
+                        .frame(width: 25, height: 25)
                         .frame(width: 44, height: 44)
                         .background(ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityHidden(true)

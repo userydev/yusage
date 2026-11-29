@@ -1,0 +1,76 @@
+import AppKit
+import XCTest
+@testable import YUsage
+import YUsageCore
+
+final class MenuAppearanceTests: XCTestCase {
+    func testEarlierSettingsKeepTheirPaletteAndPreferences() throws {
+        let legacy = Data(#"{"shape":"bead","mode":"rotate","pinned":["claude"],"group":[],"resets":["codex"],"credits":[]}"#.utf8)
+        var settings = try JSONDecoder().decode(UsageSettings.self, from: legacy)
+        XCTAssertEqual(settings.selectedMenuPalette, .color)
+        settings.menuPalette = .black
+        let restored = try JSONDecoder().decode(UsageSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertEqual(restored.selectedMenuPalette, .black)
+        XCTAssertEqual(restored.shape, .bead)
+        XCTAssertEqual(restored.mode, .rotate)
+        XCTAssertEqual(restored.pinned, [.claude])
+        XCTAssertEqual(restored.resets, [.codex])
+    }
+
+    @MainActor
+    func testEveryMonitoredAgentHasAMarkAndReservesItsSpaceInBothPalettes() throws {
+        for agent in Agent.allCases where agent.monitorsQuota {
+            for palette in MenuPalette.allCases {
+                let normal = render(agent, unread: false, palette: palette)
+                let unread = render(agent, unread: true, palette: palette)
+                XCTAssertEqual(normal.size, unread.size)
+                XCTAssertEqual(normal.size.height, 22)
+                XCTAssertEqual(normal.isTemplate, palette == .black)
+                XCTAssertFalse(unread.isTemplate)
+                let bitmap = try bitmap(normal)
+                let markWidth = Int(MenuGlyph.markWidth * CGFloat(bitmap.pixelsWide) / normal.size.width)
+                let hasMark = (0..<markWidth).contains { x in
+                    (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 }
+                }
+                XCTAssertTrue(hasMark, agent.name)
+            }
+        }
+    }
+
+    @MainActor
+    func testOnlyTheUnreadTicketPulsesAndReduceMotionKeepsItBright() throws {
+        let group = QuotaGroup(id: "test", name: "Test", windows: [
+            .fiveHours: try XCTUnwrap(QuotaWindow(used: 32, resetAt: Date(timeIntervalSince1970: 7_200))),
+            .week: try XCTUnwrap(QuotaWindow(used: 57.5, resetAt: Date(timeIntervalSince1970: 432_000)))
+        ])
+        for palette in MenuPalette.allCases {
+            let image = render(.codex, group: group, unread: true, palette: palette)
+            let bright = try bitmap(image)
+            let dim = try bitmap(render(.codex, group: group, unread: true, palette: palette, second: 1))
+            let still = try bitmap(render(.codex, group: group, unread: true, palette: palette, second: 1, motion: false))
+            let scale = CGFloat(bright.pixelsWide) / image.size.width
+            let x = Int(5 * scale), y = bright.pixelsHigh / 2
+            let red = try XCTUnwrap(bright.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(red.redComponent, red.greenComponent + 0.5)
+            XCTAssertGreaterThan(red.alphaComponent, try XCTUnwrap(dim.colorAt(x: x, y: y)).alphaComponent + 0.5)
+            XCTAssertEqual(red.alphaComponent, try XCTUnwrap(still.colorAt(x: x, y: y)).alphaComponent, accuracy: 0.01)
+            for x in Int(MenuGlyph.markWidth * scale)..<bright.pixelsWide {
+                for y in 0..<bright.pixelsHigh {
+                    XCTAssertEqual(bright.colorAt(x: x, y: y), dim.colorAt(x: x, y: y))
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func render(_ agent: Agent, group: QuotaGroup? = nil, unread: Bool, palette: MenuPalette,
+                        second: Int = 0, motion: Bool = true) -> NSImage {
+        let glyph = MenuGlyph(agent: agent, group: group, creditMessage: unread, notice: nil)
+        return MenuGlyphImage.make([glyph], palette: palette, now: Date(timeIntervalSince1970: Double(second)),
+                                   dark: false, motion: motion)
+    }
+
+    private func bitmap(_ image: NSImage) throws -> NSBitmapImageRep {
+        try XCTUnwrap(NSBitmapImageRep(data: XCTUnwrap(image.tiffRepresentation)))
+    }
+}

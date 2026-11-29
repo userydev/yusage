@@ -7,7 +7,8 @@ let package = Package(
     products: [.executable(name: "YUsage", targets: ["YUsage"])],
     targets: [
         .target(name: "YUsageCore"),
-        .executableTarget(name: "YUsage", dependencies: ["YUsageCore"]),
-        .testTarget(name: "YUsageCoreTests", dependencies: ["YUsageCore"])
+        .executableTarget(name: "YUsage", dependencies: ["YUsageCore"], resources: [.copy("AgentMarks")]),
+        .testTarget(name: "YUsageCoreTests", dependencies: ["YUsageCore"]),
+        .testTarget(name: "YUsageMenuTests", dependencies: ["YUsage", "YUsageCore"])
     ]
 )

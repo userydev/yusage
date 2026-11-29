@@ -40,6 +40,35 @@ extension Agent {
     }
 }
 
+@MainActor
+private enum AgentArtwork {
+    private static let bundle = Bundle.main.url(forResource: "YUsage_YUsage", withExtension: "bundle")
+        .flatMap(Bundle.init(url:)) ?? Bundle.module
+
+    static let images: [Agent: NSImage] = Dictionary(uniqueKeysWithValues: Agent.allCases.compactMap { agent in
+        guard let url = bundle.url(forResource: agent.rawValue, withExtension: "svg", subdirectory: "AgentMarks"),
+              let image = NSImage(contentsOf: url) else { return nil }
+        return (agent, image)
+    })
+
+    static let masks = images.compactMapValues { image in
+        var rect = CGRect(x: 0, y: 0, width: 32, height: 32)
+        return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+    }
+}
+
+struct AgentMark: View {
+    let agent: Agent
+
+    var body: some View {
+        if let image = AgentArtwork.images[agent] {
+            Image(nsImage: image).renderingMode(.template).resizable().scaledToFit()
+        } else {
+            Image(systemName: agent.symbol)
+        }
+    }
+}
+
 struct MenuGlyph {
     let agent: Agent
     let group: QuotaGroup?
@@ -51,13 +80,17 @@ struct MenuGlyph {
         return configured.isEmpty ? [.week] : configured
     }
 
-    var width: CGFloat { CGFloat(periods.count * 24 + (creditMessage ? 14 : 0)) }
+    static let markWidth: CGFloat = 18
+    var width: CGFloat { Self.markWidth + CGFloat(periods.count * 24) }
 }
 
 @MainActor
 enum MenuGlyphImage {
-    static func make(_ glyphs: [MenuGlyph], now: Date, dark: Bool, motion: Bool) -> NSImage {
+    static func make(_ glyphs: [MenuGlyph], palette style: MenuPalette, now: Date, dark: Bool, motion: Bool) -> NSImage {
         let width = glyphs.reduce(CGFloat.zero) { $0 + $1.width } + CGFloat(max(0, glyphs.count - 1) * 5)
+        let masks = AgentArtwork.masks
+        let monochrome = NSColor(white: dark ? 1 : 0, alpha: 1).cgColor
+        let ticketAlpha = !motion || Int(now.timeIntervalSince1970).isMultiple(of: 2) ? 1.0 : 0.32
         let image = NSImage(size: NSSize(width: width, height: 22), flipped: false) { _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.saveGState()
@@ -68,12 +101,20 @@ enum MenuGlyphImage {
                 let flash = motion && elapsed >= 0 && elapsed < 0.85
                 let reset = flash && glyph.notice?.kind == .reset
                 let fade = reset ? 0.6 + 0.4 * min(1, elapsed / 0.6) : 1
-                let palette = glyph.agent.menuInks(dark: dark).map(\.cgColor)
+                let palette = style == .black ? [monochrome] : glyph.agent.menuInks(dark: dark).map(\.cgColor)
                 if glyph.creditMessage {
-                    let offset = flash && !reset ? -5 * max(0, 1 - elapsed / 0.48) : 0
-                    drawTicket(context, dark: dark, offset: offset)
-                    context.translateBy(x: 14, y: 0)
+                    drawTicket(context, dark: dark, alpha: ticketAlpha)
+                } else if let mask = masks[glyph.agent] {
+                    context.saveGState()
+                    context.translateBy(x: 0, y: 22)
+                    context.scaleBy(x: 1, y: -1)
+                    let rect = CGRect(x: 0, y: 3.5, width: 15, height: 15)
+                    context.clip(to: rect, mask: mask)
+                    context.setFillColor(style == .black ? monochrome : glyph.agent.ink(dark: dark).cgColor)
+                    context.fill(rect)
+                    context.restoreGState()
                 }
+                context.translateBy(x: MenuGlyph.markWidth, y: 0)
                 for period in glyph.periods {
                     square(context, window: glyph.group?.windows[period], period: period, palette: palette, now: now, opacity: fade)
                     context.translateBy(x: 24, y: 0)
@@ -83,7 +124,7 @@ enum MenuGlyphImage {
             context.restoreGState()
             return true
         }
-        image.isTemplate = false
+        image.isTemplate = style == .black && !glyphs.contains(where: \.creditMessage)
         return image
     }
 
@@ -164,18 +205,20 @@ enum MenuGlyphImage {
         context.restoreGState()
     }
 
-    private nonisolated static func drawTicket(_ context: CGContext, dark: Bool, offset: CGFloat) {
+    private nonisolated static func drawTicket(_ context: CGContext, dark: Bool, alpha: CGFloat) {
         context.saveGState()
-        context.translateBy(x: 0, y: offset)
-        let color = CGColor(red: dark ? 1 : 0.68, green: dark ? 0.61 : 0.18, blue: dark ? 0.77 : 0.40, alpha: 1)
-        let points = [CGPoint(x: 1, y: 7), CGPoint(x: 12, y: 7), CGPoint(x: 12, y: 10), CGPoint(x: 10, y: 10),
-                      CGPoint(x: 10, y: 12), CGPoint(x: 12, y: 12), CGPoint(x: 12, y: 15), CGPoint(x: 1, y: 15),
-                      CGPoint(x: 1, y: 12), CGPoint(x: 3, y: 12), CGPoint(x: 3, y: 10), CGPoint(x: 1, y: 10)]
+        let color = CGColor(srgbRed: dark ? 1 : 0.86, green: dark ? 0.30 : 0.06, blue: dark ? 0.32 : 0.12, alpha: alpha)
+        let points = [CGPoint(x: 0, y: 6), CGPoint(x: 15, y: 6), CGPoint(x: 15, y: 9.5), CGPoint(x: 13, y: 9.5),
+                      CGPoint(x: 13, y: 12.5), CGPoint(x: 15, y: 12.5), CGPoint(x: 15, y: 16), CGPoint(x: 0, y: 16),
+                      CGPoint(x: 0, y: 12.5), CGPoint(x: 2, y: 12.5), CGPoint(x: 2, y: 9.5), CGPoint(x: 0, y: 9.5)]
         context.beginPath()
         context.addLines(between: points)
         context.closePath()
+        for y in [7, 10, 13] {
+            context.addRect(CGRect(x: 9, y: y, width: 1, height: 2))
+        }
         context.setFillColor(color)
-        context.fillPath()
+        context.fillPath(using: .evenOdd)
         context.restoreGState()
     }
 }

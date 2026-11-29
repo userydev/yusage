@@ -11,16 +11,15 @@ enum PixelShape: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .square: "方块"
         case .round: "圆形"
-        case .bead: "拼豆"
+        case .bead: "拼豆环"
         }
     }
-    var symbol: String {
-        switch self {
-        case .square: "square.fill"
-        case .round: "circle.fill"
-        case .bead: "circle"
-        }
-    }
+}
+
+enum MenuPalette: String, CaseIterable, Codable, Identifiable {
+    case black, color
+    var id: Self { self }
+    var name: String { self == .black ? "黑色" : "彩色" }
 }
 
 struct UsageSettings: Codable {
@@ -31,6 +30,8 @@ struct UsageSettings: Codable {
     var resets: Set<Agent> = []
     var credits: Set<Agent> = []
     var paused: Set<Agent>?
+    var menuPalette: MenuPalette?
+    var selectedMenuPalette: MenuPalette { menuPalette ?? .color }
 }
 
 struct LocalAgentClient {
@@ -196,6 +197,7 @@ final class UsageStore: ObservableObject {
 
     func setGroup(_ group: String, for agent: Agent) { settings.group[agent] = group; saveSettings() }
     func setShape(_ shape: PixelShape) { settings.shape = shape; saveSettings() }
+    func setMenuPalette(_ palette: MenuPalette) { settings.menuPalette = palette; saveSettings() }
     func setMode(_ mode: MenuMode) { settings.mode = mode; saveSettings() }
 
     func togglePinned(_ agent: Agent) {
