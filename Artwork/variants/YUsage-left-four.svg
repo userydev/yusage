@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1024" height="1024" viewBox="0 0 64 64">
+  <title>YUsage</title>
+  <defs>
+    <path id="tile-outline" d="
+      M32 5.5 C44.5 5.5 50.75 5.5 54.625 9.375
+      C58.5 13.25 58.5 19.5 58.5 32
+      C58.5 44.5 58.5 50.75 54.625 54.625
+      C50.75 58.5 44.5 58.5 32 58.5
+      C19.5 58.5 13.25 58.5 9.375 54.625
+      C5.5 50.75 5.5 44.5 5.5 32
+      C5.5 19.5 5.5 13.25 9.375 9.375
+      C13.25 5.5 19.5 5.5 32 5.5 Z"/>
+    <clipPath id="tile-clip"><use xlink:href="#tile-outline"/></clipPath>
+    <path id="quota-segment" d="
+      M17.75 12 H47 A5 5 0 0 1 52 17 V32
+      H47.75 V17 A.75 .75 0 0 0 47 16.25 H17.75 Z"/>
+    <clipPath id="quota-clip"><use xlink:href="#quota-segment"/></clipPath>
+    <path id="star-face" d="
+      M25.5 17.625
+      C27 20.625 28.375 21.875 31.5 23.25
+      C28.375 24.625 27 25.875 25.5 28.875
+      C24 25.875 22.625 24.625 19.5 23.25
+      C22.625 21.875 24 20.625 25.5 17.625 Z"/>
+  </defs>
+
+  <use xlink:href="#tile-outline" fill="#D9D2C4" stroke="#D8D3C8" stroke-width=".22"/>
+  <g clip-path="url(#tile-clip)">
+    <use xlink:href="#tile-outline" transform="translate(-.65 -.95)" fill="#FBF9F3"/>
+  </g>
+
+  <!-- The gray rail makes the entire left turn before the graphite segment begins. -->
+  <rect id="quota-track" x="12.5625" y="12.5625" width="38.875" height="38.875" rx="4.4375"
+        fill="none" stroke="#A4A199" stroke-width="1.125"/>
+  <use xlink:href="#quota-segment" fill="#1D2025"/>
+  <g clip-path="url(#quota-clip)">
+    <use xlink:href="#quota-segment" transform="translate(-.65 -.875)" fill="#33363C"/>
+  </g>
+
+  <!-- Every colored face projects .75 right and 1 down. -->
+  <g id="blue-star" transform="translate(-.375 .625)">
+    <use xlink:href="#star-face" transform="translate(.75 1)" fill="#1D64AD"/>
+    <path fill="#1D64AD" d="
+      M25.5 17.625 C27 20.625 28.375 21.875 31.5 23.25 L32.25 24.25
+      C29.125 22.875 27.75 21.625 26.25 18.625 Z"/>
+    <path fill="#1D64AD" d="
+      M31.5 23.25 C28.375 24.625 27 25.875 25.5 28.875 L26.25 29.875
+      C27.75 26.875 29.125 25.625 32.25 24.25 Z"/>
+    <path fill="#195A9D" d="
+      M25.5 28.875 C24 25.875 22.625 24.625 19.5 23.25 L20.25 24.25
+      C23.375 25.625 24.75 26.875 26.25 29.875 Z"/>
+    <use xlink:href="#star-face" fill="#2683DF"/>
+  </g>
+  <g id="codex">
+    <path fill="#44339A" d="
+      M44.35 20.55 l.75 1 A4.5 4.5 0 0 1 37.9 26.95
+      l-.75 -1 A4.5 4.5 0 0 1 44.35 20.55 Z"/>
+    <circle cx="40.75" cy="23.25" r="4.5" fill="#5C47C4"/>
+  </g>
+  <g id="claude">
+    <path fill="#B75C42" d="M36 28 l.75 1 V37 L36 36 Z"/>
+    <path fill="#A44E38" d="M28 36 H36 l.75 1 H28.75 Z"/>
+    <rect x="28" y="28" width="8" height="8" fill="#D97757"/>
+  </g>
+  <g id="google">
+    <!-- The hole cut through the back wall stays open to the ivory tile. -->
+    <path fill="#247A40" fill-rule="evenodd" d="
+      M27.25 37.75 l.75 1 A5 5 0 0 1 20 44.75 l-.75 -1
+      A5 5 0 0 1 27.25 37.75 Z
+      M26.625 41.75 a2.625 2.625 0 1 0 -5.25 0 a2.625 2.625 0 1 0 5.25 0 Z"/>
+    <circle cx="23.25" cy="40.75" r="3.8125" fill="none" stroke="#34A853" stroke-width="2.375"/>
+  </g>
+</svg>

@@ -5,6 +5,7 @@
     <key>CFBundleName</key><string>YUsage</string>
     <key>CFBundleDisplayName</key><string>YUsage</string>
     <key>CFBundleExecutable</key><string>YUsage</string>
+    <key>CFBundleIconFile</key><string>YUsage.icns</string>
     <key>CFBundleIdentifier</key><string>dev.yusage.macos</string>
     <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
     <key>CFBundlePackageType</key><string>APPL</string>

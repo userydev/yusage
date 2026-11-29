@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="32" height="32" viewBox="0 0 16 16">
+  <title>YUsage</title>
+  <defs>
+    <path id="quota-segment" d="
+      M3.75 1.5 H12.5 A2 2 0 0 1 14.5 3.5 V8
+      H12.875 V3.5 A.375 .375 0 0 0 12.5 3.125 H3.75 Z"/>
+    <clipPath id="quota-clip"><use xlink:href="#quota-segment"/></clipPath>
+    <path id="star-face" d="
+      M6.5 4 Q7 5 8.125 5.5 Q7 6 6.5 7
+      Q6 6 4.875 5.5 Q6 5 6.5 4 Z"/>
+  </defs>
+
+  <rect x=".75" y=".75" width="14.5" height="14.5" rx="2.75"
+        fill="#D9D2C4" stroke="#D8D3C8" stroke-width=".125"/>
+  <rect x=".75" y=".75" width="14.25" height="14.1875" rx="2.6875" fill="#FBF9F3"/>
+  <rect id="quota-track" x="1.8125" y="1.8125" width="12.375" height="12.375" rx="1.6875"
+        fill="none" stroke="#878884" stroke-width=".625"/>
+  <use xlink:href="#quota-segment" fill="#1D2025"/>
+  <g clip-path="url(#quota-clip)">
+    <use xlink:href="#quota-segment" transform="translate(-.1875 -.25)" fill="#33363C"/>
+  </g>
+
+  <g id="blue-star">
+    <use xlink:href="#star-face" transform="translate(.1875 .25)" fill="#1D64AD"/>
+    <use xlink:href="#star-face" fill="#2683DF"/>
+  </g>
+  <g id="codex">
+    <circle cx="10.6875" cy="5.75" r="1.25" fill="#44339A"/>
+    <circle cx="10.5" cy="5.5" r="1.25" fill="#5C47C4"/>
+  </g>
+  <g id="claude">
+    <path fill="#A44E38" d="M7 7 H9 l.1875 .25 V9.25 H7.1875 L7 9 Z"/>
+    <rect x="7" y="7" width="2" height="2" fill="#D97757"/>
+  </g>
+  <g id="google" fill="none" stroke-width=".625">
+    <circle cx="5.1875" cy="11.25" r="1.5625" stroke="#247A40"/>
+    <circle cx="5" cy="11" r="1.5625" stroke="#34A853"/>
+  </g>
+</svg>
