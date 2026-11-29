@@ -114,15 +114,10 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         status.button?.action = #selector(statusItemClicked(_:))
         status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         status.button?.imagePosition = .imageOnly
-        status.button?.setAccessibilityHelp("点按查看剩余额度，可从弹窗或右键菜单打开主窗口。")
+        status.button?.setAccessibilityHelp("点按查看剩余额度。弹窗底部可打开主窗口和快捷设置。")
         popover.delegate = self
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let panelHost = NSHostingController(rootView: MenuQuotaPanel(store: store) { [weak self] in
-            self?.showWorkspace()
-        })
-        panelHost.sizingOptions = [.preferredContentSize]
-        popover.contentViewController = panelHost
         refreshFrontmostApplication()
         updateGlyph()
         changes = store.objectWillChange.sink { [weak self] _ in
@@ -200,9 +195,13 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     @objc private func openWorkspaceFromStatusMenu() { showWorkspace() }
 
     private func showPanel() {
-        guard !popover.isShown, let button = item?.button, button.window != nil,
-              let content = popover.contentViewController else { return }
-        popover.contentSize = content.view.fittingSize
+        guard !popover.isShown, let button = item?.button, button.window != nil else { return }
+        let panelHost = NSHostingController(rootView: MenuQuotaPanel(store: store) { [weak self] in
+            self?.showWorkspace()
+        })
+        panelHost.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = panelHost
+        popover.contentSize = panelHost.view.fittingSize
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         if popover.isShown { startPopoverClickMonitoring() }
     }

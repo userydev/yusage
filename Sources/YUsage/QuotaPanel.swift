@@ -76,21 +76,7 @@ struct QuotaPanel: View {
 
     private var menuSettings: some View {
         Menu {
-            Picker("菜单栏风格", selection: Binding(get: { store.settings.selectedMenuPalette }, set: store.setMenuPalette)) {
-                ForEach(MenuPalette.allCases) { Text($0.name).tag($0) }
-            }
-            PixelShapePicker(store: store)
-            Divider()
-            Picker("菜单栏显示", selection: Binding(get: { store.settings.mode }, set: store.setMode)) {
-                ForEach(MenuMode.allCases) { Text($0.name).tag($0) }
-            }
-            Menu("常驻 Agent") {
-                ForEach(store.activeAgents) { agent in
-                    Button { store.togglePinned(agent) } label: {
-                        Label(agent.name, systemImage: store.settings.pinned.contains(agent) ? "checkmark.square" : "square")
-                    }
-                }
-            }
+            MenuDisplaySettings(store: store)
             Divider()
             Button("发送测试通知") { Task { await store.sendTestNotification() } }
             Button("退出 YUsage") { NSApp.terminate(nil) }
