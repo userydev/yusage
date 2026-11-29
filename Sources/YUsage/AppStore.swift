@@ -76,6 +76,7 @@ final class UsageStore: ObservableObject {
     @Published private(set) var diskIssue = false
     @Published private(set) var lastNotice: UsageNotice?
 
+    let tokenCalendar: TokenCalendarStore
     private let files: UsageFiles
     private let providers: LocalProviders
     private let publicCredits = PublicResetPolling()
@@ -87,6 +88,7 @@ final class UsageStore: ObservableObject {
 
     init(files: UsageFiles = UsageFiles()) {
         self.files = files
+        tokenCalendar = TokenCalendarStore(files: files)
         providers = LocalProviders(files: files)
         quota = files.read(QuotaLedger.self, from: "quota.json") ?? QuotaLedger()
         credit = files.read(CreditLedger.self, from: "credits.json") ?? CreditLedger()

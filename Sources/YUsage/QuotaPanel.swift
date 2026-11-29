@@ -68,7 +68,7 @@ struct QuotaPanel: View {
             .disabled(store.refreshing)
             .help("刷新本机额度").accessibilityLabel(store.refreshing ? "正在读取额度" : "刷新本机额度")
             if close != nil {
-                Button { openWorkspace(.overview) } label: {
+                Button { openWorkspace(.calendar) } label: {
                     Image(systemName: "macwindow").frame(width: 26, height: 26).contentShape(Rectangle())
                 }
                 .help("打开主窗口").accessibilityLabel("打开主窗口")

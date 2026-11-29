@@ -3,14 +3,16 @@ import SwiftUI
 import YUsageCore
 
 enum WorkspaceRoute: Hashable {
-    case overview
+    case calendar, overview
     case account(Agent)
 }
 
 @MainActor
 final class WorkspaceNavigation: ObservableObject {
-    @Published var selection: WorkspaceRoute? = .overview
+    @Published var selection: WorkspaceRoute? = .calendar { didSet { compactSidebar = false } }
     @Published var showsSidebar = true
+    @Published var compactSidebar = false
+    static let compactWidth: CGFloat = 760
 
     func select(_ route: WorkspaceRoute) { selection = route }
 }
@@ -21,28 +23,45 @@ struct WorkspacePanel: View {
     @Environment(\.colorScheme) private var appearance
 
     var body: some View {
-        HSplitView {
-            if navigation.showsSidebar {
-                sidebar.frame(minWidth: 188, idealWidth: 195, maxWidth: 218)
-            }
-            Group {
-                switch navigation.selection {
-                case .account(let agent):
-                    AgentAccountPanel(agent: agent, store: store).id(agent)
-                case .overview, nil:
-                    QuotaPanel(store: store, openWorkspace: navigation.select)
+        GeometryReader { geometry in
+            let compact = geometry.size.width < WorkspaceNavigation.compactWidth
+            ZStack(alignment: .leading) {
+                HSplitView {
+                    if !compact && navigation.showsSidebar { sidebar.frame(minWidth: 188, idealWidth: 195, maxWidth: 218) }
+                    Group {
+                        switch navigation.selection {
+                        case .account(let agent): AgentAccountPanel(agent: agent, store: store).id(agent)
+                        case .overview: QuotaPanel(store: store, openWorkspace: navigation.select)
+                        case .calendar, nil: UsageCalendarPanel(store: store, tokens: store.tokenCalendar)
+                        }
+                    }
+                    .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
+                }
+                if compact && navigation.compactSidebar {
+                    Color.black.opacity(0.15).onTapGesture { navigation.compactSidebar = false }
+                    sidebar.frame(width: 195).background(.regularMaterial).onExitCommand { navigation.compactSidebar = false }
                 }
             }
-            .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
-            .layoutPriority(1)
         }
     }
 
     private var sidebar: some View {
         List(selection: $navigation.selection) {
             HStack(spacing: 8) {
+                Image(systemName: "calendar").frame(width: 18)
+                Text("用量日历")
+            }
+            .tag(WorkspaceRoute.calendar)
+            HStack(spacing: 8) {
                 Image(systemName: "square.grid.3x3").frame(width: 18)
                 Text("额度一览")
+                let unread = store.credit.activity.filter { store.isMonitoring($0.agent) && store.credit.unread.contains($0.id) }.count
+                if unread > 0 {
+                    Spacer()
+                    Text(String(unread)).font(.caption.bold()).monospacedDigit()
+                        .foregroundStyle(.red).accessibilityLabel("\(unread) 条未读发放消息")
+                }
             }
             .tag(WorkspaceRoute.overview)
             Section("Agent 与登录") {

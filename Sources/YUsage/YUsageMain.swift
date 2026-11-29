@@ -188,7 +188,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 
-    private func showWorkspace(_ route: WorkspaceRoute = .overview) {
+    private func showWorkspace(_ route: WorkspaceRoute = .calendar) {
         popover.performClose(nil)
         workspaceNavigation.select(route)
         if workspace == nil {
@@ -230,7 +230,13 @@ private final class UsageApplication: NSObject, NSApplicationDelegate {
         workspace?.makeKeyAndOrderFront(nil)
     }
 
-    @objc private func toggleWorkspaceSidebar() { workspaceNavigation.showsSidebar.toggle() }
+    @objc private func toggleWorkspaceSidebar() {
+        if let workspace, workspace.contentLayoutRect.width < WorkspaceNavigation.compactWidth {
+            workspaceNavigation.compactSidebar.toggle()
+        } else {
+            workspaceNavigation.showsSidebar.toggle()
+        }
+    }
 
     private func visibleAgents(at now: Date) -> [Agent] {
         let eligible = store.activeAgents
