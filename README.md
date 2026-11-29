@@ -65,3 +65,7 @@ Claude Code 显示「待登录」时，在「Agent 与登录」点「授权登�
 当前设计可离线试用。[双窗清单交互原型](docs/research/menu-prototypes/index.html) · [方案与交互说明](docs/research/menu-prototypes/README.md)
 
 项目资料见 [产品范围](docs/product.md)、[Mac 额度工具对比](docs/research/2026-11-28-macos-quota-tools.md) 与 [重置卡发放消息调研](docs/research/2026-11-28-credit-announcements.md)。
+
+## 许可证
+
+[MIT](LICENSE)。内置的 Agent 图标来自 [Lobe Icons](https://github.com/lobehub/lobe-icons)（MIT），各 Agent 的名称和标志归其所有者。应用图标由 `node Artwork/make-icon.cjs` 生成。
