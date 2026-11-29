@@ -5,6 +5,7 @@ struct TokenSample {
     let id: String
     let time: Double
     let tokens: Int64
+    var provisional = false
 }
 
 enum TokenInput: Equatable {
@@ -42,6 +43,16 @@ struct TokenFile {
     let inode: Int64
     let compressed: Bool
 
+    static func inspect(_ url: URL, input: TokenInput, database: Bool) -> Self? {
+        let fm = FileManager.default
+        guard let info = try? fm.attributesOfItem(atPath: url.path), info[.type] as? FileAttributeType == .typeRegular,
+              let bytes = info[.size] as? NSNumber, let stamp = info[.modificationDate] as? Date else { return nil }
+        let wal = database ? try? fm.attributesOfItem(atPath: url.path + "-wal") : nil
+        return Self(url: url, input: input, size: bytes.int64Value + ((wal?[.size] as? NSNumber)?.int64Value ?? 0),
+                    modified: max(stamp, wal?[.modificationDate] as? Date ?? .distantPast).timeIntervalSince1970,
+                    inode: (info[.systemFileNumber] as? NSNumber)?.int64Value ?? 0, compressed: url.pathExtension == "zst")
+    }
+
     static func discover(home: URL, environment: [String: String]) -> [Self] {
         let fm = FileManager.default
         var result: [Self] = []
@@ -51,13 +62,8 @@ struct TokenFile {
             return URL(fileURLWithPath: value, isDirectory: true)
         }
         func add(_ url: URL, _ input: TokenInput, database: Bool = false) {
-            guard paths.insert(url.path).inserted,
-                  let info = try? fm.attributesOfItem(atPath: url.path), info[.type] as? FileAttributeType == .typeRegular,
-                  let bytes = info[.size] as? NSNumber, let stamp = info[.modificationDate] as? Date else { return }
-            let wal = database ? try? fm.attributesOfItem(atPath: url.path + "-wal") : nil
-            result.append(Self(url: url, input: input, size: bytes.int64Value + ((wal?[.size] as? NSNumber)?.int64Value ?? 0),
-                               modified: max(stamp, wal?[.modificationDate] as? Date ?? .distantPast).timeIntervalSince1970,
-                               inode: (info[.systemFileNumber] as? NSNumber)?.int64Value ?? 0, compressed: url.pathExtension == "zst"))
+            guard paths.insert(url.path).inserted, let file = inspect(url, input: input, database: database) else { return }
+            result.append(file)
         }
         func walk(_ dir: URL, _ input: TokenInput, matches: (String) -> Bool) {
             guard let entries = fm.enumerator(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return }
@@ -164,7 +170,13 @@ final class TokenLogParser {
                       let previous = legacyTotal, let total = info.total_token_usage?.total_tokens, total >= 0, total != previous {
                 let delta = previous > 0 && total > previous ? total - previous : info.last_token_usage?.total_tokens ?? total
                 legacyTotal = total
-                append("legacy-\(row.timestamp)-\(total)", row.timestamp, delta)
+                guard delta > 0, let time = date(row.timestamp) else { return }
+                if let id = p.response_id, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // The authoritative record can arrive in another import or a fork.
+                    samples.append(TokenSample(id: id, time: time, tokens: delta, provisional: true))
+                } else {
+                    samples.append(TokenSample(id: "legacy-\(row.timestamp)-\(total)", time: time, tokens: delta))
+                }
             }
         case .claude:
             guard let row = try? json.decode(ClaudeLine.self, from: data), row.type == "assistant",

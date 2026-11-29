@@ -1,0 +1,66 @@
+import Foundation
+import XCTest
+@testable import YUsage
+import YUsageCore
+
+final class RefreshQueueTests: XCTestCase {
+    @MainActor
+    func testQueuedMonitoringProbeSkipsAgentPausedBeforeDequeue() async {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = UsageFiles(directory: root)
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let store = UsageStore(files: files) { agent in
+            if agent == .codex {
+                started.continuation.finish()
+                for await _ in release.stream {}
+                return ProbeReport()
+            }
+            XCTFail("Unexpected probe for paused agent: \(agent)")
+            return ProbeReport(reading: QuotaReading(agent: agent, account: "test", source: .claudeCLI,
+                                                     capturedAt: .now, groups: []))
+        }
+        store.setMonitoring(false, for: .claude)
+        let current = Task { await store.refresh(agent: .codex) }
+        for await _ in started.stream {}
+        store.setMonitoring(true, for: .claude)
+        await store.refresh(agent: .claude, monitoringOnly: true)
+        store.setMonitoring(false, for: .claude)
+        release.continuation.finish()
+        await current.value
+
+        XCTAssertNil(store.quota.readings[.claude])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("quota.json").path))
+    }
+
+    func testManualRecheckSurvivesMergingWithMonitoringRequest() throws {
+        var queue = RefreshQueue()
+        XCTAssertTrue(queue.begin(agents: [.codex], forceCredits: false))
+        XCTAssertFalse(queue.begin(agents: [.claude, .grok], forceCredits: false))
+        XCTAssertFalse(queue.begin(agents: [.claude], forceCredits: false, manual: true))
+        queue.finishProbe(.codex)
+        queue.advance()
+
+        let request = try XCTUnwrap(queue.active)
+        XCTAssertTrue(request.shouldProbe(.claude, monitoring: false))
+        XCTAssertFalse(request.shouldProbe(.grok, monitoring: false))
+    }
+
+    func testWakeRequeuesOnlyFinishedAgentAndPreservesForcedCredits() throws {
+        var queue = RefreshQueue()
+        XCTAssertTrue(queue.begin(agents: [.codex, .claude], forceCredits: false))
+        queue.finishProbe(.codex)
+        XCTAssertFalse(queue.begin(agents: [.codex, .claude], forceCredits: true))
+        XCTAssertFalse(queue.begin(agents: [.codex, .claude], forceCredits: false))
+        queue.finishProbe(.claude)
+        queue.advance()
+
+        let request = try XCTUnwrap(queue.active)
+        XCTAssertEqual(request.agents, [.codex])
+        XCTAssertTrue(request.forceCredits)
+        queue.finishProbe(.codex)
+        queue.advance()
+        XCTAssertNil(queue.active)
+    }
+}

@@ -21,7 +21,11 @@ sh scripts/build-app.sh
 open .build/YUsage.app
 ```
 
-需要 macOS 14 或以上及 Swift 6 工具链。构建在本机生成带临时签名的 `.app`。点菜单栏图标查看各 Agent 的剩余额度。弹窗底部的窗口图标打开主窗口，齿轮图标打开快捷设置，可调整菜单栏风格、全局像素形状、显示模式和常驻 Agent。点面板外收起，右键菜单栏图标可打开主窗口或退出。主窗口的额度一览齿轮菜单也可测试通知。
+- **运行要求**：macOS 14.0 或以上。
+- **构建要求**：Swift 6 工具链及 macOS 命令行工具（`iconutil`、`codesign`）。若通过 Xcode 16 安装工具链与 SDK，构建机需 macOS 14.5 或以上；macOS 14.0–14.4 需改用独立 Swift 6 工具链（如 [Swift.org 工具链](https://www.swift.org/install/macos/)）配合现有 SDK。
+- **图标生成**：常规打包直接使用仓库自带的 `Artwork/YUsage.iconset` PNG，不需要 Node.js 或浏览器。仅在重新生成 `Artwork/YUsage.iconset` 内的 PNG 时，才需要 Node.js、Playwright（`playwright` 或 `playwright-core`）与配套 Chromium（在干净检出中先运行 `npm install --no-save playwright && npx playwright install chromium`，或用环境变量 `PLAYWRIGHT_MODULE` 指向已安装的模块路径并确保配套 Chromium 就绪，再执行 `node Artwork/make-icon.cjs`）；`node Artwork/make-icon.cjs --svg` 仅需 Node.js。
+
+构建在本机生成带临时签名的 `.app`。点菜单栏图标查看各 Agent 的剩余额度。弹窗底部的窗口图标打开主窗口，齿轮图标打开快捷设置，可调整菜单栏风格、全局像素形状、显示模式和常驻 Agent。点面板外收起，右键菜单栏图标可打开主窗口或退出。主窗口的额度一览齿轮菜单也可测试通知。
 
 ## 本机数据
 
@@ -68,4 +72,8 @@ Claude Code 显示「待登录」时，在「Agent 与登录」点「授权登�
 
 ## 许可证
 
-[MIT](LICENSE)。内置的 Agent 图标来自 [Lobe Icons](https://github.com/lobehub/lobe-icons)（MIT），各 Agent 的名称和标志归其所有者。应用图标由 `node Artwork/make-icon.cjs` 生成。
+- **YUsage**：[MIT](LICENSE)（打包脚本会一并复制到 `.app/Contents/Resources/LICENSE.txt`）。
+- **zstd 与 xxHash**：`libzstd` 1.6.0 采用 BSD 许可，详见 [scripts/licenses/zstd.txt](scripts/licenses/zstd.txt)；其 `lib/common/xxhash.*` 所含 xxHash 的上游署名（Yann Collet - Meta Platforms, Inc）与 BSD 条款见 [scripts/licenses/xxhash.txt](scripts/licenses/xxhash.txt)。
+- **Agent 图标**：内置的 Agent 图标来自 [Lobe Icons](https://github.com/lobehub/lobe-icons)（MIT），各 Agent 的名称和标志归其各自所有者。
+- **原型素材（`docs/research/menu-prototypes/`）**：`docs/research/menu-prototypes/assets/` 附带原型使用的第三方素材许可，包括 RunCat365（Apache 2.0，[RunCat365-LICENSE.txt](docs/research/menu-prototypes/assets/RunCat365-LICENSE.txt)）和 Lucide（ISC，[Lucide-LICENSE.txt](docs/research/menu-prototypes/assets/Lucide-LICENSE.txt)）。
+- **应用图标**：由 `node Artwork/make-icon.cjs` 生成（常规打包直接使用仓库内已有 PNG）。

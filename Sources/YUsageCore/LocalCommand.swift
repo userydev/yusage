@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 enum LocalCommand {
     enum Mode: Sendable {
@@ -42,17 +43,48 @@ enum LocalCommand {
         _ executable: URL, _ arguments: [String], mode: Mode = .output, timeout: Double = 15,
         allowedExitCodes: Set<Int32> = [0]
     ) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                continuation.resume(with: Result {
-                    try execute(executable, arguments, mode: mode, timeout: timeout, allowedExitCodes: allowedExitCodes)
-                })
+        let deadline = Deadline(end: ProcessInfo.processInfo.systemUptime + timeout)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(with: Result {
+                        try execute(executable, arguments, mode: mode, deadline: deadline, allowedExitCodes: allowedExitCodes)
+                    })
+                }
+            }
+        } onCancel: {
+            deadline.cancelled.withLock { $0 = true }
+        }
+    }
+
+    private struct Deadline: Sendable {
+        let end: TimeInterval
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+
+        func remaining() throws -> TimeInterval {
+            if cancelled.withLock({ $0 }) { throw CancellationError() }
+            let time = end - ProcessInfo.processInfo.systemUptime
+            guard time > 0 else { throw ProbeIssue.timedOut }
+            return time
+        }
+
+        func wait(_ fd: Int32, for events: Int16) throws {
+            while true {
+                // Periodically check for cancellation even when the pipe is idle.
+                let milliseconds = Int32(ceil(min(try remaining(), 0.1) * 1_000))
+                var event = pollfd(fd: fd, events: events, revents: 0)
+                let ready = poll(&event, 1, milliseconds)
+                if ready > 0 {
+                    _ = try remaining()
+                    return
+                }
+                if ready < 0, errno != EINTR { throw ProbeIssue.unavailable }
             }
         }
     }
 
     private static func execute(
-        _ url: URL, _ arguments: [String], mode: Mode, timeout: Double, allowedExitCodes: Set<Int32>
+        _ url: URL, _ arguments: [String], mode: Mode, deadline: Deadline, allowedExitCodes: Set<Int32>
     ) throws -> Data {
         let process = Process()
         process.executableURL = url
@@ -70,6 +102,7 @@ enum LocalCommand {
         process.standardOutput = stdout
         process.standardInput = stdin.map { $0 as Any } ?? FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
+        _ = try deadline.remaining()
         try process.run()
         try? stdout.fileHandleForWriting.close()
         try? stdin?.fileHandleForReading.close()
@@ -84,28 +117,28 @@ enum LocalCommand {
         }
 
         if let stdin, let initialize {
-            _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-            try write(initialize, to: stdin)
+            let fd = stdin.fileHandleForWriting.fileDescriptor
+            guard fcntl(fd, F_SETNOSIGPIPE, 1) != -1 else { throw ProbeIssue.unavailable }
+            try setNonblocking(fd)
+            try write(initialize, to: fd, deadline: deadline)
         }
 
         let fd = stdout.fileHandleForReading.fileDescriptor
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        try setNonblocking(fd)
+        var initialized = false
         var accumulator = Data()
         var buffer = [UInt8](repeating: 0, count: 16_384)
         while true {
-            let time = deadline - ProcessInfo.processInfo.systemUptime
-            guard time > 0 else { throw ProbeIssue.timedOut }
-            var event = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-            let ready = poll(&event, 1, Int32(time * 1_000))
-            if ready == -1, errno == EINTR { continue }
-            guard ready > 0 else { throw ready == 0 ? ProbeIssue.timedOut : ProbeIssue.unavailable }
+            try deadline.wait(fd, for: Int16(POLLIN))
             let count = buffer.withUnsafeMutableBytes { Darwin.read(fd, $0.baseAddress, $0.count) }
-            if count < 0, errno == EINTR { continue }
+            if count < 0, errno == EINTR || errno == EAGAIN { continue }
             guard count >= 0 else { throw ProbeIssue.unavailable }
             if count == 0 {
                 guard mode == .output, !accumulator.isEmpty else { throw ProbeIssue.unavailable }
-                while process.isRunning, ProcessInfo.processInfo.systemUptime < deadline { usleep(20_000) }
-                guard !process.isRunning else { throw ProbeIssue.timedOut }
+                while process.isRunning {
+                    _ = try deadline.remaining()
+                    usleep(20_000)
+                }
                 guard process.terminationReason == .exit, allowedExitCodes.contains(process.terminationStatus)
                 else { throw ProbeIssue.unavailable }
                 return accumulator
@@ -118,9 +151,12 @@ enum LocalCommand {
                 accumulator.removeSubrange(...lineEnd)
                 guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                       let id = object["id"] as? Int else { continue }
-                if id == 1 {
+                if id == 1, !initialized {
                     guard object["result"] != nil else { throw ProbeIssue.invalidResponse }
-                    for request in mode.requests { try write(request, to: stdin) }
+                    initialized = true
+                    for request in mode.requests {
+                        try write(request, to: stdin.fileHandleForWriting.fileDescriptor, deadline: deadline)
+                    }
                 } else if id == 2 {
                     return line
                 }
@@ -128,7 +164,22 @@ enum LocalCommand {
         }
     }
 
-    private static func write(_ line: String, to pipe: Pipe) throws {
-        try pipe.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
+    private static func setNonblocking(_ fd: Int32) throws {
+        let flags = fcntl(fd, F_GETFL)
+        guard flags != -1, fcntl(fd, F_SETFL, flags | O_NONBLOCK) != -1 else { throw ProbeIssue.unavailable }
+    }
+
+    private static func write(_ line: String, to fd: Int32, deadline: Deadline) throws {
+        try Data((line + "\n").utf8).withUnsafeBytes { bytes in
+            guard let base = bytes.baseAddress else { return }
+            var offset = 0
+            while offset < bytes.count {
+                try deadline.wait(fd, for: Int16(POLLOUT))
+                let count = Darwin.write(fd, base.advanced(by: offset), bytes.count - offset)
+                if count < 0, errno == EINTR || errno == EAGAIN { continue }
+                guard count > 0 else { throw ProbeIssue.unavailable }
+                offset += count
+            }
+        }
     }
 }

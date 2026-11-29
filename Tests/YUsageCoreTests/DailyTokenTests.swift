@@ -37,8 +37,9 @@ final class DailyTokenTests: XCTestCase {
         #"{"timestamp":"\#(stamp(day))","type":"token_usage_record","payload":{"response_id":"\#(id)","usage":{"total_tokens":\#(tokens)}}}"# + "\n"
     }
 
-    private func status(day: Int, last: Int, total: Int) -> String {
-        #"{"timestamp":"\#(stamp(day))","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":\#(last)},"total_token_usage":{"total_tokens":\#(total)}}}}"# + "\n"
+    private func status(day: Int, last: Int, total: Int, id: String? = nil) -> String {
+        let identity = id.map { "\"response_id\":\"\($0)\"," } ?? ""
+        return #"{"timestamp":"\#(stamp(day))","type":"event_msg","payload":{\#(identity)"type":"token_count","info":{"last_token_usage":{"total_tokens":\#(last)},"total_token_usage":{"total_tokens":\#(total)}}}}"# + "\n"
     }
 
     func testCodexCountsResponsesOnceAcrossForksAndAppendsEvenWhenStatusTotalsLag() async throws {
@@ -61,6 +62,134 @@ final class DailyTokenTests: XCTestCase {
         XCTAssertEqual(complete.days["2024-05-12"], [.codex: 14])
         let unchanged = try await index.refresh { _ in }
         XCTAssertEqual(complete.days, unchanged.days)
+    }
+
+    func testCodexReconcilesStatusBeforeResponseInFileAndAcrossRefreshes() async throws {
+        for split in [false, true] {
+            let home = try folder(), directory = home.appending(path: "index")
+            let index = DailyTokenIndex(directory: directory, home: home, environment: [:])
+            // Equal usage on a different day is a separate response.
+            let text = status(day: 10, last: 7, total: 13) + status(day: 11, last: 7, total: 20, id: "shared")
+            let file = try write(text, in: home, at: ".codex/sessions/rollout-active.jsonl")
+            if split {
+                let initial = try await index.refresh { _ in }
+                XCTAssertEqual(initial.days["2024-05-11"], [.codex: 7])
+            }
+            try append(response("shared", day: 11, tokens: 7) + status(day: 11, last: 7, total: 20), to: file)
+            try write(response("shared", day: 11, tokens: 7), in: home, at: ".codex/archived_sessions/rollout-copy.jsonl")
+            let snapshot = try await DailyTokenIndex(directory: directory, home: home, environment: [:]).refresh { _ in }
+            XCTAssertEqual(snapshot.unreadable, 0)
+            XCTAssertEqual(snapshot.days, ["2024-05-10": [.codex: 7], "2024-05-11": [.codex: 7]])
+        }
+    }
+
+    func testExistingCodexIndexReconcilesPreviouslyCountedEcho() async throws {
+        let home = try folder(), directory = home.appending(path: "index")
+        let index = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        try write(status(day: 10, last: 7, total: 13, id: "shared") + response("shared", day: 10, tokens: 7),
+                  in: home, at: ".codex/sessions/rollout-active.jsonl")
+        _ = try await index.refresh { _ in }
+        do {
+            var db: OpaquePointer?
+            XCTAssertEqual(sqlite3_open(directory.appending(path: "daily-tokens.sqlite").path, &db), SQLITE_OK)
+            defer { sqlite3_close(db) }
+            let sql = """
+                ALTER TABLE samples DROP COLUMN provisional;
+                INSERT INTO samples SELECT file_id, 'legacy-duplicate', stamp, tokens FROM samples WHERE key='shared';
+                PRAGMA user_version=2;
+                """
+            XCTAssertEqual(sqlite3_exec(db, sql, nil, nil, nil), SQLITE_OK)
+        }
+        let repaired = try await index.refresh { _ in }
+        XCTAssertEqual(repaired.unreadable, 0)
+        XCTAssertEqual(repaired.days, ["2024-05-10": [.codex: 7]])
+    }
+
+    func testCodexFormatTransitionUsesResponseIDWhenPresent() async throws {
+        let home = try folder()
+        // Identical time and size with a different ID represents another response.
+        try write(status(day: 10, last: 7, total: 13, id: "first") + response("second", day: 10, tokens: 7),
+                  in: home, at: ".codex/sessions/rollout-distinct.jsonl")
+        let index = DailyTokenIndex(directory: home.appending(path: "index"), home: home, environment: [:])
+        let distinct = try await index.refresh { _ in }
+        XCTAssertEqual(distinct.days, ["2024-05-10": [.codex: 14]])
+        // An explicit match remains authoritative even if the response row was written later.
+        try write(status(day: 10, last: 7, total: 13, id: "delayed") + response("delayed", day: 11, tokens: 7),
+                  in: home, at: ".codex/sessions/rollout-delayed.jsonl")
+        let delayed = try await index.refresh { _ in }
+        XCTAssertEqual(delayed.days, ["2024-05-10": [.codex: 14], "2024-05-11": [.codex: 7]])
+    }
+
+    func testCodexKeepsIndependentEqualUsageWithoutResponseID() async throws {
+        let home = try folder()
+        let log = status(day: 10, last: 7, total: 13) + response("second", day: 10, tokens: 7)
+        try write(log, in: home, at: ".codex/sessions/rollout-independent.jsonl")
+        let index = DailyTokenIndex(directory: home.appending(path: "index"), home: home, environment: [:])
+        let snapshot = try await index.refresh { _ in }
+        XCTAssertEqual(snapshot.unreadable, 0)
+        XCTAssertEqual(snapshot.days, ["2024-05-10": [.codex: 14]])
+    }
+
+    func testCodexReconcilesNonadjacentIDsAcrossAppendsAndForks() async throws {
+        let home = try folder()
+        let index = DailyTokenIndex(directory: home.appending(path: "index"), home: home, environment: [:])
+        let statuses = status(day: 10, last: 7, total: 13, id: "a") +
+            status(day: 10, last: 5, total: 18, id: "b") + status(day: 10, last: 3, total: 21)
+        let active = try write(statuses, in: home, at: ".codex/sessions/rollout-active.jsonl")
+        try write(statuses, in: home, at: ".codex/archived_sessions/rollout-fork.jsonl")
+        let initial = try await index.refresh { _ in }
+        XCTAssertEqual(initial.days, ["2024-05-10": [.codex: 15]])
+        try append(response("a", day: 11, tokens: 4), to: active)
+        let first = try await index.refresh { _ in }
+        XCTAssertEqual(first.days, ["2024-05-10": [.codex: 8], "2024-05-11": [.codex: 4]])
+        try append(response("b", day: 12, tokens: 6), to: active)
+        let second = try await index.refresh { _ in }
+        XCTAssertEqual(second.days, ["2024-05-10": [.codex: 3], "2024-05-11": [.codex: 4], "2024-05-12": [.codex: 6]])
+    }
+
+    func testFirstRefreshGateTimesOutWithoutPeer() async {
+        let gate = FirstRefreshGate()
+        let synchronized = await gate.waitForBoth(timeout: .milliseconds(30))
+        XCTAssertFalse(synchronized)
+    }
+
+    func testConcurrentIndexesKeepSamplesAttachedToTheirSource() async throws {
+        let home = try folder(), directory = home.appending(path: "index")
+        let a = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        let b = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        _ = try await a.refresh { _ in }
+        let first = response("first", day: 10, tokens: 3)
+        let second = response("second", day: 11, tokens: 7)
+        try write(String(repeating: first, count: 512), in: home, at: ".codex/sessions/rollout-first.jsonl")
+        try write(String(repeating: second, count: 512), in: home, at: ".codex/sessions/rollout-second.jsonl")
+        let gate = FirstRefreshGate()
+        let report: @Sendable (DailyTokenSnapshot) async -> Void = { snapshot in
+            if snapshot.indexed == 0 {
+                let synchronized = await gate.waitForBoth()
+                XCTAssertTrue(synchronized, "The second refresh did not reach the initial snapshot")
+            }
+        }
+        async let left = a.refresh(report: report)
+        async let right = b.refresh(report: report)
+        let results = try await (left, right)
+        for snapshot in [results.0, results.1] {
+            XCTAssertEqual(snapshot.unreadable, 0)
+            XCTAssertEqual(snapshot.days, ["2024-05-10": [.codex: 3], "2024-05-11": [.codex: 7]])
+        }
+        // Totals deduplicate by key, so also check the physical ownership of every row.
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(directory.appending(path: "daily-tokens.sqlite").path, &db, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        let sql = """
+            SELECT COUNT(*), COUNT(CASE WHEN sources.path LIKE '%/rollout-' || samples.key || '.jsonl' THEN 1 END)
+            FROM samples LEFT JOIN sources ON sources.id=samples.file_id
+            """
+        XCTAssertEqual(sqlite3_prepare_v2(db, sql, -1, &statement, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW)
+        XCTAssertEqual(sqlite3_column_int(statement, 0), 2)
+        XCTAssertEqual(sqlite3_column_int(statement, 1), 2)
     }
 
     func testLegacyCodexDeltaAndRewrittenSource() async throws {
@@ -207,5 +336,22 @@ final class DailyTokenTests: XCTestCase {
         var ledger = try JSONDecoder().decode(QuotaLedger.self, from: Data(legacy.utf8))
         ledger.seed([], now: Date(timeIntervalSince1970: when + 40 * 86_400))
         XCTAssertEqual(ledger.calendarResets(now: .now).map(\.time), [Date(timeIntervalSince1970: when)])
+    }
+}
+
+// Release both refreshes only after each has discovered the files and read the initial totals.
+private actor FirstRefreshGate {
+    private var arrivals = 0
+
+    func waitForBoth(timeout: Duration = .seconds(5)) async -> Bool {
+        arrivals += 1
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while arrivals < 2 {
+            guard !Task.isCancelled, clock.now < deadline else { return false }
+            do { try await clock.sleep(until: min(deadline, clock.now.advanced(by: .milliseconds(10)))) }
+            catch { return false }
+        }
+        return true
     }
 }

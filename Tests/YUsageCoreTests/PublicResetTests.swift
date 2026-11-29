@@ -284,6 +284,38 @@ final class PublicResetTests: XCTestCase {
         XCTAssertTrue(ledger.activity.allSatisfy { $0.sourceURL?.host == "x.com" })
     }
 
+    func testPollingEnforcesInclusiveBodyLimitAcrossChunksWithoutContentLength() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ChunkedPublicFeed.self]
+        let polling = PublicResetPolling(configuration: configuration)
+        XCTAssertEqual(configuration.timeoutIntervalForResource, 12)
+
+        let completed = expectation(description: "Oversized feed is rejected before EOF")
+        let task = Task {
+            let report = await polling.poll(agents: [.antigravity], now: Date())
+            XCTAssertEqual(report.issues, [.geminiReset: "响应超过 1 MB"])
+            completed.fulfill()
+        }
+        defer { task.cancel() }
+        await fulfillment(of: [completed], timeout: 15)
+    }
+
+    func testRetryAfterSecondsAndHTTPDatesAreCappedAtOneHour() async throws {
+        let now = try time("2026-11-26T08:00:00Z")
+        for (status, header) in [(429, "31536000"), (429, String(repeating: "9", count: 32)),
+                                 (503, "Fri, 26 Nov 2027 08:00:00 GMT")] {
+            let transport = MockPublicFeeds([.claudeDevs: [
+                .http(status, headers: ["Retry-After": header]), .http(200, fixture: try fixture("claudedevs.json"))
+            ]])
+            let polling = PublicResetPolling { request in try await transport.fetch(request) }
+            _ = await polling.poll(agents: [.claude], now: now)
+            let early = await polling.poll(agents: [.claude], now: now.addingTimeInterval(3_599))
+            XCTAssertEqual(early.issues[.claudeDevs], "HTTP \(status)", header)
+            let due = await polling.poll(agents: [.claude], now: now.addingTimeInterval(3_600))
+            XCTAssertTrue(due.failed.isEmpty, header)
+        }
+    }
+
     func testMalformedAndUnavailableSourcesBackOffWithoutReplayingOldCache() async throws {
         let now = try time("2026-11-26T08:00:00Z")
         let transport = MockPublicFeeds([
@@ -304,6 +336,28 @@ final class PublicResetTests: XCTestCase {
         let later = await polling.poll(agents: [.antigravity], now: now.addingTimeInterval(86_400))
         XCTAssertTrue(later.leads.isEmpty)
     }
+}
+
+private final class ChunkedPublicFeed: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)
+        else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        let prefix = Data(#"{"code":200,"results":[]}"#.utf8)
+        client?.urlProtocol(self, didLoad: prefix)
+        client?.urlProtocol(self, didLoad: Data(repeating: 32, count: 1_000_000 - prefix.count))
+        if url == PublicResetSource.geminiReset.feedURL {
+            client?.urlProtocol(self, didLoad: Data([32]))
+            return // Leave the response open until the consumer cancels.
+        }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 private actor MockPublicFeeds {

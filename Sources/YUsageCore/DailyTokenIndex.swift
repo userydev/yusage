@@ -64,15 +64,20 @@ private final class SQL {
     func add(_ samples: [TokenSample], to fileID: Int64) throws {
         guard !samples.isEmpty else { return }
         let sql = """
-            INSERT INTO samples(file_id,key,stamp,tokens) VALUES(?,?,?,?)
-            ON CONFLICT(file_id,key) DO UPDATE SET stamp=MIN(stamp,excluded.stamp), tokens=MAX(tokens,excluded.tokens)
+            INSERT INTO samples(file_id,key,stamp,tokens,provisional) VALUES(?,?,?,?,?)
+            ON CONFLICT(file_id,key) DO UPDATE SET
+                stamp=CASE WHEN excluded.provisional < provisional THEN excluded.stamp ELSE MIN(stamp,excluded.stamp) END,
+                tokens=CASE WHEN excluded.provisional < provisional THEN excluded.tokens ELSE MAX(tokens,excluded.tokens) END,
+                provisional=excluded.provisional
+            WHERE excluded.provisional <= provisional
             """
         var statement: OpaquePointer?
         let code = sqlite3_prepare_v2(db, sql, -1, &statement, nil)
         guard code == SQLITE_OK, let statement else { throw IndexError.sqlite(code) }
         defer { sqlite3_finalize(statement) }
         for sample in samples {
-            try bind([.integer(fileID), .text(sample.id), .real(sample.time), .integer(sample.tokens)], to: statement)
+            try bind([.integer(fileID), .text(sample.id), .real(sample.time), .integer(sample.tokens),
+                      .integer(sample.provisional ? 1 : 0)], to: statement)
             let next = sqlite3_step(statement)
             guard next == SQLITE_DONE else { throw IndexError.sqlite(next) }
             sqlite3_reset(statement)
@@ -80,11 +85,15 @@ private final class SQL {
     }
 }
 
-private struct IndexedFile {
+private struct IndexedFile: Equatable {
     let id, size, inode, offset: Int64
     let legacyTotal: Int64?
     let modified: Double
     let tail: String
+
+    func matches(_ file: TokenFile) -> Bool {
+        size == file.size && modified == file.modified && inode == file.inode
+    }
 }
 
 public actor DailyTokenIndex {
@@ -116,17 +125,27 @@ public actor DailyTokenIndex {
             """)
         var version: Int32 = 0
         try db.run("PRAGMA user_version") { version = sqlite3_column_int($0, 0) }
-        if version == 0 {
+        if version < 3 {
             try db.run("BEGIN IMMEDIATE")
             do {
-                try db.run("UPDATE sources SET modified=-1,offset=0,tail='' WHERE agent IN ('codex','claude','kimi')")
-                try db.run("PRAGMA user_version=1")
+                try db.run("PRAGMA user_version") { version = sqlite3_column_int($0, 0) }
+                if version == 0 {
+                    try db.run("UPDATE sources SET modified=-1,offset=0,tail='' WHERE agent IN ('claude','kimi')")
+                }
+                if version < 3 {
+                    try db.run("ALTER TABLE samples ADD COLUMN provisional INTEGER NOT NULL DEFAULT 0")
+                    // Rebuild Codex rows created with timestamp-based reconciliation.
+                    try db.run("UPDATE sources SET modified=-1,offset=0,tail='' WHERE agent='codex'")
+                    try db.run("PRAGMA user_version=3")
+                }
                 try db.run("COMMIT")
             } catch {
                 try? db.run("ROLLBACK")
                 throw error
             }
         }
+        var dataVersion: Int64 = 0
+        try db.run("PRAGMA data_version") { dataVersion = sqlite3_column_int64($0, 0) }
         var snapshot = DailyTokenSnapshot()
         snapshot.days = try totals(db)
         let files = TokenFile.discover(home: home, environment: environment)
@@ -146,6 +165,8 @@ public actor DailyTokenIndex {
                 lastReport = .now
             }
         }
+        // Another connection may have imported every file since our first totals query.
+        try db.run("PRAGMA data_version") { if sqlite3_column_int64($0, 0) != dataVersion { changed = true } }
         if changed { snapshot.days = try totals(db) }
         return snapshot
     }
@@ -154,7 +175,9 @@ public actor DailyTokenIndex {
         var days: [String: [Agent: Int64]] = [:]
         try db.run("""
             SELECT date(first_seen,'unixepoch','localtime'),agent,SUM(n) FROM (
-                SELECT MIN(stamp) AS first_seen, MAX(tokens) AS n, sources.agent AS agent FROM samples
+                SELECT COALESCE(MIN(stamp) FILTER (WHERE provisional=0), MIN(stamp)) AS first_seen,
+                       COALESCE(MAX(tokens) FILTER (WHERE provisional=0), MAX(tokens)) AS n, sources.agent AS agent
+                FROM samples
                 JOIN sources ON sources.id = samples.file_id GROUP BY sources.agent, samples.key
             ) GROUP BY 1,2
             """) { row in
@@ -174,7 +197,7 @@ public actor DailyTokenIndex {
         return Data(SHA256.hash(data: data)).base64EncodedString()
     }
 
-    private func index(_ file: TokenFile, in db: SQL) throws -> Bool {
+    private func checkpoint(_ file: TokenFile, in db: SQL) throws -> IndexedFile? {
         var old: IndexedFile?
         try db.run("SELECT id,size,modified,inode,offset,previous,tail FROM sources WHERE path=?", [.text(file.url.path)]) { row in
             old = IndexedFile(id: sqlite3_column_int64(row, 0), size: sqlite3_column_int64(row, 1),
@@ -182,7 +205,27 @@ public actor DailyTokenIndex {
                               legacyTotal: sqlite3_column_type(row, 5) == SQLITE_NULL ? nil : sqlite3_column_int64(row, 5),
                               modified: sqlite3_column_double(row, 2), tail: SQL.text(row, 6))
         }
-        if let old, old.size == file.size, old.modified == file.modified, old.inode == file.inode { return false }
+        return old
+    }
+
+    private func index(_ discovered: TokenFile, in db: SQL) throws -> Bool {
+        var file = discovered
+        while true {
+            try Task.checkCancellation()
+            let old = try checkpoint(file, in: db)
+            if old?.matches(file) == true { return false }
+            let database = file.input.logFormat == nil && file.input != .grok
+            guard let current = TokenFile.inspect(file.url, input: file.input, database: database) else {
+                throw CocoaError(.fileReadNoSuchFile)
+            }
+            file = current
+            if let result = try index(file, after: old, in: db) { return result }
+            // A concurrent import changed the checkpoint while this file was being parsed.
+        }
+    }
+
+    private func index(_ file: TokenFile, after old: IndexedFile?, in db: SQL) throws -> Bool? {
+        if old?.matches(file) == true { return false }
         let appendOnly = !file.compressed && [.codex, .claude, .kimi].contains(file.input)
         let append = old.map { appendOnly && $0.inode == file.inode && $0.size < file.size && $0.offset <= file.size &&
             !$0.tail.isEmpty && $0.tail == fingerprint(file.url, size: $0.size) } ?? false
@@ -200,13 +243,20 @@ public actor DailyTokenIndex {
         let tail = appendOnly ? fingerprint(file.url, size: file.size) : ""
         try db.run("BEGIN IMMEDIATE")
         do {
+            guard try checkpoint(file, in: db) == old else {
+                try db.run("ROLLBACK")
+                return nil
+            }
+            var sourceID: Int64?
             try db.run("""
                 INSERT INTO sources(path,agent,size,modified,inode,offset,previous,tail) VALUES(?,?,?,?,?,?,?,?)
                 ON CONFLICT(path) DO UPDATE SET size=excluded.size,modified=excluded.modified,inode=excluded.inode,
-                offset=excluded.offset,previous=excluded.previous,tail=excluded.tail
+                offset=excluded.offset,previous=excluded.previous,tail=excluded.tail RETURNING id
                 """, [.text(file.url.path), .text(file.input.agent.rawValue), .integer(file.size), .real(file.modified),
-                      .integer(file.inode), .integer(offset), parser.legacyTotal.map(SQLValue.integer) ?? .null, .text(tail)])
-            let fileID = old?.id ?? sqlite3_last_insert_rowid(db.db)
+                      .integer(file.inode), .integer(offset), parser.legacyTotal.map(SQLValue.integer) ?? .null, .text(tail)]) {
+                sourceID = sqlite3_column_int64($0, 0)
+            }
+            guard let fileID = sourceID else { throw IndexError.sqlite(SQLITE_ERROR) }
             if old != nil && !append { try db.run("DELETE FROM samples WHERE file_id=?", [.integer(fileID)]) }
             try db.add(samples, to: fileID)
             try db.run("COMMIT")

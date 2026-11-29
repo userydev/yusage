@@ -1,5 +1,15 @@
 import Foundation
 
+struct QuotaAccountID: Decodable {
+    let hash: String?
+
+    init(from decoder: Decoder) throws {
+        let field = try decoder.singleValueContainer()
+        let id = (try? field.decode(String.self))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        hash = id.flatMap { $0.isEmpty ? nil : opaqueID($0) }
+    }
+}
+
 enum ProviderDecoders {
     static func codex(_ data: Data, at date: Date) throws -> ProbeReport {
         let result = try JSONDecoder().decode(CodexReply.self, from: data).result
@@ -63,7 +73,8 @@ enum ProviderDecoders {
             }.sorted().first ?? group.name
             return QuotaGroup(id: key, name: group.name, windows: windows)
         }
-        return report(agent: .antigravity, account: "local-agy", source: .antigravityCLI, at: date, groups: groups)
+        let account = payload.payload.accountID?.hash ?? "local-agy"
+        return report(agent: .antigravity, account: account, source: .antigravityCLI, at: date, groups: groups)
     }
 
     static func antigravityCredits(_ data: Data, at date: Date) throws -> CreditReading {
@@ -83,17 +94,19 @@ enum ProviderDecoders {
                       credits: value.creditReading(account: account, at: date))
     }
 
-    static func claudeStatusLine(_ data: Data, at date: Date) throws -> QuotaReading? {
-        let limits = try JSONDecoder().decode(ClaudeStatusPayload.self, from: data).rateLimits
+    static func claudeStatusLine(_ data: Data, identity: ClaudeCacheIdentity? = nil, at date: Date) throws -> QuotaReading? {
+        let payload = try JSONDecoder().decode(ClaudeStatusPayload.self, from: data)
+        let limits = payload.rateLimits
+        let account = identity?.statusLineKey(durationMS: payload.cost?.totalDurationMS, at: date) ?? "local-claude-statusline"
         let windows = claudeWindows(limits?.fiveHour?.window, limits?.sevenDay?.window)
         guard !windows.isEmpty else { return nil }
-        return QuotaReading(agent: .claude, account: "local-claude-statusline", source: .claudeStatusLine,
+        return QuotaReading(agent: .claude, account: account, source: .claudeStatusLine,
                             capturedAt: date, groups: [QuotaGroup(id: "claude", name: "共用额度", windows: windows)])
     }
 
-    static func claudeDesktop(_ data: Data, at date: Date) throws -> [QuotaReading] {
+    static func claudeDesktop(_ data: Data, organization: String? = nil, at date: Date) throws -> [QuotaReading] {
         let value = try JSONDecoder().decode(ClaudeDesktopHistory.self, from: data)
-        guard let account = value.samples.max(by: { $0.t < $1.t })?.org else { return [] }
+        guard let account = organization ?? value.samples.max(by: { $0.t < $1.t })?.org else { return [] }
         return value.samples.compactMap { sample in
             guard sample.org == account, let timestamp = epoch(sample.t / 1_000),
                   timestamp <= date, date.timeIntervalSince(timestamp) < 8 * 86_400 else { return nil }
@@ -202,6 +215,12 @@ private struct AGYCommand<T: Decodable>: Decodable {
 }
 
 private struct AGYUsage: Decodable {
+    let accountID: QuotaAccountID?
+    enum CodingKeys: String, CodingKey {
+        case accountID = "account_id"
+        case groups
+    }
+
     let groups: [Group]
 
     struct Group: Decodable {
@@ -310,10 +329,23 @@ private struct ClaudeOAuthUsage: Decodable {
 }
 
 private struct ClaudeStatusPayload: Decodable {
+    let cost: Cost?
     let rateLimits: RateLimits?
 
+    struct Cost: Decodable {
+        let totalDurationMS: Double?
+        enum CodingKeys: String, CodingKey { case totalDurationMS = "total_duration_ms" }
+    }
+
     enum CodingKeys: String, CodingKey {
+        case cost
         case rateLimits = "rate_limits"
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        rateLimits = try fields.decodeIfPresent(RateLimits.self, forKey: .rateLimits)
+        cost = try? fields.decode(Cost.self, forKey: .cost)
     }
 
     struct RateLimits: Decodable {

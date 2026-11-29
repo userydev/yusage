@@ -202,7 +202,7 @@ private struct AgentAccountPanel: View {
                             get: { store.isMonitoring(agent) },
                             set: { enabled in
                                 store.setMonitoring(enabled, for: agent)
-                                if enabled { Task { await store.refresh(agent: agent) } }
+                                if enabled { Task { await store.refresh(agent: agent, monitoringOnly: true) } }
                             }
                         ))
                         if let reading = store.quota.readings[agent] {

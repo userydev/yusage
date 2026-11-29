@@ -23,14 +23,15 @@ enum SubscriptionProvider {
         guard let config = reply.result?.config else { throw ProbeIssue.invalidResponse }
         let start = config.currentPeriod?.start?.date ?? config.billingPeriodStart?.date
         let end = config.currentPeriod?.end?.date ?? config.billingPeriodEnd?.date
-        return report(.grok, source: .grokCLI, account: "local-grok", start: start, end: end,
+        let account = config.accountId?.hash ?? config.userId?.hash ?? "local-grok"
+        return report(.grok, source: .grokCLI, account: account, start: start, end: end,
                       used: config.creditUsagePercent, at: date)
     }
 
     private static func report(
         _ agent: Agent, source: QuotaSource, account: String, start: Date?, end: Date?, used: Double?, at date: Date
     ) -> ProbeReport {
-        guard let start, let end, let period = period(length: end.timeIntervalSince(start)), let used,
+        guard let start, let end, start <= date, date < end, let period = period(length: end.timeIntervalSince(start)), let used,
               let window = QuotaWindow(used: used, resetAt: end) else {
             return ProbeReport(issue: .noWindows, login: .authenticated)
         }
@@ -73,6 +74,8 @@ enum SubscriptionProvider {
         struct Result: Decodable { let config: Config? }
 
         struct Config: Decodable {
+            let accountId: QuotaAccountID?
+            let userId: QuotaAccountID?
             let creditUsagePercent: Double?
             let currentPeriod: Cycle?
             let billingPeriodStart: WireDate?

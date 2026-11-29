@@ -84,6 +84,21 @@ private struct ProbeLine: Encodable {
     let login: String?
 }
 
+struct ResetAnimation {
+    let start: ContinuousClock.Instant
+    var deadline: ContinuousClock.Instant { start.advanced(by: .milliseconds(900)) }
+
+    init?(noticeAge: TimeInterval, now: ContinuousClock.Instant) {
+        guard noticeAge < 0.9 else { return nil }
+        start = now.advanced(by: .seconds(-max(0, noticeAge)))
+    }
+
+    func opacity(at now: ContinuousClock.Instant) -> Double {
+        let progress = start.duration(to: now) / .milliseconds(600)
+        return 0.6 + 0.4 * min(1, max(0, progress))
+    }
+}
+
 @MainActor
 private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let store: UsageStore
@@ -103,6 +118,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     private var menuSelection = MenuSelection()
     private var lastMinute = Int.min
     private var animatedNotice: String?
+    private var resetAnimation: ResetAnimation?
     private var chromeLocale: AppLocale?
 
     init(files: UsageFiles) {
@@ -123,8 +139,8 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         updateGlyph()
         changes = store.objectWillChange.sink { [weak self] _ in
             Task { @MainActor in
-                self?.updateGlyph()
                 self?.startAnimation()
+                self?.updateGlyph()
             }
         }
         tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -332,17 +348,21 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
 
     private func startAnimation() {
         guard let current = store.lastNotice, current.kind == .reset, animatedNotice != current.id,
-              Date.now.timeIntervalSince(current.observedAt) < 1,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let timing = ResetAnimation(noticeAge: Date.now.timeIntervalSince(current.observedAt),
+                                          now: .now) else { return }
         animatedNotice = current.id
+        resetAnimation = timing
         animation?.invalidate()
         animation = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.updateGlyph()
-                if Date.now.timeIntervalSince(current.observedAt) >= 0.9 {
-                    self?.animation?.invalidate()
-                    self?.animation = nil
+                guard let self, self.animatedNotice == current.id else { return }
+                if ContinuousClock.now >= timing.deadline {
+                    self.animation?.invalidate()
+                    self.animation = nil
+                    self.resetAnimation = nil
                 }
+                self.updateGlyph()
             }
         }
     }
@@ -363,9 +383,11 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
         let appearance = item?.button?.effectiveAppearance ?? NSApp.effectiveAppearance
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let opacity = store.lastNotice?.id == animatedNotice ? resetAnimation?.opacity(at: .now) : nil
         item?.button?.image = MenuGlyphImage.make(glyphs, palette: store.settings.selectedMenuPalette,
                                                  shape: store.settings.shape, now: now, dark: dark,
-                                                 motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                                                 motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+                                                 resetOpacity: opacity ?? 1)
         if glyphs.isEmpty {
             let title = "YUsage · " + locale.text("Agent 与登录")
             item?.button?.toolTip = title

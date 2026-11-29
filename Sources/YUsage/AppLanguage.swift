@@ -34,7 +34,7 @@ enum AppLanguage: String, CaseIterable, Codable, Identifiable {
 enum AppLocale {
     case simplifiedChinese, english
 
-    private static let englishBundle = Bundle.module.url(forResource: "en", withExtension: "lproj")
+    private static let englishBundle = AppResources.bundle?.url(forResource: "en", withExtension: "lproj")
         .flatMap { Bundle(url: $0) }
 
     var foundation: Locale { Locale(identifier: self == .simplifiedChinese ? "zh_CN" : "en_US") }

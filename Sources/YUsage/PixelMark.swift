@@ -31,9 +31,10 @@ enum PixelShape: String, CaseIterable, Codable, Identifiable, Sendable {
 
     @MainActor
     var toolbarImage: NSImage {
-        let image = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { rect in
+        let ink = CGColor(gray: 0, alpha: 1)
+        let image = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { @Sendable rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            context.setFillColor(ink)
             context.addPath(mark(in: rect.insetBy(dx: 1, dy: 1)))
             context.fillPath(using: .evenOdd)
             return true
