@@ -1,10 +1,32 @@
 import SwiftUI
 import YUsageCore
 
+struct AgentRingBreakdown {
+    let visible: [UsageAgentShare]
+    let alternatives: [UsageAgentShare]
+
+    init(_ rows: [UsageAgentShare], agent: Agent?, model: String?, metric: UsageMetric) {
+        visible = rows.compactMap { row -> UsageAgentShare? in
+            guard agent == nil || row.agent == agent else { return nil }
+            var group = row
+            group.models = row.models.filter { (model == nil || $0.model == model) && $0.amount.value(metric) > 0 }
+            guard !group.models.isEmpty else { return nil }
+            group.amount = group.models.reduce(UsageAmount()) { $0 + $1.amount }
+            return group
+        }.sorted { $0.amount.value(metric) > $1.amount.value(metric) }
+        let included = Set(visible.map(\.agent))
+        alternatives = rows.filter { row in
+            (agent != nil || model != nil) && !included.contains(row.agent) && row.agent != agent
+                && (row.amount.tokens > 0 || row.models.contains { $0.amount.tokens > 0 })
+        }
+    }
+}
+
 extension UsageDashboard {
     func agents(_ r: DashboardReport) -> some View {
-        let sorted = r.agents.filter { $0.amount.value(metric) > 0 }.sorted { $0.amount.value(metric) > $1.amount.value(metric) }
-        let total = r.amount.value(metric)
+        let breakdown = AgentRingBreakdown(r.agents, agent: r.agent, model: r.model, metric: metric)
+        let sorted = breakdown.visible
+        let total = sorted.reduce(0) { $0 + $1.amount.value(metric) }
         let agentShares = AnalysisFormat.shareLabels(sorted.map { $0.amount.value(metric) })
         let modelRows = sorted.flatMap { $0.models }
         let modelShares = Dictionary(uniqueKeysWithValues: zip(modelRows, AnalysisFormat.shareLabels(modelRows.map { $0.amount.value(metric) })).map {
@@ -39,11 +61,11 @@ extension UsageDashboard {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .topLeading), count: columns), spacing: 9) {
                         ForEach(Array(sorted.enumerated()), id: \.element.agent) { i, a in
                             VStack(alignment: .leading, spacing: 5) {
-                                Button(action: inner[i].select) {
+                                DashboardButton(action: inner[i].select) {
                                     HStack(spacing: 4) { mark(a.agent); Text(a.agent.name).fontWeight(.semibold); Spacer(minLength: 2); Text(agentShares[i]) }.contentShape(Rectangle())
                                 }.buttonStyle(.plain).help(inner[i].hint)
                                 ForEach(Array(models(a).prefix(2)).filter { $0.value / total >= 0.01 }) { m in
-                                    Button(action: m.select) {
+                                    DashboardButton(action: m.select) {
                                         HStack(spacing: 4) {
                                             swatch(m.color)
                                             Text(modelName(String(m.id.dropFirst(a.agent.rawValue.count+1)))).lineLimit(1).minimumScaleFactor(0.8)
@@ -55,8 +77,20 @@ extension UsageDashboard {
                         }
                     }
                 }
-                if let names = unpriced(r) { note(locale.text("%@ 没有公开标价，不计入费用。", names)) }
             }
+            if !breakdown.alternatives.isEmpty {
+                AnalysisFlow(spacing: 12) {
+                    ForEach(breakdown.alternatives, id: \.agent) { other in
+                        DashboardButton {
+                            if other.amount.tokens == 0 { analysis.model = nil }
+                            analysis.agent = other.agent
+                        } label: {
+                            HStack(spacing: 4) { mark(other.agent); Text(other.agent.name) }
+                        }.buttonStyle(.plain).foregroundStyle(.secondary).opacity(0.8)
+                    }
+                }
+            }
+            if let names = unpriced(r) { note(locale.text("%@ 没有公开标价，不计入费用。", names)) }
         }
     }
     func rhythm(_ r: DashboardReport) -> some View {
@@ -133,7 +167,7 @@ extension UsageDashboard {
         }
     }
     var quotas: some View {
-        let groups = analysis.quotaSummaries.filter { analysis.agent == nil || analysis.agent == $0.agent }
+        let groups = analysis.quotaSummaries.filter { analysis.dashboard.agent == nil || analysis.dashboard.agent == $0.agent }
         let enough = groups.contains { $0.completed.count >= 2 }
         let start = groups.compactMap(\.start).min()
         return VStack(alignment: .leading, spacing: 9) {

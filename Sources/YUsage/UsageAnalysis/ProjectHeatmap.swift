@@ -29,26 +29,72 @@ struct ProjectGroup {
         var groups = top.map { Self(key: .project($0.project ?? ""), share: $0, level: scale.level($0.amount.value(metric))) }
         let rest = named.dropFirst(10)
         if !rest.isEmpty {
-            var combined = UsageProjectShare()
-            for p in rest {
-                combined.sessions += p.sessions
-                combined.amount += p.amount
-                for (a, v) in p.byAgent { combined.byAgent[a, default: UsageAmount()] += v }
-            }
-            groups.append(Self(key: .other, share: combined, otherNames: rest.compactMap(\.project), level: 0))
+            groups.append(other(rest.map { Self(key: .project($0.project ?? ""), share: $0, level: 0) }))
         }
         if let missing = sorted.first(where: { ($0.project ?? "").isEmpty }) {
             groups.append(Self(key: .project(""), share: missing, level: 0))
         }
         return groups.sorted { $0.share.amount.value(metric) > $1.share.amount.value(metric) }
     }
+
+    private static func other(_ groups: [Self]) -> Self {
+        var combined = UsageProjectShare()
+        var names: [String] = []
+        for group in groups {
+            let p = group.share
+            if let name = p.project { names.append(name) } else { names += group.otherNames }
+            combined.sessions += p.sessions
+            combined.amount += p.amount
+            for (agent, amount) in p.byAgent { combined.byAgent[agent, default: UsageAmount()] += amount }
+        }
+        return Self(key: .other, share: combined, otherNames: names, level: 0)
+    }
+
+    /// The two-point gutter leaves a minimum of 24 points for the hit target.
+    /// Reserve a strip for an aggregate or unassigned tile if its true area is too small.
+    static func layout(_ groups: [Self], metric: UsageMetric, size: CGSize) -> [(group: Self, box: CGRect)] {
+        let minimum: CGFloat = 26
+        guard size.width >= minimum, size.height >= minimum else { return [] }
+        var map = groups
+        var strip: [Self] = []
+        while !map.isEmpty {
+            let height = size.height - (strip.isEmpty ? 0 : minimum)
+            let boxes = projectRects(weights: map.map { $0.share.amount.value(metric) },
+                                     size: CGSize(width: size.width, height: height))
+            let small = map.indices.filter { min(boxes[$0].width, boxes[$0].height) < minimum }
+            guard !small.isEmpty else {
+                return Array(zip(map, boxes)) + stripBoxes(strip, size: size, height: minimum)
+            }
+            let names = small.filter { if case .project(let name) = map[$0].key { return !name.isEmpty }; return false }
+            if !names.isEmpty {
+                let mergedKeys = Set(names.map { map[$0].key }).union([.other])
+                let combined = other((map + strip).filter { mergedKeys.contains($0.key) })
+                map.removeAll { mergedKeys.contains($0.key) }
+                strip.removeAll { $0.key == .other }
+                map.append(combined)
+                map.sort { $0.share.amount.value(metric) > $1.share.amount.value(metric) }
+            } else {
+                let keys = Set(small.map { map[$0].key })
+                strip += map.filter { keys.contains($0.key) }
+                map.removeAll { keys.contains($0.key) }
+            }
+        }
+        return stripBoxes(strip, size: size, height: size.height)
+    }
+
+    private static func stripBoxes(_ groups: [Self], size: CGSize, height: CGFloat) -> [(Self, CGRect)] {
+        let width = size.width / CGFloat(max(1, groups.count))
+        return groups.enumerated().map { i, group in
+            (group, CGRect(x: CGFloat(i) * width, y: size.height - height, width: width, height: height))
+        }
+    }
+
 }
 
 private struct ProjectTile {
     let key: ProjectTileKey
     let otherNames: [String]
     let label: String
-    let value: Double
     let level: Int
     let amount: String
     let share: String
@@ -57,9 +103,7 @@ private struct ProjectTile {
 }
 
 extension UsageDashboard {
-    private func projectTiles(_ report: DashboardReport) -> [ProjectTile] {
-        let metric = metric
-        let groups = ProjectGroup.make(report.projects, metric: metric)
+    private func projectTiles(_ groups: [ProjectGroup]) -> [ProjectTile] {
         let shares = AnalysisFormat.shareLabels(groups.map { $0.share.amount.value(metric) })
         return groups.enumerated().map { i, group in
             let key = group.key, p = group.share, names = group.otherNames
@@ -73,7 +117,7 @@ extension UsageDashboard {
             let mixText = mix.map { $0.0.name + " " + pct($0.1) }.joined(separator: " · ")
             let extra = key == .project("") ? locale.text("这些 Agent 的日志里没有项目目录") : locale.list(names)
             let tip = [label, second, locale.text("%lld 个会话", p.sessions), mixText, extra].filter { !$0.isEmpty }.joined(separator: "\n")
-            return ProjectTile(key: key, otherNames: names, label: label, value: value, level: group.level,
+            return ProjectTile(key: key, otherNames: names, label: label, level: group.level,
                                amount: amount(value), share: shares[i], tip: tip, mix: mix)
         }
     }
@@ -83,7 +127,7 @@ extension UsageDashboard {
     }
 
     func projects(_ report: DashboardReport, paired: Bool) -> some View {
-        let tiles = projectTiles(report)
+        let groups = ProjectGroup.make(report.projects, metric: metric)
         let selected = analysis.expandedSession.map { $0.project ?? "" }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -91,11 +135,14 @@ extension UsageDashboard {
                 Spacer(minLength: 0)
                 heatLegend(levels: 1...5, palette: projectColor)
             }
-            if tiles.isEmpty { note(locale.text("没有用量。")) }
+            if groups.isEmpty { note(locale.text("没有用量。")) }
             else {
-                ProjectMap(tiles: tiles, hovered: analysis.projectHover, selected: selected, filter: analysis.project,
+                GeometryReader { geometry in
+                    let layout = ProjectGroup.layout(groups, metric: metric, size: geometry.size)
+                    ProjectMap(tiles: projectTiles(layout.map(\.group)), boxes: layout.map(\.box), hovered: analysis.projectHover, selected: selected, filter: report.project,
                            badge: locale.text("所选会话"), heatColor: projectColor, agentColor: color) { key in
-                    analysis.project = analysis.project == key ? nil : key
+                        analysis.project = analysis.project == key ? nil : key
+                    }
                 }
                 .frame(minHeight: paired ? 80 : 427, maxHeight: paired ? .infinity : 427)
             }
@@ -105,6 +152,8 @@ extension UsageDashboard {
 
 private struct ProjectMap: View {
     let tiles: [ProjectTile]
+    let boxes: [CGRect]
+    @State private var showOther = false
     let hovered: ProjectHover
     let selected: String?
     let filter: String?
@@ -122,28 +171,36 @@ private struct ProjectMap: View {
 
     var body: some View {
         let current = key(for: selected), hover = key(for: hovered.project)
-        GeometryReader { geo in
-            let boxes = projectRects(weights: tiles.map(\.value), size: geo.size)
-            ZStack(alignment: .topLeading) {
-                ForEach(tiles.indices, id: \.self) { i in
-                    let tile = tiles[i], box = boxes[i]
-                    let rect = CGRect(x: box.minX + 1, y: box.minY + 1, width: max(0, box.width - 2), height: max(0, box.height - 2))
-                    let active = current == tile.key
-                    let face = tileFace(tile, size: rect.size, active: active)
-                        .overlay {
-                            let filtered = filter.map { ProjectTileKey.project($0) == tile.key } ?? false
-                            if active || hover == tile.key || filtered {
-                                RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: active || hover == tile.key ? 2 : 1.5)
-                            }
+        ZStack(alignment: .topLeading) {
+            ForEach(tiles.indices, id: \.self) { i in
+                let tile = tiles[i], box = boxes[i]
+                let rect = CGRect(x: box.minX + 1, y: box.minY + 1, width: max(0, box.width - 2), height: max(0, box.height - 2))
+                let active = current == tile.key
+                let face = tileFace(tile, size: rect.size, active: active)
+                    .overlay {
+                        let filtered = key(for: filter) == tile.key
+                        if active || hover == tile.key || filtered {
+                            RoundedRectangle(cornerRadius: 4).strokeBorder(Color.accentColor, lineWidth: active || hover == tile.key ? 2 : 1.5)
                         }
-                    Group {
-                        if case .project(let key) = tile.key {
-                            Button { applyFilter(key) } label: { face }.buttonStyle(.plain)
-                        } else { face }
                     }
-                    .usageHoverHelp(tile.tip).accessibilityLabel(tile.tip + (active ? " · " + badge : ""))
-                    .offset(x: rect.minX, y: rect.minY)
+                Group {
+                    if case .project(let key) = tile.key {
+                        DashboardButton { applyFilter(key) } label: { face }.buttonStyle(.plain)
+                    } else {
+                        DashboardButton { showOther = true } label: { face }.buttonStyle(.plain)
+                            .popover(isPresented: $showOther) {
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        ForEach(tile.otherNames, id: \.self) { name in
+                                            DashboardButton(name) { showOther = false; applyFilter(name) }.buttonStyle(.link)
+                                        }
+                                    }.padding(10)
+                                }.frame(minWidth: 140, idealHeight: min(260, CGFloat(tile.otherNames.count) * 24 + 20))
+                            }
+                    }
                 }
+                .usageHoverHelp(tile.tip).accessibilityLabel(tile.tip + (active ? " · " + badge : ""))
+                .offset(x: rect.minX, y: rect.minY)
             }
         }
     }
@@ -156,7 +213,7 @@ private struct ProjectMap: View {
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 4).fill(tile.level == 0 ? Color.secondary.opacity(0.08) : heatColor(tile.level))
             VStack(alignment: .leading, spacing: 2) {
-                if size.width > 52 && size.height > 26 {
+                if size.width > 52 && size.height >= 24 {
                     Text(tile.label).layoutPriority(1).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(ink)
                 }
                 if size.width > 64 && size.height > 36 {

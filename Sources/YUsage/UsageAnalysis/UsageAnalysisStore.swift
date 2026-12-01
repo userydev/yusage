@@ -50,6 +50,16 @@ struct AnalysisPeriod: Equatable {
     }
 }
 
+private struct ReportSelection: Equatable {
+    let range: AnalysisRange
+    let display: DateInterval
+    let drill: Date?
+    let agent: Agent?
+    let model: String?
+    let project: String?
+    let threshold: Int
+}
+
 private struct SessionRanking: Sendable {
     let rows: [UsageSessionSummary]
     let counts: [UsageCause: Int]
@@ -122,6 +132,9 @@ final class UsageAnalysisStore {
     private var sessionRankings: [UsageMetric: SessionRanking] = [:]
     let dashboard = DashboardReport()
     private(set) var report: UsageAnalysisReport? { didSet { dashboard.apply(report) } }
+    @ObservationIgnored private var displayedSelection: ReportSelection?
+    private(set) var reportIsStale = false
+    private(set) var indexFailed = false
     private(set) var reportPeriod: AnalysisPeriod?
     private(set) var quotaSummaries: [QuotaCycleSummary] = []
     private(set) var cycles: [QuotaCycleRecord] = []
@@ -161,6 +174,7 @@ final class UsageAnalysisStore {
         filtersChanged()
     }
     func enterWeek(_ start: Date) {
+        guard range == .year, drill == nil, !reportIsStale, period.display.start <= start, start < period.current.end else { return }
         yearOffset = offset
         drill = calendar.startOfDay(for: start)
         offset = 0
@@ -171,7 +185,7 @@ final class UsageAnalysisStore {
     func selectCause(_ value: UsageCause?) { cause = value; order = .value; visible = 8; closeSession() }
     func toggleCause(_ value: UsageCause) { selectCause(cause == value ? nil : value) }
 
-    private func filtersChanged() { visible = 8; closeSession(); refresh() }
+    private func filtersChanged() { refresh() }
     private var lastRevision: Int?
     private var hasImportSample = false
     private var importInProgress = false
@@ -179,12 +193,15 @@ final class UsageAnalysisStore {
 
     /// Keep progress live in the calendar header. Publish a partial analysis at
     /// first import and a definitive one after the last file commits.
-    func indexUpdated(_ snapshot: DailyTokenSnapshot) {
+    func indexUpdated(_ snapshot: DailyTokenSnapshot, scanFinished: Bool = false, failed: Bool = false) {
+        let failureChanged = indexFailed != failed
+        if failureChanged { indexFailed = failed }
         let day = calendar.startOfDay(for: clock())
         let importing = !snapshot.indexing.isEmpty
         let firstSample = importing && !hasImportSample && !snapshot.days.isEmpty && dashboard.firstRecord == nil
         let needsReport = firstSample || lastRevision != snapshot.revision || importing != importInProgress || lastQueryDay != day
-        guard needsReport || error != nil else { return }
+        let runningPeriod = scanFinished && period.current.end < period.display.end
+        guard needsReport || failureChanged || runningPeriod || error != nil else { return }
         lastRevision = snapshot.revision
         lastQueryDay = day
         hasImportSample = importing && !snapshot.days.isEmpty
@@ -224,6 +241,10 @@ final class UsageAnalysisStore {
         pending?.cancel()
         var q = UsageAnalysisQuery()
         let period = period
+        let selection = ReportSelection(range: range, display: period.display, drill: drill, agent: agent, model: model,
+                                        project: project, threshold: threshold)
+        let stale = displayedSelection != nil && displayedSelection != selection
+        if reportIsStale != stale { reportIsStale = stale }
         q.interval = period.current
         q.previous = period.previous
         q.unit = period.weekly ? .week : .day
@@ -244,6 +265,10 @@ final class UsageAnalysisStore {
                 let prepared = await prepareAnalysis(report, previous: self.report, cycles: cycles, now: self.clock(), insights: self.makeInsights)
                 try Task.checkCancellation()
                 let changed = prepared != nil
+                if self.displayedSelection != selection {
+                    self.visible = 8
+                    self.closeSession()
+                }
                 if let prepared {
                     if self.claudeOwnsMostRebuilds != prepared.claudeRebuildMajority { self.claudeOwnsMostRebuilds = prepared.claudeRebuildMajority }
                     self.sessionRankings = prepared.rankings
@@ -253,6 +278,8 @@ final class UsageAnalysisStore {
                     self.updateEffective()
                     self.updateInsights()
                 }
+                self.displayedSelection = selection
+                if self.reportIsStale { self.reportIsStale = false }
                 if self.error != nil { self.error = nil }
                 if changed, let id = self.expanded {
                     if report.sessions.contains(where: { $0.id == id }) { self.openSession(id) }
@@ -260,8 +287,11 @@ final class UsageAnalysisStore {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.report = nil
-                self?.updateEffective()
+                if self?.indexFailed != true {
+                    self?.report = nil
+                    self?.displayedSelection = nil
+                    self?.updateEffective()
+                }
                 self?.error = error.localizedDescription
             }
         }
@@ -277,9 +307,11 @@ final class UsageAnalysisStore {
     func openSession(_ id: String) {
         detailTask?.cancel()
         guard let session = report?.sessions.first(where: { $0.id == id }) else { closeSession(); return }
+        if expanded != id {
+            detail = nil
+            detailUnavailable = false
+        }
         expandedSession = session
-        detail = nil
-        detailUnavailable = false
         detailTask = Task { [weak self, provider, threshold] in
             let result = try? await provider.sessionDetail(id: id, threshold: threshold)
             guard !Task.isCancelled, self?.expanded == id else { return }

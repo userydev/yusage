@@ -6,6 +6,10 @@ import YUsageCore
 /// breakdown without invalidating the other charts or the calendar above.
 @MainActor @Observable
 final class DashboardReport {
+    private(set) var agent: Agent?
+    private(set) var model: String?
+    private(set) var project: String?
+    private(set) var threshold = 200_000
     private(set) var loaded = false
     private(set) var amount = UsageAmount()
     private(set) var overThreshold = UsageAmount()
@@ -24,6 +28,10 @@ final class DashboardReport {
     func apply(_ report: UsageAnalysisReport?) {
         if loaded != (report != nil) { loaded = report != nil }
         guard let r = report else { return }
+        if agent != r.query.agent { agent = r.query.agent }
+        if model != r.query.model { model = r.query.model }
+        if project != r.query.project { project = r.query.project }
+        if threshold != r.query.longContextThreshold { threshold = r.query.longContextThreshold }
         if amount != r.totals.amount { amount = r.totals.amount }
         if overThreshold != r.totals.overThreshold { overThreshold = r.totals.overThreshold }
         if tokenTypes != r.totals.tokenTypes { tokenTypes = r.totals.tokenTypes }

@@ -36,7 +36,7 @@ struct AnalysisRing: View {
             ForEach(Array(slices.enumerated()), id: \.element.id) { i, s in
                 let start = total > 0 ? slices.prefix(i).reduce(0) { $0 + $1.value } / total * 360 : 0
                 let area = RingHitArea(start: start, end: start + (total > 0 ? s.value / total * 360 : 0), inner: inner, outer: outer)
-                Button(action: s.select) { Color.clear.contentShape(area) }.buttonStyle(.plain).usageHoverHelp(s.hint).accessibilityLabel(s.hint)
+                DashboardButton(action: s.select) { Color.clear.contentShape(area) }.buttonStyle(.plain).usageHoverHelp(s.hint).accessibilityLabel(s.hint)
             }
         }
     }
@@ -60,13 +60,13 @@ extension UsageDashboard {
                 Spacer(minLength: 4)
                 Menu {
                     ForEach([100_000, 200_000, 400_000], id: \.self) { value in
-                        Button { setThreshold(value) } label: {
-                            if value == analysis.threshold { Label(context(Double(value)), systemImage: "checkmark") }
+                        DashboardButton { setThreshold(value) } label: {
+                            if value == analysis.dashboard.threshold { Label(context(Double(value)), systemImage: "checkmark") }
                             else { Text(context(Double(value))) }
                         }
                     }
                 } label: { Text(locale.text("超长线 %@", limit)).font(.system(size: 10)) }
-                .fixedSize().menuStyle(.borderlessButton)
+                .fixedSize().menuStyle(.borderlessButton).disabled(analysis.reportIsStale)
             }
             note(locale.text("点一类筛选下面的会话"))
             if sum == 0 { note(locale.text("没有用量。")) }
@@ -82,7 +82,7 @@ extension UsageDashboard {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(UsageCause.allCases, id: \.self) { c in
                             let v = r.causes[c]?.value(metric) ?? 0
-                            Button { analysis.toggleCause(c) } label: {
+                            DashboardButton { analysis.toggleCause(c) } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 4) {
                                         swatch(shade(c))
@@ -110,7 +110,7 @@ extension UsageDashboard {
         }
     }
     func histogram(_ r: DashboardReport) -> some View {
-        let bins = r.bins, threshold = analysis.threshold
+        let bins = r.bins, threshold = analysis.dashboard.threshold
         let maxY = axisMax((bins.map { $0.amount.value(metric) }.max() ?? 0) * 1.15)
         let cut = Double(bins.firstIndex(where: { $0.lower >= threshold }) ?? bins.count) - 0.5
         let total = r.amount.value(metric)
@@ -251,6 +251,7 @@ extension UsageDashboard {
                                 let prior = i < previous.count ? [locale.text(p.comparison) + "  " + amount(previous[i])] : []
                                 return (lines + [total] + prior).joined(separator: "\n")
                             } select: { i in
+                                guard !analysis.reportIsStale else { return }
                                 if p.weekly { analysis.enterWeek(days[i].start) } else { selectDay(days[i].start) }
                             }
                         }
@@ -367,7 +368,7 @@ private struct TrendHitArea: View {
         if voiceOver || NSApplication.shared.isFullKeyboardAccessEnabled {
             HStack(spacing: 0) {
                 ForEach(0..<count, id: \.self) { i in
-                    Button { select(i) } label: { Color.clear.contentShape(Rectangle()) }
+                    DashboardButton { select(i) } label: { Color.clear.contentShape(Rectangle()) }
                         .buttonStyle(.plain).disabled(!available(i)).usageHoverHelp(tip(i)).accessibilityLabel(tip(i))
                 }
             }
@@ -387,7 +388,7 @@ private struct TrendHitArea: View {
                     }
                 }
                 .accessibilityChildren {
-                    ForEach(0..<count, id: \.self) { i in Button(tip(i)) { select(i) }.disabled(!available(i)) }
+                    ForEach(0..<count, id: \.self) { i in DashboardButton(tip(i)) { select(i) }.disabled(!available(i)) }
                 }
         }
     }

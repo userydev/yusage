@@ -103,7 +103,7 @@ extension UsageDashboard {
             ?? AnalysisFormat.precisePercent(value, report.amount.value(metric), locale: locale)
         return VStack(alignment: .leading, spacing: 5) {
             Divider()
-            Button { if opened { analysis.closeSession() } else { analysis.openSession(s.id) } } label: {
+            DashboardButton { if opened { analysis.closeSession() } else { analysis.openSession(s.id) } } label: {
                 HStack(spacing: narrow ? 5 : 9) {
                     mark(s.agent)
                     VStack(alignment: .leading, spacing: 3) {
@@ -131,7 +131,7 @@ extension UsageDashboard {
                     }.frame(width: sessionTitleWidth, alignment: .leading).clipped()
                     Group {
                         if s.contextRequests > 0 { UsageSparkline(values: s.contextSketch.map { Double($0) }, ceiling: 1_000_000, ink: color(s.agent),
-                                                 threshold: Double(analysis.threshold), hot: shade(.longContext))
+                                                 threshold: Double(analysis.dashboard.threshold), hot: shade(.longContext))
                                 .accessibilityLabel(locale.text("上下文变化")) }
                         else { note("—") }
                     }.frame(width: sketchWidth, height: 26)
@@ -142,6 +142,8 @@ extension UsageDashboard {
                     VStack(alignment: .trailing, spacing: 2) { Text(amount(value)); note(part).lineLimit(1) }.frame(width: valueWidth, alignment: .trailing)
                 }.frame(minHeight: 34).padding(.horizontal, 4).contentShape(Rectangle())
             }.buttonStyle(.plain)
+            .accessibilityValue(locale.text(opened ? "已展开" : "已收起"))
+            .accessibilityHint(locale.text(opened ? "收起会话详情" : "展开会话详情"))
             .onHover { inside in analysis.projectHover.track(s, inside: inside) }
             .onDisappear { analysis.projectHover.track(s, inside: false) }
             if opened {
@@ -174,7 +176,7 @@ extension UsageDashboard {
                      (locale.text("平均 / 峰值上下文"), sessionContext(s, s.averageContext) + " / " + sessionContext(s, Double(s.peakContext))), (locale.text("模型"), modelName(s.model))]
         return VStack(alignment: .leading, spacing: 8) {
             if !d.points.isEmpty {
-                ContextCurve(points: d.points, threshold: analysis.threshold, ink: color(s.agent), hot: shade(.longContext), rebuild: shade(.cacheRebuild), locale: locale, peak: s.peakContext)
+                ContextCurve(points: d.points, threshold: analysis.dashboard.threshold, ink: color(s.agent), hot: shade(.longContext), rebuild: shade(.cacheRebuild), locale: locale, peak: s.peakContext)
                     .frame(height: 150)
                 AnalysisFlow {
                     curveKey(locale.text("上下文")) { Capsule().fill(color(s.agent)).frame(width: 14, height: 2) }
@@ -245,13 +247,19 @@ extension UsageDashboard {
 private struct SessionActions: View {
     let session: UsageSessionSummary, locale: AppLocale
     @State private var copied = false
+    @State private var missingLog = false
     var body: some View {
         HStack {
-            Button(locale.text("在访达中显示日志")) {
-                if let url = session.logURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            DashboardButton(locale.text("在访达中显示日志")) {
+                guard let url = session.logURL, FileManager.default.fileExists(atPath: url.path) else {
+                    missingLog = true
+                    return
+                }
+                NSWorkspace.shared.activateFileViewerSelecting([url])
             }.disabled(session.logURL == nil)
+            .alert(locale.text("日志已移动或删除"), isPresented: $missingLog) {}
             if let command = session.resumeCommand {
-                Button(locale.text(copied ? "已复制" : "复制恢复命令")) {
+                DashboardButton(locale.text(copied ? "已复制" : "复制恢复命令")) {
                     NSPasteboard.general.clearContents()
                     copied = NSPasteboard.general.setString(command, forType: .string)
                 }
