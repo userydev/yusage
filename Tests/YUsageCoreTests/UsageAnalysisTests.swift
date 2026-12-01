@@ -190,7 +190,7 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(report.totals.sessions, 6)
         XCTAssertEqual(report.totals.requestsWithoutDetails, 1)
         XCTAssertEqual(report.totals.amountWithoutDetails.tokens, 4)
-        XCTAssertEqual(report.totals.amount.tokens - report.totals.amount.pricedTokens, 4 + 48 + 14)
+        XCTAssertEqual(report.totals.amount.tokens - report.totals.amount.pricedTokens, 4 + 48 + 14 + 3)
         XCTAssertEqual(report.totals.amount.tokens, snap.days.values.flatMap(\.values).reduce(0,+))
         XCTAssertEqual(report.causes[.cacheRebuild]?.tokens, 200_011)
         XCTAssertEqual(report.causes[.longContext]?.tokens, 200_017)
@@ -201,15 +201,15 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(codex.title, "Script")
         XCTAssertEqual(codex.model, "gpt-6.2-sol")
         XCTAssertEqual(codex.firstOverThreshold, 2)
-        XCTAssertEqual(codex.compactions, 2)
-        XCTAssertEqual(codex.resumeCommand, "codex resume thread-1")
-        XCTAssertEqual(codex.contextSketch, [100_000,200_001,100_000,4])
+        XCTAssertEqual(codex.compactions, 1)
+        XCTAssertNil(codex.resumeCommand)
+        XCTAssertEqual(codex.contextSketch, [100_000,200_001,100_000])
         let detail = try await service.sessionDetail(id: codex.id, threshold: 100_000)
         XCTAssertEqual(detail?.summary, codex)
         XCTAssertEqual(detail?.points.filter(\.cacheRebuild).map(\.index), [2])
         let main = try XCTUnwrap(report.sessions.first { $0.title == "Chosen" })
         XCTAssertEqual(main.start, day(4).addingTimeInterval(12*3600))
-        XCTAssertEqual(main.resumeCommand, "claude --resume parent")
+        XCTAssertNil(main.resumeCommand)
         XCTAssertEqual(main.subagentsSpawned, 1)
         let child = try XCTUnwrap(report.sessions.first { $0.kind == .subagent })
         XCTAssertEqual(child.parentSessionID, "parent")
@@ -321,8 +321,8 @@ final class UsageAnalysisTests: XCTestCase {
         let file = home.appending(path: ".claude/projects/a/long.jsonl")
         var json = ""
         for i in 1...501 {
-            let input = i == 252 ? 80_010 : 1
-            let read = i == 247 ? 120_000 : (i == 251 || i == 252 ? 0 : 80_000 + i)
+            let input = i == 253 ? 80_010 : 1
+            let read = i == 247 ? 120_000 : (i == 251 || i == 253 ? 0 : 80_000 + i)
             json += """
                 {"type":"assistant","timestamp":"2024-05-06T00:00:00Z","message":{"id":"m\(String(format: "%04d", i))","usage":{"input_tokens":\(input),"cache_read_input_tokens":\(read),"output_tokens":2}}}
 
@@ -346,7 +346,7 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(detail?.points.count, 400)
         XCTAssertEqual(detail?.points.first { $0.context == session.peakContext }?.index, 247)
         XCTAssertEqual(detail?.points.filter(\.compaction).map(\.index), [251])
-        XCTAssertEqual(detail?.points.filter(\.cacheRebuild).map(\.index), [252])
+        XCTAssertEqual(detail?.points.filter(\.cacheRebuild).map(\.index), [253])
     }
 
     func testSaturatedEventSampleKeepsBothOrdinaryAndEventPeaks() async throws {
@@ -476,7 +476,156 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(report.totals.amount.cost, (2 + 4*0.1 + 5*2.5 + 5*10)/1e6, accuracy: 1e-12)
         XCTAssertNil(ModelPrices.price(for: "codex-auto-review"))
         XCTAssertNil(ModelPrices.price(for: "auto"))
+        XCTAssertNil(ModelPrices.price(for: "claude-opus-4-99"))
+        XCTAssertEqual(ModelPrices.price(for: "gpt-6.2-sol", context: 272_001)?.output, 15)
+        XCTAssertEqual(ModelPrices.price(for: "gemini-4-carbon", at: Date(timeIntervalSince1970: 1_796_083_200))?.effectiveFrom,
+                       Date(timeIntervalSince1970: 1_796_083_200))
         XCTAssertEqual(ModelPrices.price(for: "claude-opus-5-5-20261001")?.input, 4)
         XCTAssertEqual(ModelPrices.price(for: "gemini-4-neon-high")?.cacheRead, 0.15)
+    }
+}
+
+extension UsageAnalysisTests {
+    func testLegacyFilesRemainVisibleThroughoutUpgradeAndRecoverIndividually() async throws {
+        let home = try folder()
+        let dir = home.appending(path: "index")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let db = try SQL(dir.appending(path: "daily-tokens.sqlite"), write: true)
+        try db.run("CREATE TABLE sources(id INTEGER PRIMARY KEY,path TEXT UNIQUE,agent TEXT)")
+        try db.run("CREATE TABLE samples(file_id INTEGER,key TEXT,stamp REAL,tokens INTEGER,provisional INTEGER)")
+        let names = ["removed", "damaged", "healthy"]
+        let stamp = day(6)
+        for (i, name) in names.enumerated() {
+            let file = home.appending(path: ".claude/projects/demo/\(name).jsonl")
+            try db.run("INSERT INTO sources VALUES(?,?,'claude')", [.integer(Int64(i+1)), .text(file.path)])
+            try db.run("INSERT INTO samples VALUES(?,?,?,50001,0)", [.integer(Int64(i+1)), .text(name == "healthy" ? "old-healthy-id" : name), .real(stamp.timeIntervalSince1970)])
+            let row = #"{"type":"assistant","timestamp":"2024-05-06T00:00:00Z","message":{"id":"\#(name)","usage":{"input_tokens":50000,"output_tokens":1}}}"#
+            if name == "healthy" { try write(row, to: file) }
+            if name == "damaged" { try write(row.replacingOccurrences(of: name, with: "partial") + "\n{broken\n", to: file) }
+        }
+        try db.run("PRAGMA user_version=3")
+        let index = DailyTokenIndex(directory: dir, home: home, environment: [:])
+        let service = UsageAnalysisService(index: index, files: UsageFiles(directory: home))
+        let snapshot = try await index.refresh { snapshot in
+            XCTAssertEqual(snapshot.days.values.flatMap(\.values).reduce(0,+), 150_003)
+        }
+        XCTAssertEqual(snapshot.unreadable, 1)
+        let report = try await service.analysis(query())
+        XCTAssertEqual(report.totals.amount.tokens, 150_003)
+        XCTAssertEqual(report.totals.requestsWithoutDetails, 2)
+        XCTAssertEqual(report.totals.contextRequests, 1)
+        XCTAssertEqual(report.causes[.normal]?.tokens, 50_001)
+        let detail = try await service.sessionDetail(id: home.appending(path: ".claude/projects/demo/removed.jsonl").path, threshold: 1)
+        XCTAssertNil(detail?.summary.openingContext)
+        XCTAssertEqual(detail?.points.count, 0)
+        try write(#"{"type":"assistant","timestamp":"2024-05-06T00:00:00Z","message":{"id":"damaged","usage":{"input_tokens":50000,"output_tokens":1}}}"#,
+                  to: home.appending(path: ".claude/projects/demo/damaged.jsonl"))
+        let recovered = try await index.refresh { _ in }
+        XCTAssertEqual(recovered.days, snapshot.days)
+        XCTAssertEqual(recovered.unreadable, 0)
+        let updated = try await service.analysis(query())
+        XCTAssertEqual(updated.totals.requestsWithoutDetails, 1)
+
+        // Later upgrades apply the same per-file policy to sources with cached details.
+        try db.run("PRAGMA user_version=6")
+        try FileManager.default.removeItem(at: home.appending(path: ".claude/projects/demo/healthy.jsonl"))
+        let later = try await index.refresh { _ in }
+        let laterReport = try await service.analysis(query())
+        XCTAssertEqual(later.days, recovered.days)
+        XCTAssertEqual(laterReport.totals.requestsWithoutDetails, 2)
+    }
+
+    func testRebuildRequiresPriorReuseAndBothDetails() async throws {
+        let home = try folder()
+        let file = home.appending(path: ".claude/projects/demo/context.jsonl")
+        // The first pair reproduces the review. Later pairs exercise both 50% boundaries,
+        // a compaction, and a missing breakdown on either side.
+        let parts: [(Int,Int)?] = [(10_000,0), (30_000,10_000), (20_000,20_000), (21_000,19_000),
+                                   (60_000,60_000), (40_000,40_000), (40_000,0), nil, (60_000,0)]
+        let rows = parts.enumerated().map { i, value in
+            let usage = value.map { #""input_tokens":\#($0.0),"cache_read_input_tokens":\#($0.1),"output_tokens":0"# } ?? #""total_tokens":60000"#
+            return #"{"type":"assistant","timestamp":"2024-05-06T00:00:0\#(i)Z","message":{"id":"r\#(i)","usage":{\#(usage)}}}"#
+        }
+        try write(rows.joined(separator: "\n"), to: file)
+        let index = DailyTokenIndex(directory: home.appending(path: "idx"), home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        let service = UsageAnalysisService(index: index, files: UsageFiles(directory: home))
+        let detail = try await service.sessionDetail(id: file.path, threshold: 200_000)
+        XCTAssertEqual(detail?.points.filter(\.cacheRebuild).map(\.index), [4,6])
+        XCTAssertEqual(detail?.summary.contextRequests, 8)
+    }
+
+    func testSameNamedRepositoriesAndEquivalentTransports() async throws {
+        let home = try folder()
+        let remotes = ["git@EXAMPLE.test:org-a/api.git", "https://example.test/org-a/api/",
+                       "ssh://git@example.test/org-b/api.git", "", ""]
+        for (i, remote) in remotes.enumerated() {
+            let cwd = home.appending(path: "checkout-\(i)/api")
+            try write("[remote \"origin\"]\nurl = \(remote)\n", to: cwd.appending(path: ".git/config"))
+            try write(#"{"type":"assistant","timestamp":"2024-05-06T00:00:00Z","cwd":"\#(cwd.path)","message":{"id":"r\#(i)","usage":{"input_tokens":5,"output_tokens":0}}}"#,
+                      to: home.appending(path: ".claude/projects/demo/\(i).jsonl"))
+        }
+        let index = DailyTokenIndex(directory: home.appending(path: "idx"), home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        let service = UsageAnalysisService(index: index, files: UsageFiles(directory: home))
+        var q = query()
+        let report = try await service.analysis(q)
+        XCTAssertEqual(Set(report.projects.compactMap(\.project)), ["org-a/api","org-b/api","checkout-3/api","checkout-4/api"])
+        let a = try XCTUnwrap(report.projects.first { $0.project == "org-a/api" })
+        XCTAssertEqual(a.projectKey, "example.test/org-a/api")
+        XCTAssertEqual(a.worktrees, 2)
+        for filter in [a.projectKey, a.project] {
+            q.project = filter
+            let filtered = try await service.analysis(q)
+            XCTAssertEqual(filtered.totals.requests, 2)
+            XCTAssertTrue(filtered.sessions.allSatisfy { $0.projectKey == a.projectKey })
+        }
+    }
+
+    func testPriceAcrossEffectiveDateAndHaikuPromptTiers() async throws {
+        let home = try folder()
+        let models = ["gemini-4-argon","gemini-4-carbon","claude-haiku-5-5-20261101"]
+        let midnight = Date(timeIntervalSince1970: 1_796_083_200)
+        let timestamps = ["2026-11-30T23:59:59Z","2026-12-01T00:00:00Z","2026-12-01T00:00:01Z"]
+        for (m, model) in models.enumerated() {
+            let rows = timestamps.enumerated().map { i, stamp in
+                let input = i == 2 ? 2 : 1
+                return #"{"type":"assistant","timestamp":"\#(stamp)","message":{"id":"\#(m)-\#(i)","model":"\#(model)","usage":{"input_tokens":\#(input),"cache_read_input_tokens":99998,"cache_creation_input_tokens":1,"output_tokens":10}}}"#
+            }
+            try write(rows.joined(separator: "\n"), to: home.appending(path: ".claude/projects/demo/\(m).jsonl"))
+        }
+        let index = DailyTokenIndex(directory: home.appending(path: "idx"), home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        let service = UsageAnalysisService(index: index, files: UsageFiles(directory: home))
+        var q = query()
+        q.interval = DateInterval(start: midnight.addingTimeInterval(-5), end: midnight.addingTimeInterval(5))
+        for model in models {
+            q.model = model
+            let report = try await service.analysis(q)
+            let expected: Double
+            if model.hasPrefix("claude") {
+                let low = 0.1 + 99998.0*0.01 + 0.125 + 10*0.5
+                expected = 2*low + 5*(low + 0.1)
+            } else {
+                let old = 2 + 99998.0*0.1 + 10*10
+                expected = old*5 + 4
+            }
+            XCTAssertEqual(report.totals.amount.cost, expected/1e6, accuracy: 1e-12)
+        }
+    }
+
+    func testResumeCommandsRequireCanonicalIDs() async throws {
+        let home = try folder(), (index, service) = try setup(home)
+        _ = try await index.refresh { _ in }
+        let db = try SQL(home.appending(path: "index/daily-tokens.sqlite"), write: true)
+        let valid = UUID().uuidString.lowercased()
+        for id in [valid, "-" + valid, "--last", valid + " ", "'" + valid, "x" + String(valid.dropFirst())] {
+            try db.run("UPDATE sources SET resume_id=? WHERE kind!='subagent'", [.text(id)])
+            let report = try await service.analysis(query())
+            for s in report.sessions where s.agent == .codex || s.agent == .claude {
+                let prefix = s.agent == .codex ? "codex resume " : "claude --resume "
+                XCTAssertEqual(s.resumeCommand, id == valid && s.kind != .subagent ? prefix + valid : nil)
+            }
+        }
     }
 }

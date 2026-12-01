@@ -89,11 +89,17 @@ final class UsageAnalysisInsightTests: XCTestCase {
         var earlier = short
         earlier.end = weeks[1].start!
         earlier.start = earlier.end.addingTimeInterval(-5 * 3600)
-        let records = weeks + [short, earlier, parallel, duplicate]
+        earlier.reachedLimitAt = earlier.end.addingTimeInterval(-60)
+        var crossing = short
+        crossing.start = weeks[0].end.addingTimeInterval(-3600)
+        crossing.end = crossing.start!.addingTimeInterval(5 * 3600)
+        crossing.reachedLimitAt = weeks[0].end.addingTimeInterval(-1)
+        crossing.current = true
+        let records = weeks + [short, earlier, crossing, crossing, parallel, duplicate]
         let group = try XCTUnwrap(QuotaCycleSummary.make(records, now: now.addingTimeInterval(3)).first)
         XCTAssertEqual(group.completed.count, 2)
         XCTAssertEqual(group.hits.count, 2)
-        XCTAssertEqual(group.shortHits, 1)
+        XCTAssertEqual(group.shortHits, 2)
         XCTAssertEqual(group.start, weeks[1].start)
         let card = UsageInsights.make(report: .init(), metric: .cost, cycles: records, now: now.addingTimeInterval(3)).first
         guard case let .quotaTight(_, period, n, hits, _, _, _) = card?.kind else { return XCTFail("Expected tight quota") }

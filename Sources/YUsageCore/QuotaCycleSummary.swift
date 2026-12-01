@@ -41,7 +41,7 @@ public struct QuotaCycleSummary: Equatable, Sendable {
         }
     }
 
-    private static func summarize(_ entries: [QuotaCycleRecord], now: Date) -> Self {
+    private static func merged(_ entries: [QuotaCycleRecord]) -> [QuotaCycleRecord] {
         // Old ledgers appended a new entry when a provider revised a reset by a few seconds.
         // Its start and highest reading can therefore be in different entries for the same reset.
         var windows: [QuotaCycleRecord] = []
@@ -55,6 +55,11 @@ public struct QuotaCycleSummary: Equatable, Sendable {
                 windows[windows.count - 1] = last
             } else { windows.append(c) }
         }
+        return windows
+    }
+
+    private static func summarize(_ entries: [QuotaCycleRecord], now: Date) -> Self {
+        let windows = merged(entries)
         let period = entries[0].period
         var completed: [QuotaCycleRecord] = []
         for var c in windows where c.end <= now {
@@ -85,13 +90,15 @@ public struct QuotaCycleSummary: Equatable, Sendable {
             }
             guard let key = keys.max(by: { series[$0]!.priority < series[$1]!.priority }),
                   let picked = series[key] else { return nil }
-            let short = series[Key(group: key.group, period: .fiveHours)]
-            let hits = key.period == .fiveHours ? 0 : short?.completed.filter { c in
+            let short = merged(groups[Key(group: key.group, period: .fiveHours)] ?? [])
+            let hits = key.period == .fiveHours ? 0 : short.filter { c in
                 hit(c) && picked.recent.contains { week in
-                    guard let start = week.start, let s = c.start else { return false }
+                    guard let start = week.start else { return false }
+                    if let hit = c.reachedLimitAt { return hit >= start && hit < week.end }
+                    guard let s = c.start else { return false }
                     return s >= start && c.end <= week.end
                 }
-            }.count ?? 0
+            }.count
             return Self(agent: agent, period: picked.period, completed: picked.completed, ongoing: picked.ongoing, shortHits: hits)
         }
     }

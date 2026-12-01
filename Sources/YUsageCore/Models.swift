@@ -93,12 +93,14 @@ public enum QuotaPeriod: String, CaseIterable, Codable, Identifiable, Sendable {
 public struct QuotaWindow: Codable, Hashable, Sendable {
     public let used: Double
     public let resetAt: Date?
+    public let startAt: Date?
     public var remaining: Double { 100 - used }
 
-    public init?(used: Double, resetAt: Date?) {
+    public init?(used: Double, resetAt: Date?, startAt: Date? = nil) {
         guard used.isFinite, used >= 0 else { return nil }
         self.used = min(100, used)
         self.resetAt = resetAt
+        self.startAt = startAt
     }
 }
 

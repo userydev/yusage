@@ -179,13 +179,17 @@ public actor DailyTokenIndex {
         try db.prepareTokenSchema()
         let codex = environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) } ?? home.appending(path: ".codex")
         try db.updateTitles(codex.appending(path: "session_index.jsonl"))
-        var dataVersion: Int64 = 0
-        try db.run("PRAGMA data_version") { dataVersion = sqlite3_column_int64($0, 0) }
-        var snapshot = DailyTokenSnapshot()
-        snapshot.days = try totals(db)
         let files = TokenFile.discover(home: home, environment: environment)
-        var known = Set<String>()
-        try db.run("SELECT path FROM sources") { known.insert(SQL.text($0, 0)) }
+        let paths = Set(files.map { $0.url.path })
+        var known = Set<String>(), unavailable: [String] = []
+        try db.run("SELECT path,size FROM sources") { row in
+            let path = SQL.text(row, 0)
+            if sqlite3_column_int64(row, 1) >= 0 { known.insert(path) }
+            else if sqlite3_column_int64(row, 1) == TokenReread.details && !paths.contains(path) { unavailable.append(path) }
+        }
+        for path in unavailable { try db.retainTotals(for: path) }
+        var snapshot = DailyTokenSnapshot()
+        try refreshTotals(&snapshot, url: url, force: true)
         var finished = Set<String>()
         try db.run("SELECT agent FROM indexed_agents") { finished.insert(SQL.text($0, 0)) }
         let firstImport = files.filter { !finished.contains($0.input.agent.rawValue) }
@@ -199,7 +203,6 @@ public actor DailyTokenIndex {
         }
         var failed = Set<Agent>()
         snapshot.indexing = indexing
-        snapshot.revision = try committedRevision(url)
         snapshot.fileCount = files.count
         await report(snapshot)
         var lastReport = Date.now
@@ -208,7 +211,11 @@ public actor DailyTokenIndex {
             try Task.checkCancellation()
             do { if try index(file, in: db) { changed = true } }
             catch is CancellationError { throw CancellationError() }
-            catch { snapshot.unreadable += 1; failed.insert(file.input.agent) }
+            catch {
+                try db.retainTotals(for: file.url.path)
+                snapshot.unreadable += 1
+                failed.insert(file.input.agent)
+            }
             if pending[file.input.agent] != nil && !known.contains(file.url.path) {
                 pending[file.input.agent, default: 1] -= 1
                 if pending[file.input.agent] == 0 {
@@ -220,18 +227,32 @@ public actor DailyTokenIndex {
             }
             snapshot.indexed += 1
             if Date.now.timeIntervalSince(lastReport) > 2.5 {
-                if changed { snapshot.days = try totals(db); changed = false }
+                try refreshTotals(&snapshot, url: url, force: changed)
+                changed = false
                 snapshot.indexing = indexing
                 await report(snapshot)
                 lastReport = .now
             }
         }
-        // Another connection may have imported every file since our first totals query.
-        try db.run("PRAGMA data_version") { if sqlite3_column_int64($0, 0) != dataVersion { changed = true } }
-        if changed { snapshot.days = try totals(db) }
-        snapshot.revision = try committedRevision(url)
+        try refreshTotals(&snapshot, url: url, force: changed)
         snapshot.indexing = pendingRefreshes.filter { $0.key != pass }.values.reduce(into: []) { $0.formUnion($1) }
         return snapshot
+    }
+
+    private func refreshTotals(_ snapshot: inout DailyTokenSnapshot, url: URL, force: Bool) throws {
+        var before = try committedRevision(url)
+        guard force || snapshot.revision != before else { return }
+        while let reader = revisionReader {
+            try Task.checkCancellation()
+            let days = try totals(reader)
+            let after = try committedRevision(url)
+            if before == after {
+                snapshot.days = days
+                snapshot.revision = after
+                return
+            }
+            before = after
+        }
     }
 
     private func totals(_ db: SQL) throws -> [String: [Agent: Int64]] {
@@ -293,6 +314,16 @@ public actor DailyTokenIndex {
             samples = try databaseSamples(file)
             offset = 0
         }
+        if let old, old.size == TokenReread.totals || old.size == TokenReread.details {
+            let keys = Set(samples.map(\.id))
+            var missing = false
+            try db.run("SELECT key FROM samples WHERE file_id=?", [.integer(old.id)]) {
+                if !keys.contains(SQL.text($0, 0)) { missing = true }
+            }
+            if missing {
+                guard !samples.isEmpty, try validReplacement(file) else { throw CocoaError(.fileReadCorruptFile) }
+            }
+        }
         try Task.checkCancellation()
         let tail = appendOnly ? TokenFile.fingerprint(file.url, size: file.size) : ""
         try db.run("BEGIN IMMEDIATE")
@@ -314,9 +345,9 @@ public actor DailyTokenIndex {
             for sample in samples { parser.metadata.observe(sample.time) }
             let meta = parser.metadata, project = projects.resolve(meta.cwd)
             try db.run("""
-                UPDATE sources SET metadata=?,kind=?,title=?,resume_id=?,parent=?,project=?,worktree=?,start=?,end=? WHERE id=?
+                UPDATE sources SET metadata=?,kind=?,title=?,resume_id=?,parent=?,project=?,project_key=?,worktree=?,start=?,end=? WHERE id=?
                 """, [.text(String(decoding: try JSONEncoder().encode(meta), as: UTF8.self)), .text(meta.kind.rawValue),
-                      meta.title.sql, meta.resumeID.sql, meta.parent.sql, project.name.sql, project.worktree.sql,
+                      meta.title.sql, meta.resumeID.sql, meta.parent.sql, project.name.sql, project.key.sql, project.worktree.sql,
                       meta.start.map(SQLValue.real) ?? .null, meta.end.map(SQLValue.real) ?? .null, .integer(fileID)])
             try db.run("DELETE FROM changed_keys")
             if old != nil && !append {
@@ -330,13 +361,26 @@ public actor DailyTokenIndex {
             } else {
                 try db.run("INSERT OR IGNORE INTO changed_keys SELECT key FROM samples WHERE file_id=?", [.integer(fileID)])
             }
-            try db.reconcile(agent: file.input.agent)
+            try db.reconcile(agent: file.input.agent, append: append)
             try db.run("COMMIT")
         } catch {
             try? db.run("ROLLBACK")
             throw error
         }
         return !samples.isEmpty || old != nil
+    }
+
+    private func validReplacement(_ file: TokenFile) throws -> Bool {
+        if file.input.logFormat != nil { return TokenLogParser.validJSONLines(file) }
+        let invalid: String
+        switch file.input {
+        case .cursor: invalid = "SELECT 1 FROM cursorDiskKV WHERE key GLOB 'bubbleId:*' AND NOT json_valid(value) LIMIT 1"
+        case .opencode: invalid = "SELECT 1 FROM message WHERE NOT json_valid(data) LIMIT 1"
+        default: return true // Grok decodes the complete document. Copilot reads typed SQLite columns.
+        }
+        var valid = true
+        try SQL(file.url).run(invalid) { _ in valid = false }
+        return valid
     }
 
     private func databaseSamples(_ file: TokenFile) throws -> [TokenSample] {

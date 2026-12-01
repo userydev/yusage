@@ -294,6 +294,20 @@ final class TokenLogParser {
         return sum
     }
 
+    // Only used when an upgrade finds different request IDs. Distinguish an intact
+    // replacement log from a partially readable file before discarding historical rows.
+    static func validJSONLines(_ file: TokenFile) -> Bool {
+        var consumed: Int64 = 0
+        return yu_read_usage(file.url.path, file.compressed ? 1 : 0, 0, YUValidateJSONLines, nil, { _, bytes, count in
+            guard !Task.isCancelled, let bytes else { return 0 }
+            return autoreleasepool {
+                let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes), count: count, deallocator: .none)
+                struct Record: Decodable {}
+                return (try? JSONDecoder().decode(Record.self, from: data)) != nil ? 1 : 0
+            }
+        }, { _, _, _ in 1 }, &consumed) != 0
+    }
+
     func read(_ file: TokenFile, startingAt offset: Int64) throws -> Int64 {
         if file.input == .grok {
             let summary = try json.decode(GrokUsage.self, from: Data(contentsOf: file.url))
@@ -314,13 +328,13 @@ final class TokenLogParser {
             }
             return 1
         }, { context, bytes, count in
-            guard let context, let bytes else { return 0 }
+            guard !Task.isCancelled, let context, let bytes else { return -1 }
             let parser = Unmanaged<TokenLogParser>.fromOpaque(context).takeUnretainedValue()
             struct Envelope: Decodable { let timestamp: String }
             let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes), count: count, deallocator: .none)
-            if let envelope = try? parser.json.decode(Envelope.self, from: data) {
-                parser.metadata.observe(parser.date(envelope.timestamp))
-            }
+            guard let envelope = try? parser.json.decode(Envelope.self, from: data),
+                  let time = parser.date(envelope.timestamp) else { return 0 }
+            parser.metadata.observe(time)
             return 1
         }, &consumed)
         guard ok != 0 else { throw CocoaError(.fileReadUnknown) }

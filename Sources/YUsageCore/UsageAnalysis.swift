@@ -5,7 +5,7 @@ import Foundation
 // Design: docs/design/usage-dashboard/ (prototype.html, spec.md).
 // Every struct has an empty public init and public vars so fixtures can be built field by field.
 
-/// Why a request was expensive. Each request gets exactly one cause, checked in this order:
+/// Why a request was expensive. Each detailed request gets exactly one cause, checked in this order:
 /// subagent → cacheRebuild → longContext → normal.
 public enum UsageCause: String, CaseIterable, Codable, Hashable, Sendable {
     case longContext, subagent, cacheRebuild, normal
@@ -33,6 +33,7 @@ public struct UsageAnalysisQuery: Hashable, Sendable {
     /// Filters. nil = no filter. `project == ""` selects sessions without a project directory.
     public var agent: Agent?
     public var model: String?
+    /// Canonical projectKey from a project share or session.
     public var project: String?
     /// Context size (tokens) above which a request counts as long context. Settings offer 100k / 200k / 400k.
     public var longContextThreshold = 200_000
@@ -125,6 +126,8 @@ public struct UsageAgentShare: Hashable, Sendable {
 public struct UsageProjectShare: Hashable, Sendable {
     /// Git repository name (worktrees of one repo are merged). nil = sessions without a project directory.
     public var project: String?
+    /// Normalized remote identity, or the absolute Git common directory.
+    public var projectKey: String?
     public var amount = UsageAmount()
     public var sessions = 0
     public var worktrees = 0
@@ -144,6 +147,8 @@ public struct UsageSessionSummary: Identifiable, Hashable, Sendable {
     /// Claude Code custom/auto title, Codex thread name; nil → UI falls back to project and time.
     public var title: String?
     public var project: String?
+    /// Normalized remote identity, or the absolute Git common directory.
+    public var projectKey: String?
     /// Model with the most tokens in this session.
     public var model: String?
     public var start = Date(timeIntervalSince1970: 0)
