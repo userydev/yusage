@@ -50,7 +50,7 @@ extension UsageDashboard {
         let slices = zip(UsageCause.allCases, totals).compactMap { c, v -> RingSlice? in
             guard v > 0 else { return nil }
             return RingSlice(id: c.rawValue, value: v, color: shade(c).opacity(selected == nil || selected == c ? 1 : 0.22),
-                             hint: causeName(c) + " · " + amount(v) + " · " + "\(shares[c, default: 0])%", select: { analysis.toggleCause(c) })
+                             hint: causeName(c) + " · " + amount(v) + " · " + shares[c, default: "0%"], select: { analysis.toggleCause(c) })
         }
         let size: CGFloat = columnWidth < 330 ? 86 : 118
         return VStack(alignment: .leading, spacing: 10) {
@@ -73,7 +73,7 @@ extension UsageDashboard {
                     ZStack {
                         AnalysisRing(slices: slices, inner: 0.69, outer: 1, label: locale.text("消耗原因占比"))
                         VStack(spacing: 1) {
-                            Text(selected.map { "\(shares[$0, default: 0])%" } ?? amount(sum)).font(.system(size: 15, weight: .semibold))
+                            Text(selected.map { shares[$0, default: "0%"] } ?? amount(sum)).font(.system(size: 15, weight: .semibold))
                             note(selected.map(causeName) ?? locale.text("合计"))
                         }.frame(width: size * 0.65).allowsHitTesting(false)
                     }.frame(width: size, height: size)
@@ -87,7 +87,7 @@ extension UsageDashboard {
                                         Text(causeName(c)).fontWeight(.semibold)
                                         Spacer(minLength: 2)
                                         Text(amount(v))
-                                        note("\(shares[c, default: 0])%")
+                                        note(shares[c, default: "0%"])
                                     }.font(.system(size: 11))
                                     note(definition(c)).padding(.leading, 12)
                                 }.contentShape(Rectangle())
@@ -111,10 +111,12 @@ extension UsageDashboard {
         let bins = r.contextBins, threshold = analysis.threshold
         let maxY = axisMax((bins.map { $0.amount.value(metric) }.max() ?? 0) * 1.15)
         let cut = Double(bins.firstIndex(where: { $0.lower >= threshold }) ?? bins.count) - 0.5
-        let high = r.totals.overThreshold.value(metric)
+        let total = r.totals.amount.value(metric)
+        let share = total > 0 ? pct(r.totals.overThreshold.value(metric) / total) : "—"
+        let thresholdLabel = locale.text(metric == .cost ? "超过 %@ · 占本期费用 %@" : "超过 %@ · 占本期 Token %@", limit, share)
         let labels = locale == .english ? ["<50K","50–100K","100–200K","200–400K","400–600K",">600K"] : ["<5","5–10","10–20","20–40","40–60",">60"]
         let types = r.totals.tokenTypes
-        let typeShares = AnalysisFormat.integerShares([types.cacheRead, types.output, types.uncachedInput, types.cacheWrite].map { $0.value(metric) })
+        let typeShares = AnalysisFormat.shareLabels([types.cacheRead, types.output, types.uncachedInput, types.cacheWrite].map { $0.value(metric) })
         return VStack(alignment: .leading, spacing: 8) {
             heading("按上下文长度", locale.text("每次请求带多长的上下文，单位万"))
             Chart {
@@ -122,7 +124,9 @@ extension UsageDashboard {
                     RectangleMark(xStart: .value("x", cut), xEnd: .value("x", 5.5), yStart: .value("y", 0), yEnd: .value("y", maxY))
                         .foregroundStyle(shade(.longContext).opacity(0.06))
                     RuleMark(x: .value("x", cut)).foregroundStyle(shade(.longContext)).lineStyle(.init(lineWidth: 1, dash: [3,3]))
-                        .annotation(position: .overlay, alignment: .topLeading) { Text(locale.text("超过 %@ · %@", limit, pct(high, r.totals.amount.value(metric)))).font(.system(size: 9)).fixedSize().padding(.leading, 3) }
+                        .annotation(position: .overlay, alignment: cut > 2.5 ? .topTrailing : .topLeading, overflowResolution: .init(x: .fit(to: .plot), y: .disabled)) {
+                            Text(thresholdLabel).font(.system(size: 9)).fixedSize().padding(.horizontal, 3)
+                        }
                 }
                 ForEach(Array(bins.enumerated()), id: \.offset) { i, b in
                     BarMark(x: .value("x", Double(i)), y: .value("y", b.amount.value(metric)), width: .fixed((columnWidth - 42) / 6 * 0.75))
@@ -151,7 +155,7 @@ extension UsageDashboard {
             AnalysisFlow(spacing: 6) {
                 note(locale.text("按 token 类型："))
                 ForEach(Array(zip(["缓存读取","输出","未缓存输入","缓存写入"], typeShares)), id: \.0) { k, a in
-                    note(locale.text(k) + " \(a)%")
+                    note(locale.text(k) + " " + a)
                 }
             }
         }

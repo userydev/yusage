@@ -13,18 +13,23 @@ enum AnalysisFormat {
         if share > 0 && share < 0.5 { return "<1%" }
         return String(Int(share.rounded())) + "%"
     }
-    /// Largest remainders receive the remaining percentage points. Ties keep display order.
-    static func integerShares(_ values: [Double]) -> [Int] {
+    /// Tiny positive shares are shown separately. Apportion 100 points among the remaining categories.
+    static func shareLabels(_ values: [Double]) -> [String] {
         let total = values.reduce(0, +)
-        guard total > 0 else { return Array(repeating: 0, count: values.count) }
-        let exact = values.map { 100 * $0 / total }
-        var shares = exact.map { Int($0.rounded(.down)) }
-        let order = shares.indices.sorted {
-            let a = exact[$0] - Double(shares[$0]), b = exact[$1] - Double(shares[$1])
+        var labels = values.map { $0 > 0 ? "<1%" : "0%" }
+        guard total > 0 else { return labels }
+        let eligible = values.indices.filter { values[$0] / total >= 0.005 }
+        let subtotal = eligible.reduce(0.0) { $0 + values[$1] }
+        guard subtotal > 0 else { return labels }
+        let exact = eligible.map { values[$0] / subtotal * 100 }
+        var points = exact.map { Int($0.rounded(.down)) }
+        let order = points.indices.sorted {
+            let a = exact[$0] - Double(points[$0]), b = exact[$1] - Double(points[$1])
             return a == b ? $0 < $1 : a > b
         }
-        for index in order.prefix(100 - shares.reduce(0, +)) { shares[index] += 1 }
-        return shares
+        for i in order.prefix(100 - points.reduce(0, +)) { points[i] += 1 }
+        for (index, share) in zip(eligible, points) where share > 0 { labels[index] = "\(share)%" }
+        return labels
     }
 
     static func precisePercent(_ value: Double, _ total: Double, locale: AppLocale) -> String {
@@ -138,7 +143,7 @@ extension UsageDashboard {
             }
         }
     }
-    private func card(_ insight: UsageInsight, shares: [UsageCause: Int]) -> some View {
+    private func card(_ insight: UsageInsight, shares: [UsageCause: String]) -> some View {
         let title: String, body: String, foot: String, action: String, icon: String, ink: Color
         let perform: () -> Void
         func estimate(_ a: UsageAmount) -> String { locale.text(metric == .cost ? "折算约 %@" : "%@ Token", amount(a.value(metric))) }
@@ -153,13 +158,13 @@ extension UsageDashboard {
             body = locale.text(metric == .cost ? "只有 %@ 的费用来自上下文超过 %@ 的请求。" : "只有 %@ 的 Token 来自上下文超过 %@ 的请求。", pct(share), limit)
             foot = ""; action = ""; perform = {}; icon = "checkmark.circle"; ink = .green
         case let .subagents(_, a, _, median, short):
-            title = locale.text("子代理占 %@", "\(shares[.subagent, default: 0])%")
+            title = locale.text("子代理占 %@", shares[.subagent, default: "0%"])
             body = locale.text("每个子代理开局就要读约 %@ 上下文（本机中位数）。几次请求就结束的小活不值得单开；主会话已经很长时，交给子代理反而更省。", context(Double(median)))
             foot = short > 0 ? locale.text("其中 %lld 个不到 15 次请求就结束", short) : estimate(a)
             action = locale.text("看 %lld 个子代理 ›", analysis.sessionCount(for: .subagent)); perform = { jump(.subagent) }
             icon = "arrow.triangle.branch"; ink = shade(.subagent)
         case let .cacheRebuilds(n, _, a, _):
-            title = locale.text(metric == .cost ? "缓存重建 %lld 次，占费用 %@" : "缓存重建 %lld 次，占 Token %@", n, "\(shares[.cacheRebuild, default: 0])%")
+            title = locale.text(metric == .cost ? "缓存重建 %lld 次，占费用 %@" : "缓存重建 %lld 次，占 Token %@", n, shares[.cacheRebuild, default: "0%"])
             body = locale.text("停下一阵再接着用（Claude Code 默认 5 分钟），缓存就过期了，整段上下文要重新写入；中途换模型也一样。要离开较久，先把进度写下来，回来开新会话。")
             foot = estimate(a); action = locale.text("看 %lld 个会话 ›", analysis.sessionCount(for: .cacheRebuild)); perform = { jump(.cacheRebuild) }
             icon = "arrow.clockwise"; ink = shade(.cacheRebuild)
@@ -185,8 +190,15 @@ extension UsageDashboard {
                 Spacer(minLength: 0)
                 if !foot.isEmpty || !action.isEmpty {
                     ViewThatFits(in: .horizontal) {
-                        HStack { note(foot); Spacer(minLength: 4); if !action.isEmpty { link(action, perform) } }
-                        VStack(alignment: .leading) { note(foot); if !action.isEmpty { link(action, perform) } }
+                        HStack {
+                            note(foot).fixedSize()
+                            Spacer(minLength: 4)
+                            if !action.isEmpty { link(action, perform).fixedSize() }
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            note(foot)
+                            if !action.isEmpty { link(action, perform).frame(maxWidth: .infinity, alignment: .trailing) }
+                        }
                     }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)

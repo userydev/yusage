@@ -5,9 +5,9 @@ extension UsageDashboard {
     func agents(_ r: UsageAnalysisReport) -> some View {
         let sorted = r.agents.filter { $0.amount.value(metric) > 0 }.sorted { $0.amount.value(metric) > $1.amount.value(metric) }
         let total = r.totals.amount.value(metric)
-        let agentShares = AnalysisFormat.integerShares(sorted.map { $0.amount.value(metric) })
+        let agentShares = AnalysisFormat.shareLabels(sorted.map { $0.amount.value(metric) })
         let modelRows = sorted.flatMap { $0.models }
-        let modelShares = Dictionary(uniqueKeysWithValues: zip(modelRows, AnalysisFormat.integerShares(modelRows.map { $0.amount.value(metric) })).map {
+        let modelShares = Dictionary(uniqueKeysWithValues: zip(modelRows, AnalysisFormat.shareLabels(modelRows.map { $0.amount.value(metric) })).map {
             ($0.0.agent.rawValue + "/" + $0.0.model, $0.1)
         })
         let inner = sorted.map { a in
@@ -20,7 +20,7 @@ extension UsageDashboard {
                 .enumerated().map { i, m in
                     let id = a.agent.rawValue + "/" + m.model
                     return RingSlice(id: id, value: m.amount.value(metric), color: color(a.agent).opacity([1,0.62,0.4,0.26][min(i,3)]),
-                              hint: modelName(m.model) + " · " + amount(m.amount.value(metric)) + " · " + "\(modelShares[id, default: 0])%",
+                              hint: modelName(m.model) + " · " + amount(m.amount.value(metric)) + " · " + modelShares[id, default: "0%"],
                               select: { analysis.model = analysis.model == m.model ? nil : m.model })
                 }
         }
@@ -36,14 +36,14 @@ extension UsageDashboard {
                     VStack(alignment: .leading, spacing: 5) {
                         ForEach(Array(sorted.enumerated()), id: \.element.agent) { i, a in
                             Button(action: inner[i].select) {
-                                HStack(spacing: 4) { mark(a.agent); Text(a.agent.name).fontWeight(.semibold); Spacer(minLength: 2); Text("\(agentShares[i])%") }.contentShape(Rectangle())
+                                HStack(spacing: 4) { mark(a.agent); Text(a.agent.name).fontWeight(.semibold); Spacer(minLength: 2); Text(agentShares[i]) }.contentShape(Rectangle())
                             }.buttonStyle(.plain).help(inner[i].hint)
                             ForEach(Array(models(a).prefix(2)).filter { $0.value / total >= 0.01 }) { m in
                                 Button(action: m.select) {
                                     HStack(spacing: 4) {
                                         swatch(m.color)
                                         Text(modelName(String(m.id.dropFirst(a.agent.rawValue.count+1)))).lineLimit(1).minimumScaleFactor(0.8)
-                                        Spacer(minLength: 1); Text("\(modelShares[m.id, default: 0])%")
+                                        Spacer(minLength: 1); Text(modelShares[m.id, default: "0%"])
                                     }.font(.system(size: 11)).contentShape(Rectangle())
                                 }.buttonStyle(.plain).padding(.leading, 7).help(m.hint)
                             }
@@ -74,7 +74,7 @@ extension UsageDashboard {
     }
     func projects(_ r: UsageAnalysisReport) -> some View {
         let list = tiles(r)
-        let shares = AnalysisFormat.integerShares(list.map { $0.share.amount.value(metric) })
+        let shares = AnalysisFormat.shareLabels(list.map { $0.share.amount.value(metric) })
         return VStack(alignment: .leading, spacing: 9) {
             heading("项目", locale.text("同仓库的工作树合并，缺少目录的会话归入「未关联项目」"))
             if list.isEmpty { note(locale.text("没有用量。")) }
@@ -84,10 +84,10 @@ extension UsageDashboard {
                     ZStack(alignment: .topLeading) {
                         ForEach(list.indices, id: \.self) { i in
                             let tile = list[i], p = tile.share, rect = boxes[i].insetBy(dx: 1, dy: 1)
-                            let v = p.amount.value(metric), second = amount(v) + " · " + "\(shares[i])%"
+                            let v = p.amount.value(metric), second = amount(v) + " · " + shares[i]
                             let agents = Agent.allCases.filter { (p.byAgent[$0]?.value(metric) ?? 0) > 0 }
-                            let mix = AnalysisFormat.integerShares(agents.map { p.byAgent[$0]?.value(metric) ?? 0 })
-                            let breakdown = zip(agents, mix).map { "\($0.name) \($1)%" }.joined(separator: " · ")
+                            let mix = AnalysisFormat.shareLabels(agents.map { p.byAgent[$0]?.value(metric) ?? 0 })
+                            let breakdown = zip(agents, mix).map { "\($0.name) \($1)" }.joined(separator: " · ")
                             let tip = [tile.label, second, locale.text("%lld 个会话",p.sessions), breakdown,
                                        p.project == nil && !tile.other ? locale.text("这些 Agent 的日志里没有项目目录") : ""].filter { !$0.isEmpty }.joined(separator: "\n")
                             Button {
@@ -98,7 +98,7 @@ extension UsageDashboard {
                                 ZStack(alignment: .topLeading) {
                                     RoundedRectangle(cornerRadius: 3).fill(tint)
                                     VStack(alignment: .leading, spacing: 3) {
-                                        if rect.width > 52 && rect.height > 26 { Text(tile.label).fontWeight(.semibold).lineLimit(rect.height > 54 ? 2 : 1).minimumScaleFactor(0.8) }
+                                        if rect.width > 52 && rect.height > 26 { Text(tile.label).fontWeight(.semibold).lineLimit(1).truncationMode(.tail) }
                                         if rect.width > 64 && rect.height > 36 { note(second).lineLimit(1).minimumScaleFactor(0.75) }
                                     }.padding(5)
                                     HStack(spacing: 0) {

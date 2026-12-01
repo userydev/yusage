@@ -179,7 +179,7 @@ extension UsageDashboard {
         let opened = analysis.expanded == s.id
         let value = analysis.value(s)
         let shares = causeShares(s.byCause)
-        let part = analysis.cause.map { locale.text("占本会话 %@", "\(shares[$0, default: 0])%") }
+        let part = analysis.cause.map { locale.text("占本会话 %@", shares[$0, default: "0%"]) }
             ?? AnalysisFormat.precisePercent(value, report.totals.amount.value(metric), locale: locale)
         return VStack(alignment: .leading, spacing: 5) {
             Divider()
@@ -214,13 +214,13 @@ extension UsageDashboard {
             }
         }.background(opened ? tint : .clear).id(DashboardAnchor.row(s.id))
     }
-    private func tags(_ s: UsageSessionSummary, shares: [UsageCause: Int]) -> [(String, Color)] {
+    private func tags(_ s: UsageSessionSummary, shares: [UsageCause: String]) -> [(String, Color)] {
         var result: [(String, Color)] = []
         if s.kind == .subagent { result.append((causeName(.subagent), shade(.subagent))) }
         if s.kind == .script { result.append((locale.text("脚本任务"), .secondary)) }
         let long = s.byCause[.longContext]?.value(metric) ?? 0
         if s.kind != .subagent && long >= 0.3 * s.amount.value(metric) {
-            result.append((locale.text("超长上下文 %@", "\(shares[.longContext, default: 0])%"), shade(.longContext)))
+            result.append((locale.text("超长上下文 %@", shares[.longContext, default: "0%"]), shade(.longContext)))
         }
         if s.cacheRebuilds >= 3 { result.append((locale.text("缓存重建 %lld 次", s.cacheRebuilds), shade(.cacheRebuild))) }
         if s.compactions > 0 { result.append((locale.text("压缩 %lld 次", s.compactions), .secondary)) }
@@ -271,9 +271,8 @@ extension UsageDashboard {
             AnalysisFlow {
                 note(locale.text(metric == .cost ? "这个会话的费用 %@：" : "这个会话用了 %@ Token：", amount(s.amount.value(metric))))
                 ForEach(UsageCause.allCases, id: \.self) { c in
-                    let percent = shares[c, default: 0]
-                    if percent > 0 {
-                        HStack(spacing: 3) { swatch(shade(c)); note(causeName(c) + " \(percent)%") }
+                    if let percent = shares[c], (s.byCause[c]?.value(metric) ?? 0) > 0 {
+                        HStack(spacing: 3) { swatch(shade(c)); note(causeName(c) + " " + percent) }
                     }
                 }
             }
@@ -294,7 +293,8 @@ extension UsageDashboard {
         if let n = s.firstOverThreshold {
             text += locale.text("第 %lld 次请求时上下文超过 %@，", n, limit)
             text += s.compactions > 0 ? locale.text("中间压缩了 %lld 次，但很快又涨回去", s.compactions) : locale.text("之后一直没有压缩")
-            text += locale.text("；这部分请求占这个会话的 %@。", pct(s.overThreshold.value(metric), s.amount.value(metric)))
+            text += locale.text(metric == .cost ? "。超过 %@ 的请求合计占这个会话费用的 %@。" : "。超过 %@ 的请求合计占这个会话 Token 的 %@。",
+                                limit, pct(s.overThreshold.value(metric), s.amount.value(metric)))
             text += s.kind == .script ? locale.text("任务书里写清要改的文件和验收命令，能少走几轮。") :
                 locale.text("涨到 %@ 左右时%@，或者写下进度开新会话。", limit, locale.text(s.agent == .claude || s.agent == .codex ? "用 /compact 压缩" : "让 agent 压缩上下文"))
         } else { text += locale.text("上下文一直在 %@ 以内。", limit) }

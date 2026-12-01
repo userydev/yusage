@@ -374,7 +374,7 @@ struct UsageCalendarPanel: View {
                 .font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
             if total > 0 {
                 Text(locale.text("当日已记录 tokens")).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
-                Text(UsageTokenFormat.compact(total, locale: locale))
+                Text(UsageTokenFormat.compact(total, locale: locale, rounding: .toNearestOrAwayFromZero))
                     .font(.system(size: 23, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
                     .accessibilityLabel(locale.text("当日合计 %@", UsageTokenFormat.full(total, locale: locale)))
                     .usageHoverHelp(UsageTokenFormat.full(total, locale: locale))
@@ -388,7 +388,8 @@ struct UsageCalendarPanel: View {
         var seen = Set<ResetGroup>()
         let groups = events.resets.map(ResetGroup.init).filter { seen.insert($0).inserted }
         let wideEvents = events.resets.count + events.expirations.count > 2
-        let columns = wideEvents ? max(1, Int((cardWidth + 12) / 172)) : 1
+        // Four equal columns fit the 640pt window. Smaller cards wrap in pairs.
+        let columns = cardWidth >= 560 ? 4 : 2
         let itemWidth = wideEvents ? (cardWidth - CGFloat(columns - 1) * 12) / CGFloat(columns) : nil
         let eventLayout = wideEvents ? AnyLayout(AnalysisFlow(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
         let resetHeading = Text(locale.text("额度重置")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -470,7 +471,7 @@ struct UsageCalendarPanel: View {
                 Text(agent.name).font(.system(size: 12, weight: .semibold))
             }
             .accessibilityHidden(true)
-            let quantity = Text(UsageTokenFormat.compact(value, locale: locale))
+            let quantity = Text(UsageTokenFormat.compact(value, locale: locale, rounding: .toNearestOrAwayFromZero))
                 .font(.callout).monospacedDigit()
                 .accessibilityLabel(locale.text("%@，%@", agent.name, UsageTokenFormat.full(value, locale: locale)))
                 .usageHoverHelp(UsageTokenFormat.full(value, locale: locale))

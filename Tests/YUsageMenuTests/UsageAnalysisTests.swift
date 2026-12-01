@@ -155,9 +155,13 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(comparison(), "")
     }
     func testExclusivePercentagesAndReadableChartScales() {
-        XCTAssertEqual(AnalysisFormat.integerShares([46.5, 12, 5.75, 35.75]), [46, 12, 6, 36])
-        XCTAssertEqual(AnalysisFormat.integerShares([1, 1, 1]), [34, 33, 33])
-        XCTAssertEqual(AnalysisFormat.integerShares([0, 0]), [0, 0])
+        XCTAssertEqual(AnalysisFormat.shareLabels([46.5, 12, 5.75, 35.75]), ["46%", "12%", "6%", "36%"])
+        XCTAssertEqual(AnalysisFormat.shareLabels([1, 1, 1]), ["34%", "33%", "33%"])
+        XCTAssertEqual(AnalysisFormat.shareLabels([0, 0]), ["0%", "0%"])
+        XCTAssertEqual(AnalysisFormat.shareLabels([99.01, 0.5, 0.49, 0]), ["99%", "1%", "<1%", "0%"])
+        XCTAssertEqual(AnalysisFormat.shareLabels([50, 49.2, 0.4, 0.4]), ["50%", "50%", "<1%", "<1%"])
+        XCTAssertEqual(AnalysisFormat.shareLabels([99.5, 0.5]), ["100%", "<1%"])
+        XCTAssertEqual(UsageTokenFormat.compact(1_057_680_000, locale: .english, rounding: .toNearestOrAwayFromZero), "1.06B")
         for peak in [1, 200_000, 970_000, 2_000_000] {
             let ticks = ContextCurve.ticks(peak: peak, height: 189)
             XCTAssertLessThanOrEqual(ticks.count, 5)

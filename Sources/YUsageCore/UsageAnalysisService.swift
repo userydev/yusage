@@ -77,10 +77,13 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
             var detail = UsageSessionDetail()
             detail.summary = summary
             var previous: Int?
-            let important = period.importantPoints
-            let normal = summary.contextRequests - important
-            let keepImportant = min(400, important)
-            let keepNormal = min(400 - keepImportant, normal)
+            guard summary.contextRequests > 0 else { return detail }
+            // Reserve one slot for the measured peak, even when events exhaust the sample budget.
+            let peak = period.peak
+            let important = period.importantPoints - (peak.isEvent ? 1 : 0)
+            let normal = summary.contextRequests - important - 1
+            let keepImportant = min(399, important)
+            let keepNormal = min(399 - keepImportant, normal)
             var rowIndex = 0, eventIndex = 0, ordinaryIndex = 0
             var eventKept = 0, ordinaryKept = 0
             try db.run("SELECT stamp,context,rebuild FROM requests WHERE file_id=? ORDER BY stamp,key", [.integer(file)]) {
@@ -89,16 +92,18 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
                 guard RequestContext.eligible(agent: summary.agent, size: context) else { previous = nil; return }
                 let compaction = previous.map { compacts($0, context) } ?? false
                 previous = context
-                if rebuild || compaction {
-                    defer { eventIndex += 1 }
-                    guard eventKept < keepImportant,
-                          eventIndex == sampleIndex(eventKept, count: important, limit: keepImportant) else { return }
-                    eventKept += 1
-                } else {
-                    defer { ordinaryIndex += 1 }
-                    guard ordinaryKept < keepNormal,
-                          ordinaryIndex == sampleIndex(ordinaryKept, count: normal, limit: keepNormal) else { return }
-                    ordinaryKept += 1
+                if rowIndex != peak.request {
+                    if rebuild || compaction {
+                        defer { eventIndex += 1 }
+                        guard eventKept < keepImportant,
+                              eventIndex == sampleIndex(eventKept, count: important, limit: keepImportant) else { return }
+                        eventKept += 1
+                    } else {
+                        defer { ordinaryIndex += 1 }
+                        guard ordinaryKept < keepNormal,
+                              ordinaryIndex == sampleIndex(ordinaryKept, count: normal, limit: keepNormal) else { return }
+                        ordinaryKept += 1
+                    }
                 }
                 var point = UsageSessionDetail.Point()
                 point.index = rowIndex
@@ -148,10 +153,14 @@ private func sampleIndex(_ i: Int, count: Int, limit: Int) -> Int {
     limit <= 1 ? 0 : i * (count - 1) / (limit - 1)
 }
 
-private func sampleEvenly<T>(_ values: [T], limit: Int) -> [T] {
+private func contextSketch(_ values: [Int], peak: Int, limit: Int) -> [Int] {
     guard values.count > limit else { return values }
-    guard limit > 1 else { return Array(values.prefix(limit)) }
-    return (0..<limit).map { values[sampleIndex($0, count: values.count, limit: limit)] }
+    var indices = (0..<(limit - 1)).map { i in
+        let index = sampleIndex(i, count: values.count - 1, limit: limit - 1)
+        return index < peak ? index : index + 1
+    }
+    indices.append(peak)
+    return indices.sorted().map { values[$0] }
 }
 
 private func compacts(_ before: Int, _ after: Int) -> Bool { Double(after) < Double(before) * 0.6 }
@@ -166,6 +175,7 @@ private struct SessionAccumulator {
     var row = UsageSessionSummary()
     var contexts: [Int] = []
     var models: [String: Int64] = [:]
+    var peak = (request: 0, offset: 0, isEvent: false)
     var importantPoints = 0
     var previousContext: Int?
     var sum: Int64 = 0
@@ -176,6 +186,9 @@ private struct SessionAccumulator {
         if compaction { row.compactions += 1 }
         if compaction || rebuild { importantPoints += 1 }
         previousContext = context
+        if context == row.peakContext {
+            peak = (index, contexts.count, compaction || rebuild)
+        }
         contexts.append(context)
         if context > threshold && row.firstOverThreshold == nil { row.firstOverThreshold = index }
     }
@@ -208,6 +221,7 @@ private struct AnalysisPeriod {
     private var unknown: Set<String> = []
     private var current = SessionAccumulator()
     var importantPoints: Int { current.importantPoints }
+    var peak: (request: Int, offset: Int, isEvent: Bool) { current.peak }
     private var projectCounted = false
     private var worktree: String?
 
@@ -317,7 +331,7 @@ private struct AnalysisPeriod {
         totals.sessions += 1
         if current.row.kind != .subagent && current.row.peakContext > query.longContextThreshold { totals.longContextSessions += 1 }
         if !comparison {
-            current.row.contextSketch = sampleEvenly(current.contexts, limit: 48)
+            current.row.contextSketch = contextSketch(current.contexts, peak: current.peak.offset, limit: 48)
             current.row.averageContext = Double(current.sum) / Double(max(1, current.row.contextRequests))
             let dominant = current.models.max { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }?.key
             current.row.model = dominant == "" ? nil : dominant

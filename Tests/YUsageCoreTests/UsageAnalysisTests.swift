@@ -322,7 +322,7 @@ final class UsageAnalysisTests: XCTestCase {
         var json = ""
         for i in 1...501 {
             let input = i == 252 ? 80_010 : 1
-            let read = i == 251 || i == 252 ? 0 : 80_000 + i
+            let read = i == 247 ? 120_000 : (i == 251 || i == 252 ? 0 : 80_000 + i)
             json += """
                 {"type":"assistant","timestamp":"2024-05-06T00:00:00Z","message":{"id":"m\(String(format: "%04d", i))","usage":{"input_tokens":\(input),"cache_read_input_tokens":\(read),"output_tokens":2}}}
 
@@ -340,11 +340,39 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(session.compactions, 1)
         XCTAssertEqual(session.contextSketch.count, 48)
         XCTAssertEqual(session.contextSketch.last, 80_502)
+        XCTAssertEqual(session.contextSketch.max(), 120_001)
         let detail = try await service.sessionDetail(id: session.id, threshold: q.longContextThreshold)
         XCTAssertEqual(detail?.summary, session)
         XCTAssertEqual(detail?.points.count, 400)
+        XCTAssertEqual(detail?.points.first { $0.context == session.peakContext }?.index, 247)
         XCTAssertEqual(detail?.points.filter(\.compaction).map(\.index), [251])
         XCTAssertEqual(detail?.points.filter(\.cacheRebuild).map(\.index), [252])
+    }
+
+    func testSaturatedEventSampleKeepsBothOrdinaryAndEventPeaks() async throws {
+        let home = try folder()
+        let index = DailyTokenIndex(directory: home.appending(path: "index"), home: home, environment: [:])
+        let service = UsageAnalysisService(index: index, files: UsageFiles(directory: home))
+        let peaks = [1, 247]
+        for peak in peaks {
+            let file = home.appending(path: ".claude/projects/a/peak-\(peak).jsonl")
+            let lines = (1...501).map { i in
+                let id = "\(peak)-" + String(format: "%04d", i)
+                let size = i == peak ? 120_000 : 80_000
+                return #"{"type":"assistant","timestamp":"2024-05-06T00:00:00Z","message":{"id":"\#(id)","usage":{"input_tokens":\#(size),"output_tokens":2}}}"#
+            }
+            try write(lines.joined(separator: "\n"), to: file)
+        }
+        _ = try await index.refresh { _ in }
+        for peak in peaks {
+            let id = home.appending(path: ".claude/projects/a/peak-\(peak).jsonl").path
+            let result = try await service.sessionDetail(id: id, threshold: 200_000)
+            let detail = try XCTUnwrap(result)
+            XCTAssertEqual(detail.points.count, 400)
+            XCTAssertEqual(detail.points.filter { $0.context == detail.summary.peakContext }.map(\.index), [peak])
+            XCTAssertEqual(detail.points.filter(\.cacheRebuild).count, peak == 1 ? 399 : 400)
+            XCTAssertEqual(detail.points.map(\.index), detail.points.map(\.index).sorted())
+        }
     }
 
     func testReportDuringFirstRefreshAndStoredQuotaHistory() async throws {

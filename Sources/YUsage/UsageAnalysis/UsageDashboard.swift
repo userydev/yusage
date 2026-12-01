@@ -131,9 +131,9 @@ struct UsageDashboard: View {
     func sessionContext(_ session: UsageSessionSummary, _ value: Double) -> String {
         session.contextRequests > 0 ? context(value) : "—"
     }
-    func causeShares(_ amounts: [UsageCause: UsageAmount]) -> [UsageCause: Int] {
+    func causeShares(_ amounts: [UsageCause: UsageAmount]) -> [UsageCause: String] {
         let keys = UsageCause.allCases
-        let shares = AnalysisFormat.integerShares(keys.map { amounts[$0]?.value(metric) ?? 0 })
+        let shares = AnalysisFormat.shareLabels(keys.map { amounts[$0]?.value(metric) ?? 0 })
         return Dictionary(uniqueKeysWithValues: zip(keys, shares))
     }
     func amount(_ value: Double, as m: UsageMetric? = nil) -> String { AnalysisFormat.amount(value, metric: m ?? metric, locale: locale) }

@@ -419,7 +419,8 @@
 "读完后显示对比" = "Compare after indexing";
 "费用" = "Cost";
 "费用按 API 标价折算" = "Estimated at API rates";
-"超过 %@ · %@" = "Above %@ · %@";
+"超过 %@ · 占本期费用 %@" = "Above %1$@ · %2$@ of period cost";
+"超过 %@ · 占本期 Token %@" = "Above %1$@ · %2$@ of period tokens";
 "超过 %@ 的部分" = "Portion above %@";
 "超长上下文" = "Long context";
 "超长上下文 %@" = "Long context %@";
@@ -445,7 +446,8 @@
 "额度读取失败" = "Could not read quota cycles";
 "首页骨架屏" = "Homepage skeleton";
 "，平均等 %@ 恢复" = ", with an average wait of %@ for reset";
-"；这部分请求占这个会话的 %@。" = ". These requests account for %@ of this session. ";
+"。超过 %@ 的请求合计占这个会话费用的 %@。" = ". Requests above %1$@ accounted for %2$@ of this session’s cost. ";
+"。超过 %@ 的请求合计占这个会话 Token 的 %@。" = ". Requests above %1$@ accounted for %2$@ of this session’s tokens. ";
 "无标价" = "Unpriced";
 "统计中" = "Counting…";
 "所选模型没有公开标价" = "Selected models have no public price";
