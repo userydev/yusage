@@ -66,9 +66,19 @@ public struct QuotaLedger: Codable, Sendable {
                 guard let end = window.resetAt, reading.capturedAt <= end else { continue }
                 let scope = CycleScope(agent: reading.agent, account: reading.account, group: group.id, period: period)
                 var history = cycleHistory?[scope] ?? []
+                // Providers revise the predicted reset while the same window is still active.
+                // Preserve its observed start and peak across those revisions.
+                if let last = history.last, last.end > reading.capturedAt,
+                   abs(end.timeIntervalSince(last.end)) < Double(period.windowMinutes * 30) {
+                    history[history.count - 1].end = end
+                }
                 if history.last?.end != end {
                     let previousEnd = history.last?.end
-                    if !history.isEmpty { history[history.count - 1].current = false }
+                    if let previousEnd {
+                        // An early replacement ended the old interval before its predicted reset.
+                        history[history.count - 1].end = min(previousEnd, reading.capturedAt)
+                        history[history.count - 1].current = false
+                    }
                     var cycle = QuotaCycleRecord()
                     cycle.agent = reading.agent
                     cycle.group = group.id

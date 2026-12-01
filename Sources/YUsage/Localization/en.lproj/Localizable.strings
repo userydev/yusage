@@ -231,7 +231,7 @@
 
 /* Usage calendar analysis */
 " · 5 小时额度用满 %lld 次" = " · 5-hour limit hits: %lld";
-"%@ %@近 %lld %@用满 %lld 次" = "%1$@ hit its %2$@ limit %5$lld times in the last %3$lld %4$@";
+"%@ %@近 %lld %@用满 %lld 次" = "%1$@: %5$lld %2$@ hits in %3$lld %4$@";
 "%@ 天" = "%@ days";
 "%@ 小时" = "%@ hours";
 "%@ 没有公开标价，不计入费用。" = "%@ has no public price and is excluded from cost.";
@@ -243,15 +243,10 @@
 "%lld 个上下文超过 %@" = "%lld exceeded %@ context";
 "%lld 个会话" = "%lld sessions";
 "%lld 分钟" = "%lld min";
-"%lld 次请求" = "%lld requests";
 "0–6 点占 %@" = "Midnight–6 am %@";
-"1 分钟" = "1 min";
 "1 天" = "1 day";
 "1 小时" = "1 hr";
-"10 分钟" = "10 min";
 "30 天" = "30 days";
-"6 天" = "6 days";
-"6 小时" = "6 hrs";
 "7 天" = "7 days";
 "Agent 和模型" = "Agents and models";
 "codex exec 发起的脚本任务，" = "Script started by codex exec. ";
@@ -271,7 +266,6 @@
 "不随上面的时间范围变化。%@起记录，只含 YUsage 运行时读到的额度。" = "Independent of the date range above. Records start %@ and cover readings taken while YUsage was running.";
 "与%@持平" = "Unchanged from %@";
 "两段计价比例不同，不对比" = "Pricing coverage differs between periods";
-"个月" = "months";
 "中间压缩了 %lld 次，但很快又涨回去" = "compacted %lld times but grew back quickly";
 "之后一直没有压缩" = "never compacted after that";
 "什么时候用" = "When you use it";
@@ -280,13 +274,12 @@
 "任务书里写清要改的文件和验收命令，能少走几轮。" = "List the files and acceptance commands in the task brief to reduce extra rounds. ";
 "优化首页加载" = "Optimize homepage loading";
 "会话" = "Sessions";
-"会话时长和平均上下文" = "Session duration and average context";
 "依赖升级" = "Dependency upgrade";
 "偏紧" = "Tight";
+"停下一阵再接着用，缓存就过期了，整段上下文要重新写入；中途换模型也一样。要离开较久，先把进度写下来，回来开新会话。" = "After a break, the cache expires and the entire context must be written again. Switching models has the same effect. Before a long break, save progress and start a new session when you return.";
 "停下一阵再接着用（Claude Code 默认 5 分钟），缓存就过期了，整段上下文要重新写入；中途换模型也一样。要离开较久，先把进度写下来，回来开新会话。" = "After a break (5 minutes by default in Claude Code), the cache expires and the entire context must be written again. Switching models has the same effect. Before a long break, save progress and start a new session when you return.";
 "其中 %lld 个不到 15 次请求就结束" = "%lld finished in fewer than 15 requests";
 "其他 %lld 个项目" = "%lld other projects";
-"其他 %lld 项" = "%lld more";
 "其余请求，含模型输出" = "Other requests, including model output";
 "内圈 Agent，外圈模型" = "Agents inside, models outside";
 "再显示 8 个" = "Show 8 more";
@@ -302,7 +295,6 @@
 "反映各家额度消耗的相对轻重，不是实际账单" = "Relative quota consumption at API prices, not an actual bill";
 "发现与建议" = "Findings and suggestions";
 "上下文超过 %@，不含子代理和缓存重建" = "Context above %@, excluding subagents and cache rebuilds";
-"同仓库的工作树合并，缺少目录的会话归入「未关联项目」" = "Worktrees of the same repository are combined. Sessions without a directory appear under Unassigned.";
 "只有 %@ 的费用来自上下文超过 %@ 的请求。" = "Only %@ of cost came from requests with more than %@ context.";
 "只有 %@ 的 Token 来自上下文超过 %@ 的请求。" = "Only %@ of tokens came from requests with more than %@ context.";
 "只有 %lld 天数据，先按小时看" = "%lld days of data, grouped by hour";
@@ -311,7 +303,6 @@
 "合计" = "Total";
 "合适" = "Balanced";
 "同期 %@ 的%@最高只用到 %@，重活可以多分给它。" = " In the same period, %1$@ peaked at %3$@ of its %2$@ limit. It could take on some heavier tasks.";
-"周" = "weeks";
 "周一" = "Mon";
 "周三" = "Wed";
 "周二" = "Tue";
@@ -320,7 +311,6 @@
 "周四" = "Thu";
 "周日" = "Sun";
 "周末占 %@" = "Weekend %@";
-"在图上选中的会话" = "Session selected on the chart";
 "在访达中显示日志" = "Show log in Finder";
 "复制恢复命令" = "Copy resume command";
 "多" = "More";
@@ -338,7 +328,6 @@
 "平均 %@" = "Avg %@";
 "平均 / 峰值上下文" = "Average / peak context";
 "平均上下文" = "Average context";
-"平均上下文超过 %@" = "Average context above %@";
 "开了 %lld 个子代理" = "Subagents spawned: %lld";
 "所选的 Agent、模型和项目在这段时间没有共同的用量。" = "The selected agent, model and project have no overlapping usage in this period.";
 "打开这个会话 ›" = "Open this session ›";
@@ -362,9 +351,8 @@
 "查找调用点" = "Find call sites";
 "模型" = "Model";
 "模型 %@" = "Model %@";
-"横轴会话时长，纵轴平均上下文，圆越大 Token 越多" = "Duration on x, average context on y. Larger bubbles mean more tokens.";
-"横轴会话时长，纵轴平均上下文，圆越大折算费用越高" = "Duration on x, average context on y. Larger bubbles mean higher estimated cost.";
 "横轴按请求顺序：%@ – %@" = "Request order: %@ – %@";
+"正在记录每个额度周期最高用到多少、有没有用满。" = "Recording peak usage and limit hits for each quota cycle.";
 "从今天开始记录每个额度周期最高用到多少、有没有用满。" = "Starting today, YUsage records peak usage and limit hits for each quota cycle.";
 "正在读取会话日志…" = "Reading session log…";
 "正在读取本机日志，%@ 读完后数字会更新" = "Reading local logs. Figures will update when %@ finish indexing.";
@@ -391,7 +379,7 @@
 "清除筛选" = "Clear filters";
 "满两个完整周期后，这里会显示每个 Agent 的额度是偏紧、合适还是富余。" = "After two complete cycles, each agent will show whether its quota is tight, balanced or has room to spare.";
 "用 /compact 压缩" = "use /compact";
-"用满后平均要等 %@ 才恢复。" = "After reaching the limit, recovery took %@ on average.";
+"用满后平均要等 %@才恢复。" = "After reaching the limit, recovery took %@ on average.";
 "用量分析" = "Usage analysis";
 "用量面板原型" = "Usage dashboard prototype";
 "界面文案统一" = "Standardize interface copy";
@@ -412,6 +400,7 @@
 "缓存重建 %lld 次" = "%lld cache rebuilds";
 "缓存重建 %lld 次，占费用 %@" = "%lld cache rebuilds, %@ of cost";
 "缓存重建 %lld 次，占 Token %@" = "%lld cache rebuilds, %@ of tokens";
+"缓存重建 %lld 次，多是停下一阵后接着用（Claude Code 默认 5 分钟）；要离开较久，先写下进度，回来开新会话。" = "The cache was rebuilt %lld times, often after a break (5 minutes by default in Claude Code). Before stepping away, save progress and start a new session when you return.";
 "缓存重建 %lld 次，多是停下一阵后接着用；要离开较久，先写下进度，回来开新会话。" = "The cache was rebuilt %lld times, often after a break. Before stepping away, save progress and start a new session when you return.";
 "脚本任务" = "Script task";
 "让 agent 压缩上下文" = "ask the agent to compact context";
@@ -427,9 +416,16 @@
 "超长上下文 %@" = "Long context %@";
 "超长线 %@" = "Threshold %@";
 "输出" = "Output";
-"近 %lld %@最高 %@" = "Last %lld %@ peaked at %@";
-"近 %lld %@用满 %lld 次" = "Last %lld %@ hit the limit %lld times";
-"近 4 周，不随筛选变化" = "Last 4 weeks, independent of filters";
+"近 %lld %@（截至 %@）" = "last %lld %@ (through %@)";
+"%@最高 %@" = "Peaked at %2$@ over the %1$@";
+"已记录 1 个完整周期（截至 %@）" = "1 complete cycle recorded (through %@)";
+"。满两个完整周期后给出判断。" = ". An assessment appears after two complete cycles.";
+"个完整月" = "complete months";
+"个完整周" = "complete weeks";
+"%@用满 %lld 次" = "Hit the limit %2$lld times in the %1$@";
+"截至 %@，不随筛选变化" = "Through %@, independent of filters";
+"个完整周期" = "complete cycles";
+"%@，另显示 1 个所选会话" = "%@, plus 1 selected session";
 "返回一年" = "Back to year";
 "这个会话用了 %@ Token：" = "Session used %@ tokens:";
 "这个会话的费用 %@：" = "Session cost %@:";
@@ -446,7 +442,7 @@
 "额度周期" = "Quota cycles";
 "额度读取失败" = "Could not read quota cycles";
 "首页骨架屏" = "Homepage skeleton";
-"，平均等 %@ 恢复" = ", with an average wait of %@ for reset";
+"，平均等 %@后恢复" = ", with an average wait of %@ for reset";
 "。超过 %@ 的请求合计占这个会话费用的 %@。" = ". Requests above %1$@ accounted for %2$@ of this session’s cost. ";
 "。超过 %@ 的请求合计占这个会话 Token 的 %@。" = ". Requests above %1$@ accounted for %2$@ of this session’s tokens. ";
 "无标价" = "Unpriced";
@@ -460,10 +456,9 @@
 "缓存读取 —" = "Cache reads —";
 "%@（跨 %lld 天）" = "%@ (spanning %lld days)";
 "%lld 次请求没有分项明细，按未缓存输入算" = "Requests without a breakdown are counted as uncached input (%lld).";
-"实际用时 %@" = "Active for %@";
 "未记录模型" = "Model not recorded";
 "Grok 按轮次记录，不计入上下文统计。" = "Grok records usage per turn and is excluded from context statistics.";
 "没有可用的单次请求上下文记录。" = "No per-request context measurements are available.";
-"图中显示有上下文记录且费用最高的 400 个会话" = "Showing the 400 highest-cost sessions with context records.";
-"图中显示有上下文记录且 Token 最多的 400 个会话" = "Showing the 400 highest-token sessions with context records.";
 "约%@" = "≈%@";
+"块越大、颜色越浓用得越多；点开会话时标出它的项目" = "Bigger, more intense blocks used more; opening a session marks its project";
+"所选会话" = "Selected session";

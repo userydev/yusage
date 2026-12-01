@@ -16,7 +16,7 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
                                  ["claude-opus-5-5", "claude-sonnet-5-5"], ["gemini-4-hydrogen-high", "gemini-4-neon-high"],
                                  ["cursor-auto"], ["grok-4.7-build"]]
     private static let agents: [Agent] = [.codex, .claude, .antigravity, .cursor, .grok]
-    private static let projects = ["web-app", "yusage", "api-server", "web-app", "data-pipeline", "infra", "cli-tools", "notes", "benchmarks"]
+    private static let projects = ["web-app", "yusage", "api-server", "web-app", "data-pipeline", "infra", "cli-tools", "notes", "benchmarks", "billing", "mobile", "search", "docs"]
     private static let titles = ["键盘快捷键", "首页骨架屏", "依赖升级", "离线草稿", "界面文案统一", "用量面板原型", "重写同步队列", "优化首页加载"]
 
     private func sessions(day: Date, index: Int, query: UsageAnalysisQuery) -> [UsageSessionSummary] {

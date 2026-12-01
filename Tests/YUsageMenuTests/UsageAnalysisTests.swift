@@ -9,6 +9,86 @@ final class UsageAnalysisTests: XCTestCase {
         let now = now
         return UsageAnalysisStore(provider: UsageAnalysisFixtureProvider(now: now), insights: UsageInsights.make(report:metric:cycles:now:), clock: { now })
     }
+    func testMetricSparklinesDistinguishMissingBucketsFromMeasuredZero() {
+        var r = UsageAnalysisReport()
+        var price = UsageAmount()
+        price.tokens = 20
+        price.pricedTokens = 20
+        let day = Date(timeIntervalSince1970: 1_700_000_000)
+        r.earliestRecord[.codex] = day.addingTimeInterval(86400)
+        r.buckets = (0..<4).map { i in
+            var b = UsageBucket()
+            b.start = day.addingTimeInterval(Double(i) * 86400)
+            if i != 2 { b.byAgent[.codex] = price }
+            if i == 3 { b.byAgent[.codex]?.pricedTokens = 0 }
+            return b
+        }
+        let series = UsageDashboard.metricTrends(r)
+        XCTAssertEqual(series[0], [nil, 0, nil, nil])
+        XCTAssertEqual(series[1], [nil, 20, nil, 20])
+        XCTAssertEqual(series[2], [nil, 0, nil, 0])
+        XCTAssertEqual(series[3], [nil, nil, nil, nil])
+    }
+
+    func testClaudeRebuildTipRequiresMoreThanHalfOfAllEvents() {
+        var claude = UsageSessionSummary(), codex = UsageSessionSummary()
+        claude.agent = .claude
+        codex.agent = .codex
+        XCTAssertFalse(claudeRebuildMajority(in: []))
+        claude.cacheRebuilds = 2
+        codex.cacheRebuilds = 2
+        XCTAssertFalse(claudeRebuildMajority(in: [claude, codex]))
+        claude.cacheRebuilds += 1
+        XCTAssertTrue(claudeRebuildMajority(in: [claude, codex]))
+        XCTAssertFalse(claudeRebuildMajority(in: [codex]))
+    }
+
+    func testProjectHeatmapGroupsAndQuantilesFollowMetric() throws {
+        var projects = (1...12).map { i in
+            var p = UsageProjectShare()
+            p.project = "p\(i)"
+            p.amount.cost = Double(i)
+            p.amount.tokens = Int64(13 - i)
+            p.byAgent[.codex] = p.amount
+            p.sessions = 1
+            return p
+        }
+        var unassigned = UsageProjectShare()
+        unassigned.amount.cost = 1000
+        projects.append(unassigned)
+        let groups = ProjectGroup.make(projects, metric: .cost)
+        XCTAssertEqual(groups.count, 12)
+        XCTAssertEqual(groups.first?.key, .project(""))
+        XCTAssertEqual(groups.first?.level, 0)
+        let other = try XCTUnwrap(groups.first { $0.key == .other })
+        XCTAssertEqual(other.otherNames, ["p2", "p1"])
+        XCTAssertEqual(other.share.amount.cost, 3)
+        XCTAssertEqual(other.share.byAgent[.codex]?.cost, 3)
+        XCTAssertEqual(other.share.sessions, 2)
+        XCTAssertEqual(other.level, 0)
+        XCTAssertEqual(groups.first { $0.key == .project("p12") }?.level, 5)
+        XCTAssertEqual(groups.first { $0.key == .project("p3") }?.level, 1)
+        let tokens = ProjectGroup.make(projects, metric: .tokens)
+        XCTAssertEqual(tokens.first { $0.key == .other }?.otherNames, ["p11", "p12"])
+        XCTAssertFalse(tokens.contains { $0.key == .project("") })
+    }
+
+    func testProjectHoverIgnoresLateExitAndKeepsUnassignedDistinct() {
+        var first = UsageSessionSummary()
+        first.id = "first"
+        first.project = "project"
+        var second = UsageSessionSummary()
+        second.id = "second"
+        let hover = ProjectHover()
+        hover.track(first, inside: true)
+        XCTAssertEqual(hover.project, "project")
+        hover.track(second, inside: true)
+        hover.track(first, inside: false)
+        XCTAssertEqual(hover.project, "")
+        hover.track(second, inside: false)
+        XCTAssertNil(hover.project)
+    }
+
     func testPagingAndDrillingRetainYearPage() async throws {
         let s = store(), end = s.period.display.end
         XCTAssertFalse(s.canAdvance)
@@ -157,7 +237,7 @@ final class UsageAnalysisTests: XCTestCase {
     func testExclusivePercentagesAndReadableChartScales() {
         XCTAssertEqual(AnalysisFormat.shareLabels([46.5, 12, 5.75, 35.75]), ["46%", "12%", "6%", "36%"])
         XCTAssertEqual(AnalysisFormat.shareLabels([1, 1, 1]), ["34%", "33%", "33%"])
-        XCTAssertEqual(AnalysisFormat.shareLabels([0, 0]), ["0%", "0%"])
+        XCTAssertEqual(AnalysisFormat.shareLabels([0, 0]), ["—", "—"])
         XCTAssertEqual(AnalysisFormat.shareLabels([99.01, 0.5, 0.49, 0]), ["99%", "1%", "<1%", "0%"])
         XCTAssertEqual(AnalysisFormat.shareLabels([50, 49.2, 0.4, 0.4]), ["50%", "50%", "<1%", "<1%"])
         XCTAssertEqual(AnalysisFormat.shareLabels([99.5, 0.5]), ["100%", "<1%"])
@@ -175,6 +255,8 @@ final class UsageAnalysisTests: XCTestCase {
     func testNumberDurationAndLegacyThreshold() throws {
         XCTAssertEqual(AnalysisFormat.percent(1, 4_000), "<1%")
         XCTAssertEqual(AnalysisFormat.percent(0, 4_000), "0%")
+        XCTAssertEqual(AnalysisFormat.percent(0, 0), "—")
+        XCTAssertEqual(AnalysisFormat.precisePercent(0, 0, locale: .english), "—")
         XCTAssertEqual(AnalysisFormat.amount(0.071,metric: .cost,locale: .english), "$0.07")
         XCTAssertEqual(AnalysisFormat.amount(1234.6,metric: .cost,locale: .english), "$1,235")
         XCTAssertEqual(AnalysisFormat.amount(200000,metric: .tokens,locale: .simplifiedChinese), "20万")

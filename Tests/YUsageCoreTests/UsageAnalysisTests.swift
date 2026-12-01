@@ -408,6 +408,18 @@ final class UsageAnalysisTests: XCTestCase {
         let cycles = try await service.quotaCycles()
         XCTAssertEqual(cycles, ledger.quotaCycles())
         XCTAssertEqual(cycles.first?.reachedLimitAt, day(6))
+        let repeated = try await service.quotaCycles()
+        XCTAssertEqual(repeated, cycles)
+        let ledgerURL = home.appending(path: "quota.json")
+        try Data("invalid".utf8).write(to: ledgerURL, options: .atomic)
+        let invalid = try await service.quotaCycles()
+        XCTAssertTrue(invalid.isEmpty)
+        try JSONEncoder().encode(ledger).write(to: ledgerURL, options: .atomic)
+        let replaced = try await service.quotaCycles()
+        XCTAssertEqual(replaced, cycles)
+        try FileManager.default.removeItem(at: ledgerURL)
+        let removed = try await service.quotaCycles()
+        XCTAssertTrue(removed.isEmpty)
     }
 
     func testV3AndV4AreRebuilt() async throws {
