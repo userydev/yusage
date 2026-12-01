@@ -1,7 +1,7 @@
 import Foundation
 
 enum UsageTokenFormat {
-    static func compact(_ count: Int64, locale: AppLocale) -> String {
+    static func compact(_ count: Int64, locale: AppLocale, fractionDigits: Int = 2) -> String {
         let scales: [(Int64, String)] = locale == .simplifiedChinese
             ? [(100_000_000, "亿"), (10_000, "万")]
             : [(1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")]
@@ -10,7 +10,7 @@ enum UsageTokenFormat {
         }
 
         let abbreviated = Decimal.FormatStyle.number.locale(locale.foundation).grouping(.never)
-            .precision(.fractionLength(0...2)).rounded(rule: .towardZero)
+            .precision(.fractionLength(0...fractionDigits)).rounded(rule: .towardZero)
         return (Decimal(count) / Decimal(divisor)).formatted(abbreviated) + suffix
     }
 

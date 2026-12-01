@@ -1,0 +1,121 @@
+import AppKit
+import SwiftUI
+import XCTest
+import YUsageCore
+@testable import YUsage
+
+private final class SnapshotWindow: NSWindow {
+    override var backingScaleFactor: CGFloat { 2 }
+}
+
+@MainActor
+final class UsageDashboardSnapshotTests: XCTestCase {
+    func testFullPageSnapshots() async throws {
+        guard let path = ProcessInfo.processInfo.environment["YUSAGE_SNAPSHOT_DIR"], !path.isEmpty else {
+            throw XCTSkip("Set YUSAGE_SNAPSHOT_DIR to render the usage calendar.")
+        }
+        let output = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let temporary = output.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        let files = UsageFiles(directory: temporary)
+        let now = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 11, minute: 4))!
+        try seedEvents(files, now: now)
+        let states = ["default","default-dark","narrow","session-open","cause-long","year-by-cause","week-drill","tokens",
+                      "solo-codex","no-intersection","indexing","few-days","no-quota","empty","threshold-40","unpriced","read-error"]
+        for en in [false,true] {
+            for name in states where !en || name == "default" || name == "session-open" {
+                let width: CGFloat = name == "default-dark" ? 640 : name == "narrow" ? 420 : 850
+                let dark = name == "default-dark"
+                let mode: UsageAnalysisFixtureProvider.State = switch name {
+                case "few-days": .fewDays
+                case "indexing": .indexing
+                case "no-quota": .noQuota
+                case "empty": .empty
+                case "read-error": .failed
+                default: .normal
+                }
+                let provider = UsageAnalysisFixtureProvider(state: mode, now: now)
+                let analysis = UsageAnalysisStore(provider: provider, insights: UsageAnalysisFixtureProvider.insights, clock: { now })
+                let range = UsageCalendarRange(anchoredOn: now)
+                var query = UsageAnalysisQuery()
+                query.interval = DateInterval(start: range.monthStarts.first!, end: now)
+                let year = try await (mode == .failed ? UsageAnalysisFixtureProvider(now: now) : provider).analysis(query)
+                var snapshot = DailyTokenSnapshot()
+                for b in year.buckets {
+                    snapshot.days[range.key(b.start)] = b.byAgent.mapValues(\.tokens)
+                }
+                var settings = UsageSettings()
+                settings.language = en ? .english : .simplifiedChinese
+                if name == "threshold-40" { settings.longContextThreshold = 400_000; analysis.threshold = 400_000 }
+                try files.write(settings, to: "settings.json")
+                let store = UsageStore(files: files)
+                let tokens = TokenCalendarStore(files: files, snapshot: snapshot)
+                switch name {
+                case "cause-long": analysis.selectCause(.longContext)
+                case "tokens": analysis.metric = .tokens
+                case "year-by-cause": analysis.changeRange(.year); analysis.grouping = .cause
+                case "week-drill":
+                    analysis.changeRange(.year)
+                    analysis.enterWeek(Calendar.current.date(byAdding: .day, value: -14, to: Calendar.current.startOfDay(for: now))!)
+                case "solo-codex": analysis.agent = .codex
+                case "unpriced": analysis.agent = .cursor
+                case "no-intersection": analysis.model = "gemini-4-neon-high"; analysis.project = "web-app"
+                default: break
+                }
+                analysis.refresh(debounce: false)
+                await analysis.waitForReport()
+                if mode == .failed { XCTAssertNotNil(analysis.error) } else { XCTAssertNotNil(analysis.report) }
+                if name == "session-open" {
+                    analysis.openSession(try XCTUnwrap(analysis.ranked(try XCTUnwrap(analysis.report).sessions).first).id)
+                    await analysis.waitForDetail()
+                    XCTAssertNotNil(analysis.detail)
+                }
+                let state = dark ? "default" : name
+                let file = "\(state)-\(Int(width))-\(dark ? "dark" : "light")-\(en ? "en" : "zh").png"
+                let page = UsageCalendarPanel(store: store, tokens: tokens, analysis: analysis, snapshotWidth: width,
+                                              fixedNow: now, fixtureAgents: [.codex,.claude,.antigravity,.cursor,.grok])
+                    .environment(\.locale, store.locale.foundation)
+                    .environment(\.colorScheme, dark ? .dark : .light)
+                    .environment(\.displayScale, 2)
+                    .accentColor(.blue)
+                    .frame(width: width).fixedSize(horizontal: false, vertical: true)
+                try autoreleasepool {
+                    // Menus and link buttons are AppKit-backed. Capture the hosting view
+                    // so the screenshots include the same native controls as the window.
+                    let host = NSHostingView(rootView: page)
+                    host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                    let height = ceil(host.fittingSize.height)
+                    let bounds = NSRect(x: 0, y: 0, width: width, height: height)
+                    let window = SnapshotWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+                    window.appearance = host.appearance
+                    window.contentView = host
+                    host.frame = bounds
+                    host.layoutSubtreeIfNeeded()
+                    host.displayIfNeeded()
+                    let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width*2),
+                        pixelsHigh: Int(height*2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+                    bitmap.size = bounds.size
+                    host.cacheDisplay(in: bounds, to: bitmap)
+                    XCTAssertGreaterThan(height, mode == .failed ? 200 : 500)
+                    let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+                    try data.write(to: output.appendingPathComponent(file))
+                }
+            }
+        }
+    }
+
+    private func seedEvents(_ files: UsageFiles, now: Date) throws {
+        let expiry = now.addingTimeInterval(10 * 3600 + 24*60)
+        var credit = CreditLedger()
+        _ = credit.record(CreditReading(agent: .codex, source: "fixture", account: "local", capturedAt: now,
+                                       value: .inventory(count: 1, grants: nil),
+                                       inventoryExpirations: [.init(quantity: 1, expiresAt: expiry)]))
+        var quota = QuotaLedger()
+        let group = QuotaGroup(id: "general", name: "General", windows: [.fiveHours: QuotaWindow(used: 31, resetAt: now.addingTimeInterval(11*3600+43*60))!])
+        _ = quota.record(QuotaReading(agent: .antigravity, account: "local", source: .antigravityCLI, capturedAt: now, groups: [group]), now: now)
+        try files.write(credit, to: "credits.json")
+        try files.write(quota, to: "quota.json")
+    }
+}

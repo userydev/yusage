@@ -9,7 +9,8 @@ final class TokenCalendarStore: ObservableObject {
     @Published private(set) var failed = false
     private let index: DailyTokenIndex
 
-    init(files: UsageFiles) {
+    init(files: UsageFiles, snapshot: DailyTokenSnapshot = DailyTokenSnapshot()) {
+        self.snapshot = snapshot
         index = DailyTokenIndex(directory: files.directory)
     }
 
