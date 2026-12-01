@@ -3,7 +3,7 @@
 <style>
 /* Layout: prototype bar above a replica of the YUsage main window. Sidebar | (header / [calendar heatmap + NEW usage analysis] | day panel). Native macOS metrics: 13pt headline, 12pt body, 10–11pt captions, 4pt capsules. */
 :root {
-  --desk: #dedde3; --win: #ffffff; --side: #ececee; --panel: #f7f7f8; --title: #f2f2f4; --canvas: #f3f3f5; --card: #ffffff; --card-line: #e4e4e8; --on-heat: #ffffff;
+  --desk: #dedde3; --win: #ffffff; --side: #ececee; --panel: #f7f7f8; --title: #f2f2f4; --canvas: #f3f3f5; --card: #ffffff; --card-line: #e4e4e8; --on-heat: #ffffff; --h4p: 88%;
   --text: #1d1d1f; --sec: #85858b; --ter: #b3b3b8; --sep: #e2e2e6; --track: #ebebee; --hover: #f2f2f5;
   --seg-bg: #e9e9ec; --seg-on: #ffffff; --shadow: #00000024; --accent: #007aff; --red: #d70015; --green: #34c759; --ok: #1f7a4d; --ticket: #c8642a;
   --ink: #5c47c4; --heat-empty: #f0f0f2; --heat-future: #f4f4f6;
@@ -273,11 +273,9 @@ svg .ct2 { fill: var(--sec); font-size: 10px; font-family: var(--sans); }
 
 .g-ins .ins { grid-template-columns: minmax(0, 1fr); gap: 10px 28px; }
 @container card (min-width: 600px) { .g-ins .ins { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.g-ins .card { background: none; border-radius: 0; padding: 0; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 1px 8px; }
-.g-ins .card .ci { grid-row: 1 / span 2; }
-.g-ins .card h4 { grid-column: 2 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.g-ins .card p { grid-column: 2; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.g-ins .card .cf { grid-column: 3; grid-row: 2; margin-top: 0; flex-wrap: nowrap; white-space: nowrap; }
+.g-ins .card { background: none; border-radius: 0; padding: 0; gap: 2px 8px; }
+.g-ins .card h4 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-ins .card p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card { background: color-mix(in srgb, var(--text) 4.5%, transparent); border-radius: 8px; padding: 10px 12px 11px 10px; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 8px; align-content: start; }
 .card .ci { grid-row: 1 / span 3; width: 18px; height: 18px; display: grid; place-items: center; color: var(--c); margin-top: -1px; }
 .card .ci svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -370,11 +368,10 @@ svg .cpm { fill: var(--sec); }
 .tile .mix i { display: block; height: 100%; }
 .tile.un, .tile.other { background: color-mix(in srgb, var(--text) 3%, var(--win)); }
 .tile.h1 { background: color-mix(in srgb, var(--ink) var(--h1), var(--card)); } .tile.h2 { background: color-mix(in srgb, var(--ink) var(--h2), var(--card)); }
-.tile.h3 { background: color-mix(in srgb, var(--ink) var(--h3), var(--card)); } .tile.h4 { background: color-mix(in srgb, var(--ink) var(--h4), var(--card)); }
+.tile.h3 { background: color-mix(in srgb, var(--ink) var(--h3), var(--card)); } .tile.h4 { background: color-mix(in srgb, var(--ink) var(--h4p, var(--h4)), var(--card)); }
 .tile.h5 { background: color-mix(in srgb, var(--ink) var(--h5), var(--card)); }
 .tile[class*=" h"]:hover { filter: brightness(.94); }
-.tile.h4 b, .tile.h5 b { color: var(--on-heat); } .tile.h4 span, .tile.h5 span { color: color-mix(in srgb, var(--on-heat) 78%, transparent); }
-.tmap.has-cur .tile:not(.cur) { opacity: .45; }
+.tile.h4 b, .tile.h5 b { color: var(--on-heat); } .tile.h4 span, .tile.h5 span { color: var(--on-heat); }
 .tile.cur, .tile.hov { box-shadow: inset 0 0 0 2px var(--accent); }
 .tile em { position: absolute; top: 4px; right: 4px; font-style: normal; font-size: 9.5px; font-weight: 600; color: #fff; background: var(--accent); padding: 0 5px; border-radius: 7px; line-height: 14px; }
 .tile.un b, .tile.other b { color: var(--sec); font-weight: 500; }
@@ -1070,7 +1067,7 @@ function projData(R) {
   return { items, sum: list.reduce((s, x) => s + x.v, 0) };
 }
 function projectSect() {
-  return `<div class="sect"><div class="sh"><h3>项目</h3><span class="hint">块越大、颜色越深用得越多；点开会话时标出它的项目</span><span class="sp"></span><span class="mleg">少${[1, 2, 3, 4, 5].map(l => `<span class="pm l${l}"></span>`).join('')}多</span></div><div class="tmap ${S.open ? 'has-cur' : ''}" id="tmap"></div></div>`;
+  return `<div class="sect"><div class="sh"><h3>项目</h3><span class="hint">块越大、颜色越浓用得越多；点开会话时标出它的项目</span><span class="sp"></span><span class="mleg">少${[1, 2, 3, 4, 5].map(l => `<span class="pm l${l}"></span>`).join('')}多</span></div><div class="tmap ${S.open ? 'has-cur' : ''}" id="tmap"></div></div>`;
 }
 function squarify(items, W, H) {
   const total = items.reduce((s, i) => s + i.v, 0); if (!total) return [];
