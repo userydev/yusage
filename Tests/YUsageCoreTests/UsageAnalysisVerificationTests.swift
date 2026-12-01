@@ -44,7 +44,7 @@ final class UsageAnalysisVerificationTests: XCTestCase {
         let cycles = try await service.quotaCycles()
         for insight in UsageInsights.make(report: report, metric: .cost, cycles: cycles, now: indexed) {
             switch insight.kind {
-            case .longestSession(let s): print("INSIGHT longest", s.title ?? "—", s.end.timeIntervalSince(s.start) / 3600, "h")
+            case .longestSession(let s): print("INSIGHT longest", s.title ?? "—", s.activeDuration / 3600, "h")
             default: print("INSIGHT", insight.kind)
             }
         }
@@ -83,7 +83,7 @@ final class UsageAnalysisVerificationTests: XCTestCase {
             """)
         // Roll up one representative session with the production writer, then shift its identical
         // shape for the remaining synthetic sessions, all starting exactly on hour boundaries.
-        try db.run("UPDATE sources SET request_start=start,request_end=end,opening_context=1000")
+        try db.run("UPDATE sources SET request_start=start,request_end=end,opening_context=1000,active_duration=4350")
         try db.rebuildSpans(1)
         try db.run("""
             INSERT INTO request_spans

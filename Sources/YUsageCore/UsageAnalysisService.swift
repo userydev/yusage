@@ -122,6 +122,11 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
         try db.run("BEGIN")
         var version: Int32 = 0
         try db.run("PRAGMA user_version") { version = sqlite3_column_int($0, 0) }
+        if version == 5, try db.needsSessionBackfill() {
+            try db.run("COMMIT")
+            try SQL(url, write: true).prepareTokenSchema()
+            try db.run("BEGIN")
+        }
         let result = try body(version == 5 ? db : nil)
         try db.run("COMMIT")
         return result
@@ -251,7 +256,7 @@ private struct AnalysisPeriod {
             SELECT s.id,path,agent,kind,coalesce(t.title,s.title),project,start,end,resume_id,parent,worktree,
               json_extract(metadata,'$.cwd'),
               CASE WHEN agent='claude' AND kind='main' THEN
-                (SELECT count(*) FROM sources child WHERE child.agent='claude' AND child.parent=s.resume_id) ELSE 0 END,s.opening_context
+                (SELECT count(*) FROM sources child WHERE child.agent='claude' AND child.parent=s.resume_id) ELSE 0 END,s.opening_context,s.active_duration
             FROM sources s LEFT JOIN thread_titles t ON s.agent='codex' AND t.id=s.resume_id
             WHERE \(file == nil ? "s.request_end>=? AND s.request_start<?" : "s.id=?")
             """, file.map { [.integer($0)] } ?? [.real(start), .real(end)]) { r in
@@ -264,6 +269,7 @@ private struct AnalysisPeriod {
                 s.project = r.optionalText(5)
                 s.start = r.date(6)
                 s.end = r.date(7)
+                s.activeDuration = sqlite3_column_double(r, 14)
                 if s.kind != .subagent, let id = r.optionalText(8), !id.isEmpty,
                    id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }) {
                     if agent == .codex { s.resumeCommand = "codex resume " + id }

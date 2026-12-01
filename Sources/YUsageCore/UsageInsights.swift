@@ -30,8 +30,8 @@ public enum UsageInsights {
                                    weight: amount.value(metric)))
             }
             if let longest = report.sessions.filter({ $0.kind == .main }).max(by: {
-                $0.end.timeIntervalSince($0.start) < $1.end.timeIntervalSince($1.start)
-            }), longest.end.timeIntervalSince(longest.start) >= 20 * 3600 {
+                $0.activeDuration < $1.activeDuration
+            }), longest.activeDuration >= 8 * 3600 {
                 cards.append(.init(kind: .longestSession(longest), weight: longest.amount.value(metric) * 0.6))
             }
         }

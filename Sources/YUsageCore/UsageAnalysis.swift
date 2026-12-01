@@ -142,6 +142,8 @@ public struct UsageSessionSummary: Identifiable, Hashable, Sendable {
     public var model: String?
     public var start = Date(timeIntervalSince1970: 0)
     public var end = Date(timeIntervalSince1970: 0)
+    /// Whole-session sum of consecutive request gaps of at most 30 minutes, in seconds.
+    public var activeDuration: TimeInterval = 0
     public var requests = 0
     public var averageContext: Double = 0
     public var peakContext = 0

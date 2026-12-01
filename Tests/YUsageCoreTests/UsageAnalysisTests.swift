@@ -58,6 +58,62 @@ final class UsageAnalysisTests: XCTestCase {
         return q
     }
 
+    func testProjectForDeletedDirectoriesPrunedWorktreesAndLocalClones() throws {
+        let home = try folder()
+        let main = home.appending(path: "example-dev", directoryHint: .isDirectory)
+        try write("[remote \"origin\"]\n url = git@example.test:team/example.git\n", to: main.appending(path: ".git/config"))
+        let linked = home.appending(path: "example-main", directoryHint: .isDirectory)
+        try write("gitdir: ../example-dev/.git/worktrees/pruned", to: linked.appending(path: ".git"))
+        let stale = home.appending(path: "older")
+        try write("gitdir: ../example-main/.git/worktrees/also-pruned", to: stale.appending(path: ".git"))
+        let clone = home.appending(path: "local-clone")
+        try write("[remote \"origin\"]\n url = ../example-main\n", to: clone.appending(path: ".git/config"))
+        let missingTree = linked.appending(path: ".claude/worktrees/deleted")
+        var projects = TokenProjects()
+        for (cwd, tree) in [(main.appending(path: "deleted/sub"), main), (stale, stale),
+                            (missingTree.appending(path: "pkg"), missingTree), (clone, clone)] {
+            let project = projects.resolve(cwd.path)
+            XCTAssertEqual(project.name, "example", cwd.path)
+            XCTAssertEqual(project.worktree, tree.path)
+        }
+        let orphan = home.appending(path: "remaining-link")
+        try write("gitdir: ../removed-repo/.git/worktrees/pruned", to: orphan.appending(path: ".git"))
+        XCTAssertEqual(projects.resolve(orphan.path).name, "removed-repo")
+        XCTAssertNil(projects.resolve("/\(UUID().uuidString)/not-a-repository").name)
+    }
+
+    func testActiveDurationAndExistingV5Backfill() async throws {
+        let home = try folder(), (index, service) = try setup(home)
+        let file = home.appending(path: ".claude/projects/m/activity.jsonl")
+        let stamps = ["2024-05-05T00:00:00Z", "2024-05-05T00:01:00Z", "2024-05-05T00:31:00Z",
+                      "2024-05-05T01:01:01Z", "2024-05-07T03:00:00Z", "2024-05-07T03:02:00Z"]
+        let cwd = home.appending(path: "linked/.claude/worktrees/pruned/pkg").path
+        let rows = stamps.enumerated().map { i, stamp in
+            #"{"type":"assistant","timestamp":"\#(stamp)","cwd":"\#(cwd)","message":{"id":"active-\#(i)","usage":{"input_tokens":2,"output_tokens":1}}}"#
+        }
+        try write((rows + [rows[1]]).joined(separator: "\n"), to: file)
+        _ = try await index.refresh { _ in }
+        var q = query()
+        q.interval = DateInterval(start: day(7), end: day(8))
+        func checkSummary() async throws {
+            let report = try await service.analysis(q)
+            let s = try XCTUnwrap(report.sessions.first { $0.id == file.path })
+            XCTAssertEqual(s.requests, 2)
+            XCTAssertEqual(s.activeDuration, 60 + 1800 + 120)
+            XCTAssertEqual(s.start, day(5))
+            XCTAssertEqual(s.end, day(7).addingTimeInterval(3 * 3600 + 120))
+            XCTAssertEqual(s.project, "Repo")
+            let detail = try await service.sessionDetail(id: s.id, threshold: q.longContextThreshold)
+            XCTAssertEqual(detail?.summary.requests, 6)
+            XCTAssertEqual(detail?.summary.activeDuration, s.activeDuration)
+        }
+        try await checkSummary()
+        let db = try SQL(home.appending(path: "index/daily-tokens.sqlite"), write: true)
+        try db.run("ALTER TABLE sources DROP COLUMN active_duration")
+        try db.run("UPDATE sources SET project='stale-alias' WHERE path=?", [.text(file.path)])
+        try await checkSummary()
+    }
+
     func testLogsMetadataDedupAmountsAndDetails() async throws {
         let home = try folder(), (index, service) = try setup(home)
         let snap = try await index.refresh { _ in }

@@ -20,7 +20,7 @@ extension SQL {
                     CREATE TABLE sources(id INTEGER PRIMARY KEY,path TEXT NOT NULL UNIQUE,agent TEXT NOT NULL,
                       size INTEGER,modified REAL,inode INTEGER,offset INTEGER,previous INTEGER,tail TEXT,metadata TEXT,
                       kind TEXT,title TEXT,resume_id TEXT,parent TEXT,project TEXT,worktree TEXT,start REAL,end REAL,
-                      request_start REAL,request_end REAL,opening_context INTEGER)
+                      request_start REAL,request_end REAL,opening_context INTEGER,active_duration REAL NOT NULL DEFAULT 0)
                     """)
                 try run("CREATE INDEX source_parent ON sources(agent,parent)")
                 try run("""
@@ -45,10 +45,30 @@ extension SQL {
                 try run("CREATE TABLE indexed_agents(agent TEXT PRIMARY KEY) WITHOUT ROWID")
                 try createSpanTable()
                 try run("PRAGMA user_version=5")
+            } else if try needsSessionBackfill() {
+                try run("ALTER TABLE sources ADD COLUMN active_duration REAL NOT NULL DEFAULT 0")
+                var projects = TokenProjects()
+                var sources: [(Int64, String?)] = []
+                try run("SELECT id,json_extract(metadata,'$.cwd') FROM sources") {
+                    sources.append((sqlite3_column_int64($0, 0), sqlite3_column_type($0, 1) == SQLITE_NULL ? nil : SQL.text($0, 1)))
+                }
+                for (file, cwd) in sources {
+                    let project = projects.resolve(cwd)
+                    if let name = project.name {
+                        try run("UPDATE sources SET project=?,worktree=? WHERE id=?", [.text(name), project.worktree.sql, .integer(file)])
+                    }
+                    try updateActiveDuration(file)
+                }
             }
             try run("CREATE TEMP TABLE IF NOT EXISTS changed_keys(key TEXT PRIMARY KEY) WITHOUT ROWID")
             try run("COMMIT")
         } catch { try? run("ROLLBACK"); throw error }
+    }
+
+    func needsSessionBackfill() throws -> Bool {
+        var missing = true
+        try run("SELECT 1 FROM pragma_table_info('sources') WHERE name='active_duration'") { _ in missing = false }
+        return missing
     }
 
     /// Recompute just the keys touched by one import, including promotion of a surviving copy on rewrite.

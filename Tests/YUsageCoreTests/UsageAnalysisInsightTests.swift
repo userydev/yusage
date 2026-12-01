@@ -28,6 +28,7 @@ final class UsageAnalysisInsightTests: XCTestCase {
         var main = UsageSessionSummary()
         main.start = now.addingTimeInterval(-20 * 3600)
         main.end = now
+        main.activeDuration = 8 * 3600
         main.amount = amount(100)
         main.byCause[.longContext] = amount(15)
         main.cacheRebuilds = 3
@@ -67,6 +68,33 @@ final class UsageAnalysisInsightTests: XCTestCase {
         report.sessions = []
         report.causes = [:]
         XCTAssertEqual(UsageInsights.make(report: report, metric: .tokens, cycles: [], now: now).map(\.kind), [.contextUnderControl(share: 0)])
+    }
+
+    func testLongestSessionUsesEightActiveHoursAndMainSessionsOnly() {
+        var report = UsageAnalysisReport()
+        report.totals.amount = amount(100)
+        var resumed = UsageSessionSummary()
+        resumed.start = now.addingTimeInterval(-60 * 86400)
+        resumed.end = now
+        resumed.activeDuration = 8 * 3600 - 1
+        var child = resumed
+        child.kind = .subagent
+        child.activeDuration = 36 * 3600
+        var script = child
+        script.kind = .script
+        report.sessions = [resumed, child, script]
+        func longest(_ report: UsageAnalysisReport) -> [UsageSessionSummary] {
+            UsageInsights.make(report: report, metric: .tokens, cycles: [], now: now).compactMap {
+                if case .longestSession(let session) = $0.kind { return session }
+                return nil
+            }
+        }
+        XCTAssertTrue(longest(report).isEmpty)
+        var eligible = resumed
+        eligible.start = now.addingTimeInterval(-9 * 3600)
+        eligible.activeDuration = 8 * 3600
+        report.sessions.append(eligible)
+        XCTAssertEqual(longest(report), [eligible])
     }
 
     func testQuotaCyclesSurviveReloadSwitchAccountAndRetainFirstHit() throws {

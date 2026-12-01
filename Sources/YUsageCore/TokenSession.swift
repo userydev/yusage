@@ -44,39 +44,80 @@ struct TokenProjects {
     mutating func resolve(_ path: String?) -> TokenProject {
         guard let path, path.hasPrefix("/") else { return TokenProject(name: nil, worktree: nil) }
         if let cached = cache[path] { return cached }
-        let directory = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
-        var root = directory
+        var directory = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
+        var missingTree: String?
+        if !FileManager.default.fileExists(atPath: directory.path) {
+            if let marker = directory.path.range(of: "/.claude/worktrees/", options: .backwards),
+               let name = directory.path[marker.upperBound...].split(separator: "/").first {
+                missingTree = String(directory.path[..<marker.upperBound]) + name
+                directory = URL(fileURLWithPath: String(directory.path[..<marker.lowerBound]), isDirectory: true)
+            }
+            while directory.path != "/" && !FileManager.default.fileExists(atPath: directory.path) {
+                directory.deleteLastPathComponent()
+            }
+        }
+
         var result = TokenProject(name: nil, worktree: nil)
-        while root.path != "/" {
-            let marker = root.appending(path: ".git")
-            var isDirectory: ObjCBool = false
-            if FileManager.default.fileExists(atPath: marker.path, isDirectory: &isDirectory) {
-                var common = marker
-                if !isDirectory.boolValue {
-                    guard let link = line(marker), link.hasPrefix("gitdir:") else { break }
-                    let target = String(link.dropFirst(7)).trimmingCharacters(in: .whitespaces)
-                    let git = URL(fileURLWithPath: target, relativeTo: root).standardizedFileURL
-                    if let relative = line(git.appending(path: "commondir")) {
-                        common = URL(fileURLWithPath: relative, relativeTo: URL(fileURLWithPath: git.path, isDirectory: true)).standardizedFileURL
-                    } else if git.deletingLastPathComponent().lastPathComponent == "worktrees" {
-                        common = git.deletingLastPathComponent().deletingLastPathComponent()
-                    } else { common = git }
-                }
-                let main = common.deletingLastPathComponent()
-                result = TokenProject(name: origin(common.appending(path: "config")) ?? main.lastPathComponent, worktree: root.path)
+        while directory.path != "/" {
+            if let common = gitDirectory(at: directory) {
+                result = TokenProject(name: repositoryName(common), worktree: missingTree ?? directory.path)
                 break
             }
-            // A removed Claude worktree still carries its main checkout in its path.
-            if root.deletingLastPathComponent().lastPathComponent == "worktrees",
-               root.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent == ".claude" {
-                let main = root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-                result = TokenProject(name: origin(main.appending(path: ".git/config")) ?? main.lastPathComponent, worktree: root.path)
-                break
-            }
-            root.deleteLastPathComponent()
+            directory.deleteLastPathComponent()
         }
         cache[path] = result
         return result
+    }
+
+    private func gitDirectory(at root: URL) -> URL? {
+        var checkout = root
+        var prunedCommon: URL?
+        var visited = Set<String>()
+        while visited.insert(checkout.path).inserted {
+            let marker = checkout.appending(path: ".git")
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: marker.path, isDirectory: &isDirectory) else { return prunedCommon }
+            if isDirectory.boolValue { return marker }
+            guard let link = line(marker), link.hasPrefix("gitdir:") else { return nil }
+            let target = String(link.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+            let git = URL(fileURLWithPath: target, isDirectory: true, relativeTo: checkout).standardizedFileURL
+            if let relative = line(git.appending(path: "commondir")) {
+                return URL(fileURLWithPath: relative, isDirectory: true, relativeTo: git).standardizedFileURL
+            }
+            let parent = git.deletingLastPathComponent()
+            let common = parent.deletingLastPathComponent()
+            guard parent.lastPathComponent == "worktrees", common.lastPathComponent == ".git" else { return git }
+            // A pruned administrative directory still names the owning checkout, which may itself be linked.
+            prunedCommon = common
+            checkout = common.deletingLastPathComponent()
+        }
+        return nil
+    }
+
+    private func repositoryName(_ common: URL) -> String {
+        var git = common
+        var visited = Set<String>()
+        while visited.insert(git.standardizedFileURL.path).inserted,
+              let remote = origin(git.appending(path: "config")) {
+            let repository = git.deletingLastPathComponent()
+            let local: URL?
+            if remote.hasPrefix("file://") {
+                local = URL(string: remote)
+            } else if !remote.contains(":") {
+                local = URL(fileURLWithPath: remote, isDirectory: true, relativeTo: repository)
+            } else {
+                local = nil
+            }
+            if let local, let next = gitDirectory(at: local.standardizedFileURL) {
+                git = next
+                continue
+            }
+            if let last = remote.split(whereSeparator: { $0 == "/" || $0 == ":" }).last {
+                return last.hasSuffix(".git") ? String(last.dropLast(4)) : String(last)
+            }
+            break
+        }
+        return git.deletingLastPathComponent().lastPathComponent
     }
 
     private func line(_ url: URL) -> String? {
@@ -89,9 +130,8 @@ struct TokenProjects {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("[") { inOrigin = line.lowercased() == "[remote \"origin\"]"; continue }
             let pair = line.split(separator: "=", maxSplits: 1)
-            if inOrigin, pair.count == 2, pair[0].trimmingCharacters(in: .whitespaces).lowercased() == "url",
-               let last = pair[1].trimmingCharacters(in: CharacterSet(charactersIn: " \"/")).split(whereSeparator: { $0 == "/" || $0 == ":" }).last {
-                return last.hasSuffix(".git") ? String(last.dropLast(4)) : String(last)
+            if inOrigin, pair.count == 2, pair[0].trimmingCharacters(in: .whitespaces).lowercased() == "url" {
+                return pair[1].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
             }
         }
         return nil

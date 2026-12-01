@@ -39,5 +39,16 @@ extension SQL {
                 min(context),max(context),group_concat(context,',')
             FROM (SELECT * FROM numbered ORDER BY seq,stamp,key) GROUP BY seq
             """, [.integer(file)])
+        try updateActiveDuration(file)
+    }
+
+    func updateActiveDuration(_ file: Int64) throws {
+        // A span stays within one quarter-hour. Its internal qualifying gaps telescope to last-first.
+        try run("""
+            UPDATE sources SET active_duration=(
+                SELECT coalesce(sum((last-first) + CASE WHEN gap<=1800 THEN gap ELSE 0 END),0)
+                FROM (SELECT first,last,first-lag(last) OVER (ORDER BY seq) gap FROM request_spans WHERE file_id=?1)
+            ) WHERE id=?1
+            """, [.integer(file)])
     }
 }
