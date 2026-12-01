@@ -3,7 +3,7 @@
 <style>
 /* Layout: prototype bar above a replica of the YUsage main window. Sidebar | (header / [calendar heatmap + NEW usage analysis] | day panel). Native macOS metrics: 13pt headline, 12pt body, 10–11pt captions, 4pt capsules. */
 :root {
-  --desk: #dedde3; --win: #ffffff; --side: #ececee; --panel: #f7f7f8; --title: #f2f2f4;
+  --desk: #dedde3; --win: #ffffff; --side: #ececee; --panel: #f7f7f8; --title: #f2f2f4; --canvas: #f3f3f5; --card: #ffffff; --card-line: #e4e4e8; --on-heat: #ffffff;
   --text: #1d1d1f; --sec: #85858b; --ter: #b3b3b8; --sep: #e2e2e6; --track: #ebebee; --hover: #f2f2f5;
   --seg-bg: #e9e9ec; --seg-on: #ffffff; --shadow: #00000024; --accent: #007aff; --red: #d70015; --green: #34c759; --ok: #1f7a4d; --ticket: #c8642a;
   --ink: #5c47c4; --heat-empty: #f0f0f2; --heat-future: #f4f4f6;
@@ -15,7 +15,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --desk: #0f0f11; --win: #1e1e20; --side: #29292c; --panel: #232326; --title: #2a2a2d;
+    --desk: #0f0f11; --win: #1e1e20; --side: #29292c; --panel: #232326; --title: #2a2a2d; --canvas: #18181a; --card: #252528; --card-line: #323236; --on-heat: #f2f2f5;
     --text: #f2f2f5; --sec: #98989f; --ter: #66666c; --sep: #38383b; --track: #343437; --hover: #2a2a2e;
     --seg-bg: #333336; --seg-on: #5b5b60; --shadow: #00000080; --accent: #0a84ff; --red: #ff6961; --green: #30d158; --ok: #5bd69a; --ticket: #f0935c;
     --ink: #bfb3ff; --heat-empty: #2b2b2f; --heat-future: #262629;
@@ -26,7 +26,7 @@
   }
 }
 :root[data-theme="dark"] {
-  --desk: #0f0f11; --win: #1e1e20; --side: #29292c; --panel: #232326; --title: #2a2a2d;
+  --desk: #0f0f11; --win: #1e1e20; --side: #29292c; --panel: #232326; --title: #2a2a2d; --canvas: #18181a; --card: #252528; --card-line: #323236; --on-heat: #f2f2f5;
   --text: #f2f2f5; --sec: #98989f; --ter: #66666c; --sep: #38383b; --track: #343437; --hover: #2a2a2e;
   --seg-bg: #333336; --seg-on: #5b5b60; --shadow: #00000080; --accent: #0a84ff; --red: #ff6961; --green: #30d158; --ok: #5bd69a; --ticket: #f0935c;
   --ink: #bfb3ff; --heat-empty: #2b2b2f; --heat-future: #262629;
@@ -164,7 +164,7 @@ svg.mk { width: 14px; height: 14px; fill: currentColor; flex: none; display: blo
 .detail .more { font-size: 10px; color: var(--sec); padding-left: 15px; }
 
 /* NEW: usage analysis */
-.dash { padding: 4px 17px 24px; display: grid; }
+.dash { padding: 4px 17px 24px; display: grid; background: var(--canvas); border-top: 1px solid var(--sep); }
 .dash > .rule:first-child { display: none; }
 .dash > .rule { border: 0; border-top: 1px solid var(--sep); margin: 0; }
 .dhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 16px 0 4px; }
@@ -186,13 +186,35 @@ svg.mk { width: 14px; height: 14px; fill: currentColor; flex: none; display: blo
 .notice .bar { flex: none; width: 120px; height: 3px; border-radius: 2px; background: var(--track); overflow: hidden; }
 .notice .bar i { display: block; height: 100%; width: 62%; background: var(--accent); }
 
+/* dashboard: 12-column grid of cards; rows stretch so cards in a row share a height */
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; padding-bottom: 6px; }
+.panel, .stat { background: var(--card); border: 1px solid var(--card-line); border-radius: 10px; }
+.sect.panel { padding: 12px 14px 14px; container: card / inline-size; }
+.g-ins { grid-column: span 12; }
+.g-trend { grid-column: span 8; } .g-cause { grid-column: span 4; }
+.g-sess { grid-column: span 7; } .g-proj { grid-column: span 5; }
+.g-where, .g-hist, .g-rhythm, .g-quota { grid-column: span 6; }
+.g-trend, .g-proj { display: flex; flex-direction: column; gap: 10px; }
+.g-trend #trend { flex: 1; min-height: 150px; }
+.g-proj { align-self: start; }
+.g-proj .tmap { height: 427px; }
+.g-cause .cause { flex: 1; }
+@container main (max-width: 999px) {
+  .stats { order: 1; } .g-ins { order: 2; } .g-trend { order: 3; grid-column: span 12; }
+  .g-cause { order: 4; grid-column: span 6; } .g-where { order: 5; }
+  .g-sess { order: 6; grid-column: span 12; } .g-proj { order: 7; grid-column: span 12; }
+  .g-hist { order: 8; } .g-rhythm { order: 9; } .g-quota { order: 10; grid-column: span 12; }
+}
+@container main (min-width: 800px) and (max-width: 999px) { .g-sess { grid-column: span 7; } .g-proj { grid-column: span 5; } }
+@container main (max-width: 700px) { .grid > * { grid-column: 1 / -1 !important; } }
+.g-rhythm .matrix .pm { height: 16px; }
+
 /* KPI tiles with sparklines */
-.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: 16px; }
-.stat { min-width: 0; display: grid; gap: 2px; align-content: start; padding: 0 12px; border-left: 1px solid var(--sep); text-align: start; }
-.stat:first-child { padding-left: 0; border-left: 0; }
+.stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stat { min-width: 0; display: grid; gap: 2px; align-content: start; padding: 11px 14px 10px; text-align: start; }
 .stat .lb { font-size: 11px; color: var(--sec); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 .stat .lb .dotm { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-.stat .vv { font-size: 22px; font-weight: 600; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
+.stat .vv { font-size: 24px; font-weight: 600; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
 .stat .vv small { font-size: 13px; font-weight: 500; margin-left: 1px; }
 .stat .s1 { font-size: 11px; color: var(--sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat .s1 b { color: var(--text); font-weight: 500; }
@@ -200,9 +222,9 @@ svg.mk { width: 14px; height: 14px; fill: currentColor; flex: none; display: blo
 .spark .sa { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
 .spark .sl { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .spark .sb { stroke: var(--sep); stroke-width: 1; vector-effect: non-scaling-stroke; }
-@container main (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; } .stat:nth-child(3) { padding-left: 0; border-left: 0; } }
+@container main (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
-.sect { min-width: 0; display: grid; gap: 10px; align-content: start; padding: 14px 0 16px; scroll-margin-top: 8px; }
+.sect { min-width: 0; display: grid; gap: 10px; align-content: start; padding: 12px 0 13px; scroll-margin-top: 8px; }
 .sh { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }
 .sh h3 { font-size: 13px; font-weight: 600; margin: 0; }
 .sh .hint { font-size: 11px; color: var(--sec); }
@@ -221,8 +243,6 @@ svg.mk { width: 14px; height: 14px; fill: currentColor; flex: none; display: blo
 .legend .tri { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 6px solid var(--sec); display: inline-block; }
 .legend .bub { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--sec); display: inline-block; }
 .legend .bub.s { width: 5px; height: 5px; }
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 28px; }
-@container main (max-width: 540px) { .cols { grid-template-columns: minmax(0, 1fr); } .cols > .sect + .sect { border-top: 1px solid var(--sep); } }
 
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; overflow: visible; }
@@ -250,6 +270,14 @@ svg .ct2 { fill: var(--sec); font-size: 10px; font-family: var(--sans); }
 /* insights */
 .ins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 @container main (max-width: 540px) { .ins { grid-template-columns: minmax(0, 1fr); } }
+
+.g-ins .ins { grid-template-columns: minmax(0, 1fr); gap: 10px 28px; }
+@container card (min-width: 600px) { .g-ins .ins { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.g-ins .card { background: none; border-radius: 0; padding: 0; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 1px 8px; }
+.g-ins .card .ci { grid-row: 1 / span 2; }
+.g-ins .card h4 { grid-column: 2 / -1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-ins .card p { grid-column: 2; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-ins .card .cf { grid-column: 3; grid-row: 2; margin-top: 0; flex-wrap: nowrap; white-space: nowrap; }
 .card { background: color-mix(in srgb, var(--text) 4.5%, transparent); border-radius: 8px; padding: 10px 12px 11px 10px; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 8px; align-content: start; }
 .card .ci { grid-row: 1 / span 3; width: 18px; height: 18px; display: grid; place-items: center; color: var(--c); margin-top: -1px; }
 .card .ci svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -260,7 +288,7 @@ svg .ct2 { fill: var(--sec); font-size: 10px; font-family: var(--sans); }
 .card .cf .link { margin-left: auto; }
 
 /* causes */
-.cause { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 16px; align-items: center; }
+.cause { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 20px; align-items: center; }
 .donut svg { width: 124px; height: 124px; display: block; }
 .clist { display: grid; gap: 7px; min-width: 0; }
 .crow { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; gap: 1px 7px; align-items: center; text-align: start; padding: 3px 5px; margin: -3px -5px; border-radius: 5px; width: calc(100% + 10px); min-width: 0; }
@@ -279,7 +307,7 @@ svg .ct2 { fill: var(--sec); font-size: 10px; font-family: var(--sans); }
 .typeline { font-size: 11px; color: var(--sec); display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
 .typeline b { color: var(--text); font-weight: 500; }
 .typeline .sw { width: 7px; height: 7px; border-radius: 2px; background: var(--c); display: inline-block; margin-right: 3px; }
-@container main (max-width: 330px) { .cause, .sun { grid-template-columns: minmax(0, 1fr); justify-items: center; } .clist { width: 100%; } }
+@container card (max-width: 330px) { .cause, .sun { grid-template-columns: minmax(0, 1fr); justify-items: center; } .clist { width: 100%; } }
 
 /* sessions */
 .scatter svg .pt { stroke: var(--win); stroke-width: 1; fill-opacity: .62; }
@@ -290,12 +318,15 @@ svg .plab { fill: var(--text); font-size: 10.5px; font-family: var(--sans); pain
 .shd, .srow { display: grid; grid-template-columns: 14px minmax(0, 1fr) 84px 42px 58px 64px; gap: 0 10px; align-items: center; }
 .shd { font-size: 10px; color: var(--sec); padding: 0 5px 5px; border-bottom: 1px solid var(--sep); }
 .shd span:nth-child(n+4) { text-align: right; }
-.srow { padding: 7px 5px; border-bottom: 1px solid var(--sep); text-align: start; width: 100%; }
+.srow { padding: 6px 5px; border-bottom: 1px solid var(--sep); text-align: start; width: 100%; }
 button.srow:hover { background: var(--hover); }
 .srow.open { background: color-mix(in srgb, var(--text) 4.5%, transparent); border-bottom-color: transparent; }
 .srow .t { min-width: 0; display: grid; gap: 2px; }
 .srow .t b { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .srow .t > span { font-size: 10.5px; color: var(--sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow .t .m { display: flex; align-items: center; gap: 0 10px; min-width: 0; }
+.srow .t .mt { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; }
+.srow .t .m .chips { flex: none; flex-wrap: nowrap; margin-top: 0; }
 .srow .num { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .srow .num small { display: block; font-size: 10px; color: var(--sec); }
 .srow svg.cs { width: 84px; height: 26px; display: block; overflow: visible; }
@@ -308,7 +339,7 @@ svg .cv { fill: none; stroke-width: 1.3; stroke-linejoin: round; }
 .chip.k-long, .chip.k-rb, .chip.k-sub { color: var(--text); }
 .smore { display: flex; gap: 12px; align-items: center; padding-top: 8px; font-size: 11px; color: var(--sec); flex-wrap: wrap; }
 .pin { font-size: 10px; color: var(--sec); padding: 8px 5px 2px; }
-@container main (max-width: 520px) { .shd, .srow { grid-template-columns: 14px minmax(0, 1fr) 56px 52px 60px; gap: 0 8px; } .c-rq { display: none; } .srow svg.cs { width: 56px; } }
+@container card (max-width: 520px) { .shd, .srow { grid-template-columns: 14px minmax(0, 1fr) 56px 52px 60px; gap: 0 8px; } .c-rq { display: none; } .srow svg.cs { width: 56px; } }
 .sdet { padding: 6px 5px 14px; background: color-mix(in srgb, var(--text) 4.5%, transparent); border-bottom: 1px solid var(--sep); display: grid; gap: 10px; }
 .sfacts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
 .sfacts div { display: grid; gap: 1px; min-width: 0; }
@@ -323,11 +354,13 @@ svg .ovr { fill: var(--k-long); opacity: .4; }
 svg .cpm { fill: var(--sec); }
 
 /* where: sunburst + treemap */
-.sun { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; align-items: start; }
+.sun { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 28px; align-items: center; }
+.alist { grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 12px 28px; align-content: start; }
+.agrp { display: grid; gap: 5px; align-content: start; min-width: 0; }
 .sun svg { width: 112px; height: 112px; display: block; }
 .crow svg.mk { width: 13px; height: 13px; }
 .crow.ag { grid-template-columns: 14px minmax(0, 1fr) auto; }
-.tmap { position: relative; height: 236px; }
+.tmap { position: relative; height: 160px; }
 .tile { position: absolute; border-radius: 4px; overflow: hidden; padding: 5px 7px 9px; display: flex; flex-direction: column; gap: 1px; text-align: start; background: color-mix(in srgb, var(--text) 5%, var(--win)); }
 .tile:hover { background: color-mix(in srgb, var(--text) 9%, var(--win)); }
 .tile.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
@@ -336,10 +369,20 @@ svg .cpm { fill: var(--sec); }
 .tile .mix { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; display: flex; gap: 1px; }
 .tile .mix i { display: block; height: 100%; }
 .tile.un, .tile.other { background: color-mix(in srgb, var(--text) 3%, var(--win)); }
+.tile.h1 { background: color-mix(in srgb, var(--ink) var(--h1), var(--card)); } .tile.h2 { background: color-mix(in srgb, var(--ink) var(--h2), var(--card)); }
+.tile.h3 { background: color-mix(in srgb, var(--ink) var(--h3), var(--card)); } .tile.h4 { background: color-mix(in srgb, var(--ink) var(--h4), var(--card)); }
+.tile.h5 { background: color-mix(in srgb, var(--ink) var(--h5), var(--card)); }
+.tile[class*=" h"]:hover { filter: brightness(.94); }
+.tile.h4 b, .tile.h5 b { color: var(--on-heat); } .tile.h4 span, .tile.h5 span { color: color-mix(in srgb, var(--on-heat) 78%, transparent); }
+.tmap.has-cur .tile:not(.cur) { opacity: .45; }
+.tile.cur, .tile.hov { box-shadow: inset 0 0 0 2px var(--accent); }
+.tile em { position: absolute; top: 4px; right: 4px; font-style: normal; font-size: 9.5px; font-weight: 600; color: #fff; background: var(--accent); padding: 0 5px; border-radius: 7px; line-height: 14px; }
 .tile.un b, .tile.other b { color: var(--sec); font-weight: 500; }
 
 /* rhythm + quota (kept from v2) */
-.matrix { display: grid; grid-template-columns: 24px repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.matrix { display: grid; grid-template-columns: 28px repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.matrix .pm { aspect-ratio: auto; height: 12px; }
+.strip .pm { aspect-ratio: auto; height: 16px; }
 .matrix .hl { font-size: 9.5px; color: var(--sec); white-space: nowrap; line-height: 1; padding-bottom: 2px; }
 .matrix .wl { font-size: 10px; color: var(--sec); line-height: 1; }
 .facts { font-size: 11px; color: var(--sec); display: flex; flex-wrap: wrap; gap: 2px 10px; }
@@ -348,15 +391,17 @@ svg .cpm { fill: var(--sec); }
 .mleg .pm { width: 9px; }
 .strip { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; }
 .rows { display: grid; gap: 9px; }
-.qrow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 2px 6px; align-items: center; }
+.qgrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); gap: 12px 32px; }
+.qrow { display: grid; grid-template-columns: 14px 122px auto minmax(0, 1fr); gap: 2px 10px; align-items: center; }
+@container card (max-width: 430px) { .qrow { grid-template-columns: 14px minmax(0, 1fr) auto; gap: 2px 6px; } .qrow .q2 { grid-column: 2 / -1; } }
 .qrow .n { font-size: 12px; font-weight: 600; white-space: nowrap; display: flex; gap: 5px; align-items: baseline; min-width: 0; color: var(--text); }
 .qrow .n small { font-size: 10px; font-weight: 400; color: var(--sec); }
 .qbars { display: flex; gap: 2px; align-items: flex-end; height: 24px; border-top: 1px dashed var(--sep); }
-.qbars i { width: 8px; display: block; border-radius: 1.5px 1.5px 0 0; background: color-mix(in srgb, var(--c) 45%, transparent); }
+.qbars i { width: 10px; display: block; border-radius: 1.5px 1.5px 0 0; background: color-mix(in srgb, var(--c) 45%, transparent); }
 .qbars i.full { background: var(--red); }
 .qbars i.cur { background: transparent; box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--c) 70%, transparent); }
 .qbars i.none { height: 2px !important; background: var(--track); }
-.qrow .q2 { grid-column: 2 / -1; font-size: 10.5px; color: var(--sec); }
+.qrow .q2 { font-size: 10.5px; color: var(--sec); line-height: 1.4; }
 .qrow .q2 b { font-weight: 600; }
 .st-tight { color: var(--red); } .st-fit { color: var(--text); } .st-easy { color: var(--ok); } .st-few { color: var(--sec); }
 .empty { font-size: 11.5px; color: var(--sec); line-height: 1.55; margin: 0; }
@@ -795,7 +840,7 @@ function insightSect(R) {
   const show = cards.slice(0, quotaOk ? 3 : 4);
   if (quotaOk) show.push({ k: 'info', ic: 'gauge', h: 'Claude Code 周额度近 4 周用满 2 次',
     p: '用满后平均要等 11 小时才恢复。同期 Codex 的周额度最高只用到 74%，重活可以多分给它。', f: '近 4 周，不随筛选变化', a: '<button class="link" data-goto="quota">看额度周期 ›</button>' });
-  const card = c => `<div class="card k-${c.k}"><span class="ci">${ICON[c.ic]}</span><h4>${c.h}</h4><p>${c.p}</p>${c.f || c.a ? `<div class="cf">${c.f ? `<span>${c.f}</span>` : ''}${c.a}</div>` : ''}</div>`;
+  const card = c => `<div class="card k-${c.k}"><span class="ci">${ICON[c.ic]}</span><h4 title="${c.h.replace(/<[^>]+>/g, '')}">${c.h}</h4><p title="${c.p.replace(/<[^>]+>/g, '')}">${c.p}</p>${c.f || c.a ? `<div class="cf">${c.f ? `<span>${c.f}</span>` : ''}${c.a}</div>` : ''}</div>`;
   return `<div class="sect">${head}<div class="ins">${show.map(card).join('')}</div>${S.mode === 'few' ? '<p class="empty">只有两天数据，建议仅供参考。</p>' : ''}</div>`;
 }
 
@@ -890,10 +935,8 @@ function sessSect(R) {
   const ais = act().filter(ai => all.some(s => s.ai === ai));
   const sorts = [['v', S.eff === 'cost' ? '费用' : 'Token'], ['ctx', '上下文'], ['dur', '时长']];
   const row = s => { const v = sval(s); const on = S.open === s.id;
-    return `<button class="srow ${on ? 'open' : ''}" data-open="${s.id}" aria-expanded="${on}">${mk(s.a.id)}<span class="t"><b>${esc(s.title)}</b><span>${esc(projName(s.project))} · ${atLabel(s.di, s.start)} · ${fmtDur(s.dur)}</span>${chips(s)}</span><span class="c-sp">${curveSvg(s)}</span><span class="num c-rq">${grp(s.reqs)}</span><span class="num">${fmtCtx(s.peak)}<small>平均 ${fmtCtx(s.avg)}</small></span><span class="num">${S.cause ? `${fmt(part(s))}<small>占本会话 ${pct(shareOf(s, S.cause))}</small>` : `${fmt(v)}<small>${pct(v / total, 1)}</small>`}</span></button>${on ? sdet(s) : ''}`; };
+    return `<button class="srow ${on ? 'open' : ''}" data-open="${s.id}" aria-expanded="${on}">${mk(s.a.id)}<span class="t"><b>${esc(s.title)}</b><span class="m"><span class="mt">${esc(projName(s.project))} · ${atLabel(s.di, s.start)} · ${fmtDur(s.dur)}</span>${chips(s)}</span></span><span class="c-sp">${curveSvg(s)}</span><span class="num c-rq">${grp(s.reqs)}</span><span class="num">${fmtCtx(s.peak)}<small>平均 ${fmtCtx(s.avg)}</small></span><span class="num">${S.cause ? `${fmt(part(s))}<small>占本会话 ${pct(shareOf(s, S.cause))}</small>` : `${fmt(v)}<small>${pct(v / total, 1)}</small>`}</span></button>${on ? sdet(s) : ''}`; };
   const body = !all.length ? '<p class="empty">这段时间没有会话。</p>' : !list.length ? `<p class="empty">这段时间没有「${cz(S.cause).name}」类的会话。</p>` : `
-    <div class="chart scatter" id="scatter"></div>
-    <div class="legend">${ais.map(ai => `<span>${mk(AG[ai].id)}${AG[ai].name}</span>`).join('')}<span>横轴会话时长，纵轴平均上下文，圆越大${S.eff === 'cost' ? '折算费用越高' : ' Token 越多'}</span></div>
     <div class="slist"><div class="shd"><span></span><span>会话</span><span class="c-sp">上下文变化</span><span class="c-rq">请求</span><span>峰值上下文</span><span>${S.cause ? cz(S.cause).name + '部分' : S.eff === 'cost' ? '费用' : 'Token'}</span></div>
       ${shown.map(row).join('')}${pinned ? `<div class="pin">在图上选中的会话</div>${row(pinned)}` : ''}</div>
     <div class="smore">${list.length > shown.length ? `<button class="link" data-more>再显示 8 个</button>` : ''}<span>列出 ${grp(shown.length)} / ${grp(list.length)} 个${S.cause ? `含「${cz(S.cause).name}」的` : ''}会话</span>${unp.length ? `<span>${unp.join('、')} 没有标价，切到 Token 能看到它的会话</span>` : ''}</div>`;
@@ -904,7 +947,7 @@ function sessSect(R) {
 let scatterPts = [];
 function drawScatter() {
   const el = $('scatter'); if (!el || !lastR) { scatterPts = []; return; }
-  const W = Math.max(260, el.clientWidth), H = 210, pr = 40, pt = 10, pb = 22, iw = W - pr - 4, ih = H - pt - pb, pl = 4;
+  el.innerHTML = ''; const W = Math.max(260, el.clientWidth), H = Math.max(200, Math.floor(el.clientHeight)), pr = 40, pt = 10, pb = 22, iw = W - pr - 4, ih = H - pt - pb, pl = 4;
   const pts = sessIn(lastR).filter(s => sval(s) > 0).sort(SORTS.v).slice(0, 400);
   const x0 = Math.log10(1 / 60), x1 = Math.log10(24 * 6); const x = h => pl + (clamp(Math.log10(Math.max(h, 1 / 60)), x0, x1) - x0) / (x1 - x0) * iw;
   const ymax = Math.max(LIMIT * 1.5, Math.ceil(Math.max(...pts.map(s => s.avg), 1) / 2e5) * 2e5); const y = v => pt + ih - v / ymax * ih;
@@ -960,7 +1003,7 @@ function trendSect(R) {
 let lastR = null;
 function drawTrend() {
   const el = $('trend'); if (!el || !lastR) return; const R = lastR;
-  const W = Math.max(240, el.clientWidth), H = 150, pr = 44, pt = 6, pb = 20; const iw = W - pr, ih = H - pt - pb;
+  el.innerHTML = ''; const W = Math.max(240, el.clientWidth), H = Math.max(150, Math.floor(el.clientHeight)), pr = 44, pt = 6, pb = 20; const iw = W - pr, ih = H - pt - pb;
   const ais = act(); const n = R.buckets.length; const byCause = S.stack === 'cause';
   const daysOf = b => b.d !== undefined ? (b.d <= TD ? [b.d] : []) : span(b.d0, Math.min(b.d1, TD));
   const keys = byCause ? CAUSES.map(c => c.id) : ais.map(ai => AG[ai].id);
@@ -1009,25 +1052,25 @@ function whereSect(R) {
     ms.forEach((x, k) => { const b1 = b + x.v / msum * (a1 - a);
       g += `<path class="seg" d="${arcPath(66, 66, 52, 64, b, b1)}" style="fill:color-mix(in srgb, var(--a-${A.id}) ${MOP[Math.min(k, 3)] * 100}%, transparent)" stroke="var(--win)" stroke-width="1.5" data-model="${esc(x.m)}" data-tip="<b>${esc(x.m)}</b><br>${A.name} · ${fmt(x.v)} · ${pct(x.v / sum)}"/>`; b = b1; });
     const on = S.solo === A.id;
-    legend += `<button class="crow ag ${on ? 'on' : ''}" data-solo="${A.id}" title="${A.name} ${fmt(v)}${ms.length > 2 ? '，另有 ' + ms.slice(2).map(x => x.m).join('、') : ''}。${on ? '点一下恢复全部' : '点一下只看它'}">${mk(A.id)}<span class="n">${A.name}</span><span class="v">${pct(v / sum)}</span></button>`;
+    legend += `<div class="agrp"><button class="crow ag ${on ? 'on' : ''}" data-solo="${A.id}" title="${A.name} ${fmt(v)}${ms.length > 2 ? '，另有 ' + ms.slice(2).map(x => x.m).join('、') : ''}。${on ? '点一下恢复全部' : '点一下只看它'}">${mk(A.id)}<span class="n">${A.name}</span><span class="v">${pct(v / sum)}</span></button>`;
     ms.slice(0, 2).filter(x => x.v / sum >= .01).forEach((x, k) => { legend += `<button class="crow sub1 ${S.model === x.m ? 'on' : ''}" data-model="${esc(x.m)}" title="${S.model === x.m ? '取消' : '只看这个模型'}"><span class="sw" style="background:color-mix(in srgb, var(--a-${A.id}) ${MOP[k] * 100}%, transparent)"></span><span class="n reg">${esc(x.m)}</span><span class="v">${pct(x.v / sum)}</span></button>`; });
-    a = a1; });
+    legend += '</div>'; a = a1; });
   const unp = S.eff === 'cost' ? all.filter(ai => AG[ai].unpriced > .99 && R.days.some(d => dayTok(d, ai) > 0)).map(ai => AG[ai].name) : [];
-  return `<div class="sect">${head}<div class="sun"><svg viewBox="0 0 132 132" role="img" aria-label="Agent 和模型占比">${g}</svg><div class="clist" style="gap:5px">${legend}</div></div>${unp.length ? `<p class="empty" style="font-size:10.5px">${unp.join('、')} 没有公开标价，不计入费用。</p>` : ''}</div>`;
+  return `<div class="sect">${head}<div class="sun"><svg viewBox="0 0 132 132" role="img" aria-label="Agent 和模型占比">${g}</svg><div class="clist alist">${legend}</div></div>${unp.length ? `<p class="empty" style="font-size:10.5px">${unp.join('、')} 没有公开标价，不计入费用。</p>` : ''}</div>`;
 }
 function projData(R) {
   const map = new Map();
   act().forEach(ai => { const a = AG[ai]; const tk = R.days.reduce((s, d) => s + dayTok(d, ai), 0); const t = tk * fac(ai, S.eff, 'project'), tt = tk * fac(ai, 'tokens', 'project');
     for (const [p, w] of Object.entries(a.projects)) { const o = map.get(p) || { p, v: 0, s: 0, t: 0, mix: {} }; o.v += t * w; o.t += tt * w; o.s += tt * w / a.avgS; o.mix[a.id] = (o.mix[a.id] || 0) + t * w; map.set(p, o); } });
   const list = [...map.values()].filter(x => x.v > 0).sort((a, b) => b.v - a.v);
-  const named = list.filter(x => x.p !== ''); const top = named.slice(0, 6), rest = named.slice(6); const un = list.find(x => x.p === '');
+  const named = list.filter(x => x.p !== ''); const top = named.slice(0, 10), rest = named.slice(10); const un = list.find(x => x.p === '');
   const items = [...top];
   if (rest.length) items.push({ p: null, other: rest.length, v: rest.reduce((s, x) => s + x.v, 0), s: rest.reduce((s, x) => s + x.s, 0), mix: {}, names: rest.map(x => x.p) });
   if (un) items.push(un);
   return { items, sum: list.reduce((s, x) => s + x.v, 0) };
 }
 function projectSect() {
-  return `<div class="sect"><div class="sh"><h3>项目</h3><span class="hint">只含有项目目录的会话，同一仓库的工作树合在一起</span></div><div class="tmap" id="tmap"></div></div>`;
+  return `<div class="sect"><div class="sh"><h3>项目</h3><span class="hint">块越大、颜色越深用得越多；点开会话时标出它的项目</span><span class="sp"></span><span class="mleg">少${[1, 2, 3, 4, 5].map(l => `<span class="pm l${l}"></span>`).join('')}多</span></div><div class="tmap ${S.open ? 'has-cur' : ''}" id="tmap"></div></div>`;
 }
 function squarify(items, W, H) {
   const total = items.reduce((s, i) => s + i.v, 0); if (!total) return [];
@@ -1043,14 +1086,16 @@ function drawTreemap() {
   const el = $('tmap'); if (!el || !lastR) return; const { items, sum } = projData(lastR);
   if (!sum) { el.innerHTML = '<p class="empty">没有用量。</p>'; el.style.height = 'auto'; return; } el.style.height = '';
   const W = el.clientWidth, H = el.clientHeight || 236;
+  const q = quant(items.filter(x => x.p).map(x => x.v)); const os = S.open ? sessById(S.open) : null;
+  const curOf = t => os && (t.p === os.project || (t.p === null && t.names.includes(os.project)));
   el.innerHTML = squarify(items, W, H).map(t => {
-    const dom = Object.entries(t.mix).sort((a, b) => b[1] - a[1])[0]; const cls = t.p === '' ? 'un' : t.p === null ? 'other' : '';
+    const dom = Object.entries(t.mix).sort((a, b) => b[1] - a[1])[0]; const cls = (t.p === '' ? 'un' : t.p === null ? 'other' : `h${lv(t.v, q)}`) + (curOf(t) ? ' cur' : '');
     const name = t.p === null ? `其他 ${t.other} 个项目` : projName(t.p); const big = t.w > 64 && t.h > 36;
     const mix = t.p ? Object.entries(t.mix).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).map(([id, v]) => `<i style="flex:${v};background:var(--a-${id})"></i>`).join('') : '';
     const tipMix = Object.entries(t.mix).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).map(([id, v]) => `${ag(id).name} ${pct(v / t.v)}`).join(' · ');
     const tip = `<b>${esc(name)}</b><br>${fmt(t.v)} · ${pct(t.v / sum)} · ${grp(t.s)} 个会话${tipMix ? '<br>' + tipMix : ''}${t.p === '' ? '<br>这些 Agent 的日志里没有项目目录' : ''}${t.names ? '<br>' + t.names.map(esc).join('、') : ''}`;
     const attr = t.p === null ? '' : `data-project="${esc(t.p)}"`;
-    return `<${t.p === null ? 'div' : 'button'} class="tile ${cls} ${t.p !== null && S.project === t.p ? 'on' : ''}" ${attr} style="left:${(t.x + 1).toFixed(1)}px;top:${(t.y + 1).toFixed(1)}px;width:${Math.max(0, t.w - 2).toFixed(1)}px;height:${Math.max(0, t.h - 2).toFixed(1)}px;${dom ? `--c:var(--a-${dom[0]})` : ''}" data-tip="${tip.replace(/"/g, '&quot;')}">${t.w > 52 && t.h > 26 ? `<b>${esc(name)}</b>` : ''}${big ? `<span>${fmt(t.v)} · ${pct(t.v / sum)}</span>` : ''}${mix ? `<span class="mix">${mix}</span>` : ''}</${t.p === null ? 'div' : 'button'}>`; }).join('');
+    return `<${t.p === null ? 'div' : 'button'} class="tile ${cls} ${t.p !== null && S.project === t.p ? 'on' : ''}" ${attr} style="left:${(t.x + 1).toFixed(1)}px;top:${(t.y + 1).toFixed(1)}px;width:${Math.max(0, t.w - 2).toFixed(1)}px;height:${Math.max(0, t.h - 2).toFixed(1)}px;${dom ? `--c:var(--a-${dom[0]})` : ''}" data-tip="${tip.replace(/"/g, '&quot;')}">${curOf(t) ? '<em>所选会话</em>' : ''}${t.w > 52 && t.h > 26 ? `<b>${esc(name)}</b>` : ''}${big ? `<span>${fmt(t.v)} · ${pct(t.v / sum)}</span>` : ''}${mix ? `<span class="mix">${mix}</span>` : ''}</${t.p === null ? 'div' : 'button'}>`; }).join('');
 }
 
 /* rhythm + quota (kept from v2) */
@@ -1068,10 +1113,10 @@ function rhythmSect(R) {
     days.forEach(d => { const w = wdOf(d); ais.forEach(ai => { const f = fac(ai, S.eff); if (!f) return; for (let h = 0; h < 24; h++) m[w][h] += hourTok(d, ai, h) * f; }); });
     const flat = m.flat(); const q = quant(flat); let best = [0, 0, -1]; m.forEach((r, w) => r.forEach((v, h) => { if (v > best[2]) best = [w, h, v]; }));
     const total = flat.reduce((s, v) => s + v, 0) || 1; const night = m.reduce((s, r) => s + r.slice(0, 6).reduce((a, b) => a + b, 0), 0); const we = (m[5].reduce((a, b) => a + b, 0) + m[6].reduce((a, b) => a + b, 0)) / total;
-    body = `<div class="matrix"><span></span>${span(0, 23).map(h => `<span class="hl">${h % 6 === 0 ? h : ''}</span>`).join('')}${m.map((r, w) => `<span class="wl">周${WD[w]}</span>${r.map((v, h) => `<span class="pm l${lv(v, q)}" data-tip="周${WD[w]} ${h}:00–${h + 1}:00 · ${fmt(v)}"></span>`).join('')}`).join('')}</div>`;
+    body = `<div class="matrix"><span></span>${span(0, 23).map(h => `<span class="hl">${h % 3 === 0 ? h : ''}</span>`).join('')}${m.map((r, w) => `<span class="wl">周${WD[w]}</span>${r.map((v, h) => `<span class="pm l${lv(v, q)}" data-tip="周${WD[w]} ${h}:00–${h + 1}:00 · ${fmt(v)}"></span>`).join('')}`).join('')}</div>`;
     facts = `<span>最忙 <b>周${WD[best[0]]} ${best[1]}–${best[1] + 1} 点</b></span>${night > 0 ? `<span>0–6 点占 <b>${pct(night / total)}</b></span>` : ''}<span>周末占 <b>${pct(we)}</b></span>`;
   }
-  return `<div class="sect"><div class="sh"><h3>什么时候用</h3><span class="sp"></span><span class="mleg">少${[0, 1, 2, 3, 4, 5].map(l => `<span class="pm l${l}"></span>`).join('')}多</span></div>${body}<div class="facts">${facts}</div></div>`;
+  return `<div class="sect"><div class="sh"><h3>什么时候用</h3><span class="facts">${facts}</span><span class="sp"></span><span class="mleg">少${[0, 1, 2, 3, 4, 5].map(l => `<span class="pm l${l}"></span>`).join('')}多</span></div>${body}</div>`;
 }
 function quotaSect() {
   const rows = QUOTA.filter(q => !S.solo || q.id === S.solo);
@@ -1086,7 +1131,7 @@ function quotaSect() {
       return v === null ? `<i class="none" data-tip="还没有记录"></i>` : `<i class="${cur ? 'cur' : v >= 98 ? 'full' : ''}" style="height:${Math.max(2, v * .24).toFixed(1)}px" data-tip="${cur ? `本周期进行中 · 已用 ${v}%` : `${when} · 最高 ${v}%${v >= 98 ? ' · 用满' : ''}`}"></i>`; }).join('');
     return `<div class="qrow c-${a.id}">${mk(a.id)}<span class="n">${a.name}<small>${q.period}额度</small></span><span class="qbars">${bars}</span>
       <span class="q2"><b class="st-${st[0]}">${st[1]}</b> · ${txt}${q.hit5h ? ` · 5 小时额度用满 ${q.hit5h} 次` : ''}</span></div>`; }).join('');
-  return `<div class="sect" id="quota"><div class="sh"><h3>额度周期</h3><span class="hint">最近 8 个周期，虚线是上限，红色是用满</span></div><div class="rows" style="gap:11px">${body}</div>
+  return `<div class="sect" id="quota"><div class="sh"><h3>额度周期</h3><span class="hint">最近 8 个周期，虚线是上限，红色是用满</span></div><div class="rows qgrid">${body}</div>
     <p class="empty" style="font-size:10.5px">不随上面的时间范围变化。10 月 6 日起记录，只含 YUsage 运行时读到的额度。</p></div>`;
 }
 function renderDash() {
@@ -1094,9 +1139,13 @@ function renderDash() {
   if (S.metric === 'cost' && totals(R.days, 'cost') <= 0 && totals(R.days, 'tokens') > 0) S.eff = 'tokens';
   const none = totals(R.days, 'tokens') <= 0;
   const empty = !none ? '' : (S.model || S.project !== null) ? `<div class="notice">所选的 Agent、模型和项目在这段时间没有共同的用量。<button class="link" data-clearall>清除筛选</button></div>` : S.mode === 'indexing' ? '' : '<div class="notice">这段时间没有读到用量。</div>';
-  $('dash').innerHTML = `<hr class="rule">${dashHead(R)}${empty}${kpis(R)}<hr class="rule">${insightSect(R)}<hr class="rule">
-    <div class="cols">${causeSect(R)}${histSect(R)}</div><hr class="rule">${sessSect(R)}<hr class="rule">${trendSect(R)}<hr class="rule">
-    <div class="cols">${whereSect(R)}${projectSect()}</div><hr class="rule"><div class="cols">${rhythmSect(R)}${quotaSect()}</div>
+  const P = (h, c) => h.replace('<div class="sect"', `<div class="sect panel ${c}"`);
+  $('dash').innerHTML = `<hr class="rule">${dashHead(R)}${empty}<div class="grid">${kpis(R)}
+    ${P(insightSect(R), 'g-ins')}
+    ${P(trendSect(R), 'g-trend')}${P(causeSect(R), 'g-cause')}
+    ${P(sessSect(R), 'g-sess')}${P(projectSect(), 'g-proj')}
+    ${P(whereSect(R), 'g-where')}${P(histSect(R), 'g-hist')}
+    ${P(rhythmSect(R), 'g-rhythm')}${P(quotaSect(), 'g-quota')}</div>
     <p class="foot">等价 API 费用按各模型的公开 API 标价折算（价格表随版本更新），反映各家额度消耗的相对轻重，不是实际账单；没有公开标价的模型不计入。<br>消耗原因按每次请求归类：先看是不是子代理，再看是不是缓存重建（缓存过期或换模型后整段重新写入），再看上下文是否超过 ${LT()}（在设置里可改成 10 万或 40 万），其余算常规。子代理目前只识别 Claude Code；各家日志记录缓存的方式不同，没有缓存记录的按未缓存输入算。</p>`;
   drawCharts();
 }
@@ -1161,6 +1210,12 @@ const tip = $('tip');
 function showTip(html, x, y) { tip.innerHTML = html; tip.style.display = 'block'; const r = tip.getBoundingClientRect();
   let l = x + 12, tp = y + 14; if (l + r.width > innerWidth - 6) l = x - r.width - 12; if (tp + r.height > innerHeight - 6) tp = y - r.height - 12;
   tip.style.left = Math.max(6, l) + 'px'; tip.style.top = Math.max(6, tp) + 'px'; }
+document.addEventListener('mouseover', e => {
+  const row = e.target.closest?.('.srow[data-open]'); document.querySelectorAll('.tile.hov').forEach(t => t.classList.remove('hov'));
+  if (!row) return; const s = sessById(row.dataset.open); if (!s) return;
+  const t = [...document.querySelectorAll('#tmap .tile')].find(x => x.dataset.project === s.project) || (s.project ? document.querySelector('#tmap .tile.other') : null);
+  t?.classList.add('hov');
+});
 document.addEventListener('mousemove', e => {
   if (e.target.closest?.('#scatter')) { const p = nearestPt(e); $('scatter').style.cursor = p ? 'pointer' : '';
     if (p) { const s = p.s; showTip(`<div class="th">${esc(s.title)}</div><div class="tr"><span>${mk(s.a.id)}${s.a.name}</span>${esc(projName(s.project))}</div><div class="tr"><span>${S.eff === 'cost' ? '费用' : 'Token'}</span><b>${fmt(sval(s))}</b></div><div class="tr"><span>时长</span>${fmtDur(s.dur)}</div><div class="tr"><span>请求</span>${grp(s.reqs)} 次</div><div class="tr"><span>平均 / 峰值上下文</span>${fmtCtx(s.avg)} / ${fmtCtx(s.peak)}</div><div class="tr" style="color:var(--sec);margin-top:3px">点一下看详情</div>`, e.clientX, e.clientY); return; } }
