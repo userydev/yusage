@@ -295,7 +295,10 @@ enum ResetPostParser {
                   let classification = classify(clause: clause, post: post, agent: agent, source: source)
             else { continue }
             let (category, stage, action) = classification
-            let time = stage == .announced ? PublicResetTime.parse(quote, published: published, reported: delivery, inferPacific: category == .quotaReset) : nil
+            let actionRange = clause.range(of: action, options: .regularExpression)
+            let resetEnd = actionRange?.upperBound ?? clause.firstMatch(of: /\breset(?:s|ting)?\b/)?.range.upperBound
+            let time = stage == .announced ? PublicResetTime.parse(clause, published: published, reported: delivery,
+                                                                  inferPacific: category == .quotaReset, afterAction: resetEnd) : nil
             let scope = agent == .claude && category == .cardAnnouncement ? claudeCard(in: [clause])?.scope :
                 audience(clause: clause, post: post, plans: plans, agent: agent)
             let deadline = /\b(?:use|apply) it(?: any ?time)? (?:before|until|by) ([a-z]+ \d{1,2} at \d{1,2}(?::\d{2})?\s*[ap]m (?:pt|pst|pdt|utc))\b/.ignoresCase()
@@ -307,7 +310,7 @@ enum ResetPostParser {
             } else if stage == .announced, let range = clause.range(of: #"\b(?:tomorrow|today|within |in (?:the next |\d)|after |by (?:eod|\d)|at \d).*"#, options: .regularExpression) {
                 timing = "原帖时间 " + String(clause[range].prefix(90))
             } else { timing = nil }
-            let start = clause.range(of: action, options: .regularExpression)?.lowerBound ?? clause.startIndex
+            let start = actionRange?.lowerBound ?? clause.startIndex
             let signature = clause[start...].prefix(while: { $0 != "(" })
                 .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
             return PublicCreditLead(source: source, sourceURL: origin.url, author: origin.author, publishedAt: published,

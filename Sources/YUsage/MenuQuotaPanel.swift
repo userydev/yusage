@@ -82,6 +82,10 @@ struct MenuQuotaPanel: View {
         .fixedSize()
     }
 
+    static func summaryLineLimit(for category: NoticeCategory?) -> Int? {
+        category == .quotaReset ? 2 : nil
+    }
+
     private func messageSection(_ news: PopoverNews, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -103,7 +107,7 @@ struct MenuQuotaPanel: View {
                                 Text(item.localizedTitle(in: locale)).fontWeight(.medium).lineLimit(1)
                             }
                             Text(item.summary(in: locale, at: now)).font(.caption).foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                .lineLimit(Self.summaryLineLimit(for: item.category))
                         }
                         Spacer(minLength: 2)
                         Text(locale.text(item.sourceURL == nil ? "查看 ›" : "原帖 ↗")).foregroundStyle(Color.accentColor).fixedSize()

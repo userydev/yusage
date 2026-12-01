@@ -198,6 +198,67 @@ final class ResetNewsTests: XCTestCase {
                        isoDate("2026-12-01T18:00:00Z"))
     }
 
+    func testMissingSpringClockSearchesOnlyWhenDayIsUnspecified() throws {
+        let url = URL(string: "https://bsky.app/profile/thsottiaux-bot.eurosky.social/post/dst")!
+        func post(_ text: String, at stamp: String) throws -> PublicCreditLead {
+            try XCTUnwrap(ResetPostParser.parse(source: .tiboMirror, url: url, text: text,
+                                                published: XCTUnwrap(isoDate(stamp))))
+        }
+        for stamp in ["2027-03-14T10:15:00Z", "2027-03-14T07:15:00Z"] {
+            let lead = try post("Global reset at 2:30am", at: stamp)
+            XCTAssertEqual(lead.deliveryAt, isoDate("2027-03-15T09:30:00Z"), stamp)
+            XCTAssertEqual(lead.timeZoneInferred, true)
+        }
+        let dated = try post("Global reset today at 2:30am PT", at: "2027-03-14T10:15:00Z")
+        XCTAssertTrue(dated.isAnnouncement)
+        XCTAssertNil(dated.deliveryAt)
+    }
+
+    func testUnicodeNegativeOffsetsAndCommaContinuations() throws {
+        for suffix in ["UTC−2", "UTC–2"] {
+            let lead = try XCTUnwrap(resetPost("Global reset tomorrow at 9am " + suffix))
+            XCTAssertEqual(lead.deliveryAt, isoDate("2026-12-02T11:00:00Z"))
+            XCTAssertNil(lead.timeZoneInferred)
+        }
+        for continuation in ["I'll confirm", "I’ll confirm", "then we'll see", "WE will confirm"] {
+            let lead = try XCTUnwrap(resetPost("Global reset tomorrow at 9am, " + continuation))
+            XCTAssertEqual(lead.deliveryAt, isoDate("2026-12-01T17:00:00Z"))
+            XCTAssertEqual(lead.timeZoneInferred, true)
+        }
+        for zone in "CET CEST BST JST IST KST HKT SGT AEST AEDT AWST NZST NZDT MSK EET EEST WET WEST CST CDT MST MDT AKST AKDT HST BRT ART WIB".split(separator: " ") {
+            let lead = try XCTUnwrap(resetPost("Global reset tomorrow at 9am, " + zone.lowercased()))
+            XCTAssertTrue(lead.isAnnouncement, String(zone))
+            XCTAssertNil(lead.deliveryAt, String(zone))
+            XCTAssertNil(lead.timeZoneInferred, String(zone))
+        }
+    }
+
+    func testFirstTimeAfterResetTakesPriorityOverEarlierContext() throws {
+        for (text, expected, inferred) in [
+            ("Maintenance ends at 6pm UTC, then global reset tomorrow at 4pm", effective, true),
+            ("Global reset tomorrow at 4pm, maintenance ends in 2 hours", effective, true),
+            ("At 4pm tomorrow we'll do a global reset in 2 hours", publication.addingTimeInterval(7200), false),
+            ("Global reset in 2 hours, maintenance ends at 6pm UTC", publication.addingTimeInterval(7200), false),
+            ("In 2 hours we'll do a global reset", publication.addingTimeInterval(7200), false),
+            ("At 4pm PT tomorrow we'll do a global reset", effective, false)
+        ] {
+            let lead = try XCTUnwrap(resetPost(text), text)
+            XCTAssertEqual(lead.deliveryAt, expected, text)
+            XCTAssertEqual(lead.timeZoneInferred, inferred ? true : nil, text)
+        }
+    }
+
+    func test24HourClockMustDirectlyQualifyReset() throws {
+        XCTAssertNil(resetPost("We reviewed the global reset logs at 16:00"))
+        for text in ["Global reset at 16:00", "Global reset around 16:00", "Global reset ~16:00",
+                     "Reset 16:00", "Reset around 16:00", "Reset tomorrow ~16:00"] {
+            let lead = try XCTUnwrap(resetPost(text), text)
+            XCTAssertTrue(lead.isAnnouncement)
+            XCTAssertEqual(lead.deliveryAt, effective)
+            XCTAssertEqual(lead.timeZoneInferred, true)
+        }
+    }
+
     func testZonedClocksUseTheCalendarAtPublication() {
         let summer = "2026-06-01T06:13:50Z", winter = "2026-12-01T06:13:50Z"
         for (stamp, phrase, expected, approximate) in [
