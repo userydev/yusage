@@ -7,17 +7,25 @@ final class TokenCalendarStore: ObservableObject {
     @Published private(set) var snapshot = DailyTokenSnapshot()
     @Published private(set) var loading = false
     @Published private(set) var failed = false
+    private let files: UsageFiles
     private let index: DailyTokenIndex
 
-    init(files: UsageFiles) {
+    init(files: UsageFiles, snapshot: DailyTokenSnapshot = DailyTokenSnapshot()) {
+        self.files = files
+        self.snapshot = snapshot
         index = DailyTokenIndex(directory: files.directory)
     }
 
-    func refresh() {
-        guard !loading else { return }
+    func makeUsageAnalysisProvider() -> any UsageAnalysisProviding {
+        UsageAnalysisService(index: index, files: files)
+    }
+
+    @discardableResult
+    func refresh() -> Task<Void, Never>? {
+        guard !loading else { return nil }
         loading = true
         // Keep indexing when the user navigates to quotas or closes the workspace.
-        Task(priority: .utility) {
+        return Task(priority: .utility) {
             defer { loading = false }
             do {
                 snapshot = try await index.refresh { [weak self] partial in

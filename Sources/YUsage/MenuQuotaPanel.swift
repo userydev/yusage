@@ -35,7 +35,12 @@ struct MenuQuotaPanel: View {
                             HStack(spacing: 7) {
                                 AgentMark(agent: agent).foregroundStyle(Color(nsColor: agent.ink(dark: appearance == .dark)))
                                     .frame(width: 15, height: 15).accessibilityHidden(true)
-                                Text(agent.name).font(.system(size: 13, weight: .medium))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(agent.name).font(.system(size: 13, weight: .medium))
+                                    if agent == .codex, let value = store.codexCreditValue(at: .now) {
+                                        Text(value).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                                    }
+                                }
                             }
                             if periods.isEmpty {
                                 value(nil).accessibilityLabel(locale.text("%@，暂无额度", agent.name))
@@ -107,6 +112,9 @@ struct MenuDisplaySettings: View {
             ForEach(MenuPalette.allCases) { Text(locale.text($0.name)).tag($0) }
         }
         PixelShapePicker(store: store)
+        Picker(locale.text("额度外框"), selection: Binding(get: { store.settings.selectedMenuFrame }, set: store.setMenuFrame)) {
+            ForEach(MenuFrameShape.allCases) { Text(locale.text($0.name)).tag($0) }
+        }
         Divider()
         Picker(locale.text("菜单栏显示"), selection: Binding(get: { store.settings.mode }, set: store.setMode)) {
             ForEach(MenuMode.allCases) { Text(locale.text($0.name)).tag($0) }

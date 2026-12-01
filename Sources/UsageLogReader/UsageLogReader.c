@@ -15,9 +15,13 @@ static int relevant(YULogFormat format, const uint8_t *bytes, size_t count) {
     size_t head = count < 512 ? count : 512;
     switch (format) {
         case YUCodexLog:
-            return contains(bytes, head, "\"token_usage_record\"") || contains(bytes, head, "\"token_count\"");
-        case YUClaudeLog: return contains(bytes, count, "\"usage\"") && contains(bytes, count, "\"output_tokens\"");
-        case YUAntigravityLog: return contains(bytes, count, "\"input_tokens\"");
+            return contains(bytes, head, "\"token_usage_record\"") || contains(bytes, head, "\"token_count\"")
+                || contains(bytes, head, "\"turn_context\"") || contains(bytes, head, "\"session_meta\"");
+        case YUClaudeLog: return (contains(bytes, count, "\"usage\"") && (contains(bytes, count, "\"output_tokens\"") || contains(bytes, count, "\"total_tokens\"")))
+                || contains(bytes, head, "\"custom-title\"") || contains(bytes, head, "\"ai-title\"")
+                || contains(bytes, head, "\"summary\"") || contains(bytes, head, "\"auto-title\"")
+                || contains(bytes, head, "\"user\"");
+        case YUAntigravityLog: return contains(bytes, count, "\"input_tokens\"") || contains(bytes, count, "\"total_tokens\"");
         case YUKimiLog: return contains(bytes, count, "\"token_usage\"");
     }
     return 0;
@@ -30,8 +34,33 @@ struct Lines {
     int64_t offset, complete;
     YULogFormat format;
     void *context;
-    YUUsageLine callback;
+    YUUsageLine callback, boundary;
+    uint8_t *last;
+    size_t last_size, last_capacity;
+    int compressed;
+    int64_t last_offset;
 };
+
+// Decode envelope times only at file boundaries. Even a final attachment, tool result
+// or completion event can extend the session beyond the last billable request.
+static int visit(struct Lines *s, const uint8_t *line, size_t len) {
+    if ((s->format == YUCodexLog || s->format == YUClaudeLog) && contains(line, len, "\"timestamp\"")) {
+        if (!s->last_size && !s->boundary(s->context, line, len)) return 0;
+        if (s->compressed) {
+            if (len > s->last_capacity) {
+                uint8_t *larger = realloc(s->last, len);
+                if (!larger) return 0;
+                s->last = larger;
+                s->last_capacity = len;
+            }
+            memcpy(s->last, line, len);
+        } else {
+            s->last_offset = s->complete;
+        }
+        s->last_size = len;
+    }
+    return !relevant(s->format, line, len) || s->callback(s->context, line, len);
+}
 
 static int accept(struct Lines *s, const uint8_t *bytes, size_t count) {
     while (count) {
@@ -53,7 +82,7 @@ static int accept(struct Lines *s, const uint8_t *bytes, size_t count) {
         if (end) {
             const uint8_t *line = s->used ? s->pending : bytes;
             size_t len = s->used ? s->used : n;
-            if (!s->skipping && len && relevant(s->format, line, len) && !s->callback(s->context, line, len)) return 0;
+            if (!s->skipping && len && !visit(s, line, len)) return 0;
             s->used = 0;
             s->skipping = 0;
             s->complete = s->offset + (int64_t)n + 1;
@@ -67,12 +96,12 @@ static int accept(struct Lines *s, const uint8_t *bytes, size_t count) {
 }
 
 int yu_read_usage(const char *path, int compressed, int64_t start, YULogFormat format,
-                  void *context, YUUsageLine on_line, int64_t *consumed) {
+                  void *context, YUUsageLine on_line, YUUsageLine on_boundary, int64_t *consumed) {
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
     uint8_t *input = malloc(CHUNK), *output = compressed ? malloc(CHUNK) : NULL;
     ZSTD_DCtx *decoder = compressed ? ZSTD_createDCtx() : NULL;
-    struct Lines lines = {.offset = start, .complete = start, .format = format, .context = context, .callback = on_line};
+    struct Lines lines = {.offset = start, .complete = start, .format = format, .context = context, .callback = on_line, .boundary = on_boundary, .compressed = compressed};
     int ok = input && (!compressed || (output && decoder && start == 0)) && fseeko(f, start, SEEK_SET) == 0;
     size_t read, frameRemaining = 0;
     while (ok && (read = fread(input, 1, CHUNK, f)) != 0) {
@@ -87,10 +116,15 @@ int yu_read_usage(const char *path, int compressed, int64_t start, YULogFormat f
         } while (ok && (in.pos < in.size || outputFull));
     }
     ok = ok && !ferror(f) && frameRemaining == 0;
-    if (ok && !lines.skipping && lines.used && relevant(format, lines.pending, lines.used))
-        ok = on_line(context, lines.pending, lines.used);
+    if (ok && !lines.skipping && lines.used) ok = visit(&lines, lines.pending, lines.used);
+    if (ok && lines.last_size && !compressed) {
+        lines.last = malloc(lines.last_size);
+        ok = lines.last && fseeko(f, lines.last_offset, SEEK_SET) == 0 &&
+             fread(lines.last, 1, lines.last_size, f) == lines.last_size;
+    }
+    if (ok && lines.last_size) ok = on_boundary(context, lines.last, lines.last_size);
     *consumed = lines.complete;
-    free(lines.pending); free(input); free(output);
+    free(lines.last); free(lines.pending); free(input); free(output);
     ZSTD_freeDCtx(decoder);
     fclose(f);
     return ok;

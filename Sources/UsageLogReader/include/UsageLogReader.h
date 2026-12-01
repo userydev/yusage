@@ -7,5 +7,5 @@ typedef int (*YUUsageLine)(void *, const uint8_t *, size_t);
 typedef enum { YUCodexLog, YUClaudeLog, YUAntigravityLog, YUKimiLog } YULogFormat;
 // Offsets refer to complete lines. Compressed inputs are read from their beginning.
 int yu_read_usage(const char *path, int compressed, int64_t start, YULogFormat format,
-                  void *context, YUUsageLine on_line, int64_t *consumed);
+                  void *context, YUUsageLine on_line, YUUsageLine on_boundary, int64_t *consumed);
 #endif

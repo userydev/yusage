@@ -1,0 +1,1 @@
+{"timestamp":1714964400,"message":{"type":"StatusUpdate","payload":{"model":"kimi-test","message_id":"k","token_usage":{"input_other":2,"input_cache_read":3,"input_cache_creation":4,"output":5}}}}
