@@ -22,14 +22,15 @@ final class UsageDashboardSnapshotTests: XCTestCase {
         let now = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 11, minute: 4))!
         try seedEvents(files, now: now)
         let states = ["default","default-wide","default-wide-dark","default-medium","default-dark","narrow","session-open","session-open-other","session-open-unassigned","cause-long","year-by-cause","week-drill","tokens",
-                      "solo-codex","no-intersection","indexing","few-days","no-quota","empty","threshold-40","unpriced","read-error"]
+                      "solo-codex","solo-model","pending-filter","partial-failure","session-open-tiny","no-intersection","indexing","few-days","no-quota","empty","threshold-40","unpriced","read-error"]
         for en in [false,true] {
-            for name in states where !en || name == "default" || name == "default-wide" || name == "session-open" {
+            for name in states where !en || name == "default" || name == "default-wide" || name == "session-open" || name == "partial-failure" {
                 let width: CGFloat = name.hasPrefix("default-wide") ? 1100 : name == "default-medium" ? 720 : name == "default-dark" ? 640 : name == "narrow" ? 420 : 850
                 let dark = name.hasSuffix("-dark")
                 let mode: UsageAnalysisFixtureProvider.State = switch name {
                 case "few-days": .fewDays
-                case "indexing": .indexing
+                case "indexing", "partial-failure": .indexing
+                case "session-open-tiny": .skewedProjects
                 case "no-quota": .noQuota
                 case "empty": .empty
                 case "read-error": .failed
@@ -59,18 +60,25 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                     analysis.changeRange(.year)
                     analysis.enterWeek(Calendar.current.date(byAdding: .day, value: -14, to: Calendar.current.startOfDay(for: now))!)
                 case "solo-codex": analysis.agent = .codex
+                case "solo-model": analysis.model = "gpt-6.2-sol"
                 case "unpriced": analysis.agent = .cursor
                 case "no-intersection": analysis.model = "gemini-4-neon-high"; analysis.project = "web-app"
                 default: break
                 }
                 analysis.refresh(debounce: false)
                 await analysis.waitForReport()
+                if name == "partial-failure" {
+                    analysis.indexUpdated(snapshot, scanFinished: true, failed: true)
+                    await analysis.waitForReport()
+                    XCTAssertGreaterThan(analysis.dashboard.amount.tokens, 0)
+                }
                 if mode == .failed { XCTAssertNotNil(analysis.error) } else { XCTAssertNotNil(analysis.report) }
                 if name.hasPrefix("session-open") {
                     let report = try XCTUnwrap(analysis.report)
                     let ranked = analysis.ranked(report.sessions)
                     let session: UsageSessionSummary?
                     switch name {
+                    case "session-open-tiny": session = ranked.first { $0.project == "tiny" }
                     case "session-open-other":
                         let groups = ProjectGroup.make(report.projects, metric: analysis.effective)
                         let names = try XCTUnwrap(groups.first { $0.key == .other }).otherNames
@@ -81,6 +89,10 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                     analysis.openSession(try XCTUnwrap(session).id)
                     await analysis.waitForDetail()
                     XCTAssertNotNil(analysis.detail)
+                }
+                if name == "pending-filter" {
+                    analysis.agent = .codex
+                    XCTAssertTrue(analysis.reportIsStale)
                 }
                 let state = name.hasPrefix("default") ? "default" : name
                 let file = "\(state)-\(Int(width))-\(dark ? "dark" : "light")-\(en ? "en" : "zh").png"

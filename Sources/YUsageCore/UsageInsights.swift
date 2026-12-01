@@ -5,7 +5,7 @@ public enum UsageInsights {
         let total = report.totals.amount.value(metric)
         var cards: [UsageInsight] = []
         if total > 0 {
-            let long = report.totals.overThreshold
+            let long = report.causes[.longContext] ?? UsageAmount()
             let share = long.value(metric) / total
             if share >= 0.15 {
                 let sessions = report.sessions.filter { ($0.byCause[.longContext]?.value(metric) ?? 0) > 0 }

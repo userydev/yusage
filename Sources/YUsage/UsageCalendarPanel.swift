@@ -51,13 +51,13 @@ struct UsageCalendarPanel: View {
                     }
                 }
                 .onReceive(tokens.$snapshot) { snapshot in
-                    if tokens.hasInitialIndex || snapshot.revision > 0 || !snapshot.days.isEmpty {
-                        analysis.indexUpdated(snapshot)
+                    if tokens.failed || tokens.hasInitialIndex || snapshot.revision > 0 || !snapshot.days.isEmpty {
+                        analysis.indexUpdated(snapshot, failed: tokens.failed)
                     }
                 }
                 .onReceive(tokens.$loading.removeDuplicates().dropFirst()) { loading in
                     if !loading {
-                        analysis.indexUpdated(tokens.snapshot)
+                        analysis.indexUpdated(tokens.snapshot, scanFinished: true, failed: tokens.failed)
                         Task { await analysis.refreshCycles() }
                     }
                 }
@@ -94,7 +94,7 @@ struct UsageCalendarPanel: View {
             }.padding(.horizontal, inset).padding(.top, 14).padding(.bottom, 9)
             Divider()
             UsageDashboard(analysis: analysis, locale: locale, pageWidth: width, width: inner, shape: shape, selected: $selected,
-                           selectDay: select, scroll: scroll, setThreshold: store.setLongContextThreshold, heatColor: heatColor, rowVisibility: rowVisibility, snapshotDate: fixedNow, fullPage: snapshotWidth != nil)
+                           selectDay: select, scroll: scroll, setThreshold: store.setLongContextThreshold, heatColor: heatColor, rowVisibility: rowVisibility, retryIndex: { tokens.refresh() }, snapshotDate: fixedNow, fullPage: snapshotWidth != nil)
                 .padding(.horizontal, inset).padding(.vertical, 14)
                 .background(DashboardPalette.canvas(dark: dark))
         }.frame(width: width, alignment: .leading)
