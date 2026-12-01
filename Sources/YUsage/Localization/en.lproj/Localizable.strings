@@ -240,6 +240,7 @@
 "超长上下文占 Token 的 %@" = "Long context accounts for %@ of tokens";
 "%@起有记录" = "Records begin %@";
 "%@部分" = "%@ portion";
+"1 个会话有超长上下文" = "1 session with long context";
 "%lld 个会话有超长上下文" = "%lld sessions with long context";
 "%lld 个会话" = "%lld sessions";
 "%lld 分钟" = "%lld min";
@@ -373,6 +374,11 @@
 "日志已移动或删除" = "The log was moved or deleted";
 "展开会话详情" = "Expand session details";
 "收起会话详情" = "Collapse session details";
+"只有 %@ 的用量有明细，占比按这部分算。" = "Only %@ of usage has a breakdown. Percentages are based on that portion.";
+"没有可分类的用量。" = "No usage has a breakdown.";
+"未分类" = "Unclassified";
+"有 1 个日志暂时读不了" = "1 log could not be read this time.";
+"有 %lld 个日志暂时读不了" = "%lld logs could not be read this time.";
 "未能读完本机日志，数据可能不完整。" = "Could not finish reading local logs. Usage may be incomplete.";
 "活不小，单开子代理是合理的。" = "This was a substantial task and suited a separate subagent. ";
 "活很小，主会话上下文不长时留在主会话里做更省。" = "For small tasks, a main session with short context costs less. ";
@@ -387,6 +393,7 @@
 "用量分析" = "Usage analysis";
 "用量面板原型" = "Usage dashboard prototype";
 "界面文案统一" = "Standardize interface copy";
+"看 1 个会话 ›" = "See 1 session ›";
 "看 %lld 个会话 ›" = "See %lld sessions ›";
 "看 %lld 个子代理 ›" = "See %lld subagents ›";
 "看额度周期 ›" = "See quota cycles ›";
