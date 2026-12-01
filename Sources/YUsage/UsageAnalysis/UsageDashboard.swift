@@ -5,17 +5,20 @@ import YUsageCore
 enum DashboardAnchor: Hashable { case sessions, quota, row(String) }
 
 struct UsageDashboard: View {
-    @ObservedObject var analysis: UsageAnalysisStore
+    let analysis: UsageAnalysisStore
     let locale: AppLocale
     let pageWidth: CGFloat
     let width: CGFloat
     let shape: PixelShape
-    let selected: Date
+    @Binding var selected: Date
     let selectDay: (Date) -> Void
     let scroll: (DashboardAnchor) -> Void
     let setThreshold: (Int) -> Void
     let heatColor: (Int) -> Color
+    let rowVisibility: (String, Bool) -> Void
     var snapshotDate: Date? = nil
+    var fullPage = false
+    @State private var indexChartsReady = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) var scheme
     var metric: UsageMetric { analysis.effective }
@@ -23,64 +26,117 @@ struct UsageDashboard: View {
     var metricName: String { locale.text(metric == .cost ? "费用" : "Token") }
     var selectionTint: Color { Color.accentColor.opacity(scheme == .dark ? 0.26 : 0.14) }
     var tint: Color { Color.secondary.opacity(scheme == .dark ? 0.12 : 0.075) }
-    var narrow: Bool { pageWidth < 520 }
-    var columnWidth: CGFloat { pageWidth < 540 ? width : (width - 24) / 2 }
+    var cardWidth: CGFloat? = nil
+    var narrow: Bool { cardWidth == nil ? pageWidth < 520 : columnWidth < 520 }
+    var columnWidth: CGFloat { (cardWidth ?? width) - 28 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            header
-            if let error = analysis.error {
-                Text(locale.text("用量读取失败")).help(error)
-                Button(locale.text("重试")) { analysis.refresh(debounce: false) }
-            } else if let r = analysis.report {
-                if !r.indexing.isEmpty {
-                    HStack(spacing: 7) {
-                        indexingIndicator
-                        note(locale.text("正在读取本机日志，%@ 读完后数字会更新", locale.list(Agent.allCases.filter(r.indexing.contains).map(\.name))))
-                    }
-                }
-                if r.totals.amount.tokens == 0 && r.indexing.isEmpty {
-                    if analysis.agent != nil || analysis.model != nil || analysis.project != nil {
-                        AnalysisFlow {
-                            note(locale.text("所选的 Agent、模型和项目在这段时间没有共同的用量。"))
-                            link(locale.text("清除筛选")) { analysis.clearFilters() }
-                        }
-                    } else { note(locale.text("这段时间没有读到用量。")) }
-                }
-                metrics(r)
-                Divider()
-                findings(r)
-                Divider()
-                pair { causes(r) } second: { histogram(r) }
-                Divider()
-                sessions(r).id(DashboardAnchor.sessions)
-                Divider()
-                trend(r)
-                Divider()
-                pair { agents(r) } second: { projects(r) }
-                Divider()
-                pair { rhythm(r) } second: { quotas.id(DashboardAnchor.quota) }
-                Divider()
-                VStack(alignment: .leading, spacing: 3) {
-                    note(locale.text("等价 API 费用按各模型的公开 API 标价折算（价格表随版本更新），反映各家额度消耗的相对轻重，不是实际账单；没有公开标价的模型不计入。"))
-                    note(locale.text("消耗原因按每次请求归类：先看是不是子代理，再看是不是缓存重建（缓存过期或换模型后整段重新写入），再看上下文是否超过 %@（在设置里可选 10 万、20 万或 40 万），其余算常规。子代理目前只识别 Claude Code；各家日志记录缓存的方式不同，没有缓存记录的按未缓存输入算。", limit))
-                    note(locale.text("Grok 按轮次记录，不计入上下文统计。"))
-                }
-            } else { note(locale.text("正在读取本机记录…")) }
-        }
+        DashboardStack(fullPage: fullPage, spacing: 12) { sections }
         .font(.system(size: 12)).monospacedDigit()
         .frame(width: width, alignment: .leading)
     }
 
+    @ViewBuilder private var sections: some View {
+        DashboardSection { header }
+        if let error = analysis.error {
+            Text(locale.text("用量读取失败")).help(error)
+            Button(locale.text("重试")) { analysis.refresh(debounce: false) }
+        } else if analysis.dashboard.loaded {
+            let r = analysis.dashboard
+            if !r.indexing.isEmpty {
+                HStack(spacing: 7) {
+                    indexingIndicator.task {
+                        guard !fullPage, !indexChartsReady else { return }
+                        // Present progress and metrics before laying out the first chart row.
+                        do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+                        indexChartsReady = true
+                    }
+                    note(locale.text("正在读取本机日志，%@ 读完后数字会更新", locale.list(Agent.allCases.filter(r.indexing.contains).map(\.name))))
+                }
+            }
+            if r.amount.tokens == 0 && r.indexing.isEmpty {
+                if analysis.agent != nil || analysis.model != nil || analysis.project != nil {
+                    AnalysisFlow {
+                        note(locale.text("所选的 Agent、模型和项目在这段时间没有共同的用量。"))
+                        link(locale.text("清除筛选")) { analysis.clearFilters() }
+                    }
+                } else { note(locale.text("这段时间没有读到用量。")) }
+            }
+            DashboardSection { if let report = analysis.report { metrics(report) } }
+            card(.findings)
+            if fullPage || r.indexing.isEmpty || indexChartsReady { gridAndFooter }
+        } else { note(locale.text("正在读取本机记录…")) }
+    }
+
+    @ViewBuilder private var gridAndFooter: some View {
+        if pageWidth >= 1000 {
+            row(.trend, .causes, span: 8)
+            row(.sessions, .projects, span: 7).id(DashboardAnchor.sessions)
+            row(.agents, .histogram)
+            row(.rhythm, .quota).id(DashboardAnchor.quota)
+        } else {
+            card(.trend)
+            if pageWidth >= 700 { row(.causes, .agents) }
+            else { card(.causes); card(.agents) }
+            if pageWidth >= 800 { row(.sessions, .projects, span: 7).id(DashboardAnchor.sessions) }
+            else {
+                card(.sessions).id(DashboardAnchor.sessions)
+                card(.projects)
+            }
+            if pageWidth >= 700 { row(.histogram, .rhythm) }
+            else { card(.histogram); card(.rhythm) }
+            card(.quota).id(DashboardAnchor.quota)
+        }
+        VStack(alignment: .leading, spacing: 3) {
+            note(locale.text("等价 API 费用按各模型的公开 API 标价折算（价格表随版本更新），反映各家额度消耗的相对轻重，不是实际账单；没有公开标价的模型不计入。"))
+            note(locale.text("消耗原因按每次请求归类：先看是不是子代理，再看是不是缓存重建（缓存过期或换模型后整段重新写入），再看上下文是否超过 %@（在设置里可选 10 万、20 万或 40 万），其余算常规。子代理目前只识别 Claude Code；各家日志记录缓存的方式不同，没有缓存记录的按未缓存输入算。", limit))
+            note(locale.text("Grok 按轮次记录，不计入上下文统计。"))
+        }
+    }
+
+    private enum Block { case findings, trend, causes, sessions, projects, agents, histogram, rhythm, quota }
+
+    private func card(_ kind: Block, at proposedWidth: CGFloat? = nil) -> some View {
+        let outer = proposedWidth ?? width
+        var scoped = self
+        scoped.cardWidth = outer
+        return CardContents(dashboard: scoped, kind: kind, paired: proposedWidth != nil)
+            .frame(width: outer, alignment: .topLeading)
+    }
+
+    private struct CardContents: View {
+        let dashboard: UsageDashboard
+        let kind: Block
+        let paired: Bool
+
+        var body: some View {
+            let report = dashboard.analysis.dashboard
+            Group {
+                switch kind {
+                case .findings: dashboard.findings(report)
+                case .trend: dashboard.trend(report)
+                case .causes: dashboard.causes(report)
+                case .sessions: dashboard.sessions(report)
+                case .projects: dashboard.projects(report, paired: paired)
+                case .agents: dashboard.agents(report)
+                case .histogram: dashboard.histogram(report)
+                case .rhythm: dashboard.rhythm(report)
+                case .quota: dashboard.quotas
+                }
+            }.dashboardCard()
+        }
+    }
+
+    private func row(_ first: Block, _ second: Block, span: Int = 6) -> some View {
+        let left = (width + 12) * CGFloat(span) / 12 - 12
+        return DashboardRow(sessionPair: first == .sessions) {
+            card(first, at: left)
+            card(second, at: width - left - 12)
+        }
+    }
+
     private var indexingIndicator: some View {
-        TimelineView(.animation(minimumInterval: 1 / 20, paused: snapshotDate != nil || reduceMotion)) { tick in
-            let date = snapshotDate ?? tick.date
-            let phase = reduceMotion ? 0.5 : (1 - cos(date.timeIntervalSinceReferenceDate * .pi)) / 2
-            Capsule().fill(Color.accentColor.opacity(0.17))
-                .overlay(alignment: .leading) {
-                    Capsule().fill(Color.accentColor).frame(width: 16).offset(x: 26 * phase)
-                }.frame(width: 42, height: 4)
-        }.accessibilityHidden(true)
+        IndexingIndicator(date: snapshotDate, reduceMotion: reduceMotion)
     }
 
     private var header: some View {
@@ -185,7 +241,7 @@ struct UsageDashboard: View {
     }
     func chip(_ label: String, highlighted: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(label + "  ×").font(.system(size: 11)).padding(.horizontal, 5).padding(.vertical, 2).background(highlighted ? selectionTint : tint, in: Capsule()) }
-            .buttonStyle(.plain).accessibilityLabel(locale.text("清除筛选") + " " + label)
+            .buttonStyle(.plain).fixedSize().accessibilityLabel(locale.text("清除筛选") + " " + label)
     }
     func segments<T: Hashable>(_ items: [T], current: T, label: @escaping (T) -> String, action: @escaping (T) -> Void) -> some View {
         HStack(spacing: 0) {
@@ -193,14 +249,24 @@ struct UsageDashboard: View {
                 Button { action(item) } label: {
                     Text(label(item)).font(.system(size: 11, weight: item == current ? .medium : .regular))
                         .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background { if item == current { RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: .controlBackgroundColor)).shadow(color: .black.opacity(0.16), radius: 1) } }
+                        .background {
+                            if item == current {
+                                let shape = RoundedRectangle(cornerRadius: 4)
+                                shape.fill(scheme == .dark ? Color(red: 91/255, green: 91/255, blue: 96/255) : Color(nsColor: .controlBackgroundColor))
+                                    .overlay { if scheme == .dark { shape.strokeBorder(.black.opacity(0.5), lineWidth: 0.5) } }
+                                    .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.16), radius: 1)
+                            }
+                        }
                 }.buttonStyle(.plain).accessibilityAddTraits(item == current ? .isSelected : [])
             }
-        }.padding(2).background(tint, in: RoundedRectangle(cornerRadius: 5)).fixedSize()
+        }.padding(2).background(scheme == .dark ? Color(red: 51/255, green: 51/255, blue: 54/255) : tint, in: RoundedRectangle(cornerRadius: 5)).fixedSize()
     }
-    @ViewBuilder func pair<A: View, B: View>(@ViewBuilder first: () -> A, @ViewBuilder second: () -> B) -> some View {
-        if pageWidth < 540 { first(); Divider(); second() }
-        else { HStack(alignment: .top, spacing: 24) { first().frame(width: columnWidth, alignment: .leading); second().frame(width: columnWidth, alignment: .leading) } }
+    func heatLegend(levels: ClosedRange<Int>, palette: ((Int) -> Color)? = nil) -> some View {
+        HStack(spacing: 2) {
+            note(locale.text("少"))
+            ForEach(levels, id: \.self) { level in PixelMark(shape: shape, color: (palette ?? heatColor)(level), size: 8) }
+            note(locale.text("多"))
+        }.fixedSize()
     }
     func jump(_ cause: UsageCause) { analysis.selectCause(cause); scroll(.sessions) }
 }
@@ -236,5 +302,41 @@ extension UsageSessionSummary {
     var dashboardTitle: String? {
         guard let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
         return title
+    }
+}
+
+
+/// Evaluate a section inside its own SwiftUI observation and layout scope.
+struct DashboardSection<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View { content() }
+}
+
+struct DashboardStack<Content: View>: View {
+    let fullPage: Bool
+    let spacing: CGFloat
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        if fullPage { VStack(alignment: .leading, spacing: spacing, content: content) }
+        else { LazyVStack(alignment: .leading, spacing: spacing, content: content) }
+    }
+}
+
+private struct IndexingIndicator: View {
+    let date: Date?
+    let reduceMotion: Bool
+    @State private var moving = false
+
+    var body: some View {
+        let phase = reduceMotion ? 0.5 : date.map { (1 - cos($0.timeIntervalSinceReferenceDate * .pi)) / 2 } ?? (moving ? 1 : 0)
+        Capsule().fill(Color.accentColor.opacity(0.17))
+            .overlay(alignment: .leading) {
+                Capsule().fill(Color.accentColor).frame(width: 16).offset(x: 26 * phase)
+            }.frame(width: 42, height: 4)
+            .task(id: reduceMotion) {
+                guard date == nil, !reduceMotion else { moving = false; return }
+                withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { moving = true }
+            }.accessibilityHidden(true)
     }
 }

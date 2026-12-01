@@ -43,27 +43,18 @@ public enum UsageInsights {
     }
 
     private static func quotaCard(_ cycles: [QuotaCycleRecord], agent: Agent?, now: Date) -> UsageInsight? {
-        let weeks = Dictionary(grouping: cycles.filter { $0.period == .week && !$0.current && $0.end <= now }, by: \.agent)
-        var best: (Agent, [QuotaCycleRecord], [QuotaCycleRecord])?
-        for candidate in Agent.allCases where agent == nil || candidate == agent {
-            // Independently resetting groups are parallel limits. Four group resets can occur in one week.
-            let groups = Dictionary(grouping: weeks[candidate] ?? [], by: { $0.group ?? "" })
-            for key in groups.keys.sorted() {
-                let recent = Array((groups[key] ?? []).sorted { $0.end > $1.end }.prefix(4))
-                let hits = recent.filter { $0.peakUsedPercent >= 99.5 }
-                if hits.count >= 2, hits.count > (best?.2.count ?? 0) { best = (candidate, recent, hits) }
+        let summaries = QuotaCycleSummary.make(cycles, now: now)
+        let candidates = summaries.filter { (agent == nil || $0.agent == agent) && $0.hits.count >= 2 }
+        guard let tight = candidates.max(by: { $0.hits.count < $1.hits.count }),
+              let start = tight.recent.first?.start, let end = tight.recent.last?.end else { return nil }
+        var spare: (Agent, Double)?
+        for other in summaries where other.agent != tight.agent && other.period == tight.period {
+            let samePeriod = other.completed.filter { $0.end > start && $0.end <= end }
+            if samePeriod.count >= 2, let peak = samePeriod.map(\.peakUsedPercent).max(), peak < (spare?.1 ?? 80) {
+                spare = (other.agent, peak)
             }
         }
-        guard let (tight, recent, hits) = best, let first = recent.last, let last = recent.first else { return nil }
-        let start = first.start ?? first.end.addingTimeInterval(-7 * 86400)
-        var spare: (Agent, Double)?
-        for candidate in Agent.allCases where candidate != tight {
-            let sameWeeks = (weeks[candidate] ?? []).filter { $0.end > start && $0.end <= last.end }
-            if let peak = sameWeeks.map(\.peakUsedPercent).max(), peak < 80, peak < (spare?.1 ?? 80) { spare = (candidate, peak) }
-        }
-        let waits = hits.compactMap { cycle in cycle.reachedLimitAt.map { cycle.end.timeIntervalSince($0) } }
-        return .init(kind: .quotaTight(agent: tight, period: .week, cycles: recent.count, limitHits: hits.count,
-                                      averageWait: waits.isEmpty ? nil : waits.reduce(0,+) / Double(waits.count),
-                                      spareAgent: spare?.0, sparePeak: spare?.1), weight: 0)
+        return .init(kind: .quotaTight(agent: tight.agent, period: tight.period, cycles: tight.recent.count, limitHits: tight.hits.count,
+                                      averageWait: tight.averageWait, spareAgent: spare?.0, sparePeak: spare?.1), weight: 0)
     }
 }

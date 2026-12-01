@@ -1,23 +1,44 @@
 import Foundation
 import SQLite3
 
+/// Each refresh reads the bounded file so atomic rewrites, removal and corruption
+/// are visible immediately. Repeated snapshots reuse the decoded quota history.
+private actor AnalysisQuotaHistory {
+    let url: URL
+    private var previous: Data?
+    private var cycles: [QuotaCycleRecord] = []
+
+    init(url: URL) { self.url = url }
+
+    func read() -> [QuotaCycleRecord] {
+        let data = boundedData(url, maximum: 12_000_000)
+        if data != previous {
+            previous = data
+            cycles = data.flatMap { try? JSONDecoder().decode(QuotaLedger.self, from: $0) }?.quotaCycles() ?? []
+        }
+        return cycles
+    }
+}
+
 public struct UsageAnalysisService: UsageAnalysisProviding {
     private let index: DailyTokenIndex
-    private let files: UsageFiles
+    private let quotaHistory: AnalysisQuotaHistory
 
     public init(index: DailyTokenIndex, files: UsageFiles) {
         self.index = index
-        self.files = files
+        self.quotaHistory = AnalysisQuotaHistory(url: files.directory.appending(path: "quota.json"))
     }
 
     public func analysis(_ query: UsageAnalysisQuery) async throws -> UsageAnalysisReport {
-        let indexing = await index.indexing
+        let indexing = index.indexing
         return try withDatabase { db in
             var report = UsageAnalysisReport()
             report.query = query
             report.indexing = indexing
-            try db?.run("SELECT agent,min(stamp) FROM requests GROUP BY agent") { r in
-                if let agent = Agent(rawValue: SQL.text(r, 0)) { report.earliestRecord[agent] = r.date(1) }
+            for agent in Agent.allCases {
+                try db?.run("SELECT stamp FROM requests WHERE agent=? ORDER BY stamp LIMIT 1", [.text(agent.rawValue)]) {
+                    report.earliestRecord[agent] = $0.date(0)
+                }
             }
             var current = AnalysisPeriod(query, range: query.interval)
             try current.read(db)
@@ -118,7 +139,7 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
     }
 
     public func quotaCycles() async throws -> [QuotaCycleRecord] {
-        files.read(QuotaLedger.self, from: "quota.json")?.quotaCycles() ?? []
+        await quotaHistory.read()
     }
 
     private func withDatabase<T>(_ body: (SQL?) throws -> T) throws -> T {
@@ -302,6 +323,7 @@ private struct AnalysisPeriod {
             SELECT file_id,first,model,detailed,rebuild,n,input,read,write,output,low,high,contexts
             FROM request_spans WHERE \(spanFilter) ORDER BY file_id,seq
             """, args) { row in
+                try Task.checkCancellation()
                 let id = sqlite3_column_int64(row, 0)
                 guard let source = sources[id] else { return }
                 if previousID != id {

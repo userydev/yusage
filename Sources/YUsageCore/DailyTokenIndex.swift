@@ -1,9 +1,13 @@
 import CryptoKit
 import Foundation
+import os
 import SQLite3
 
-public struct DailyTokenSnapshot: Sendable {
+public struct DailyTokenSnapshot: Equatable, Sendable {
     public var days: [String: [Agent: Int64]] = [:]
+    /// Changes when a committed index update becomes available to analysis readers.
+    public fileprivate(set) var revision = 0
+    public fileprivate(set) var indexing: Set<Agent> = []
     public var indexed = 0
     public var fileCount = 0
     public var unreadable = 0
@@ -126,8 +130,35 @@ private struct IndexedFile: Equatable {
 public actor DailyTokenIndex {
     let directory: URL
     private var projects = TokenProjects()
-    private var pendingRefreshes: [UUID: Set<Agent>] = [:]
-    var indexing: Set<Agent> { pendingRefreshes.values.reduce(into: Set<Agent>()) { $0.formUnion($1) } }
+    private nonisolated let indexingStatus = OSAllocatedUnfairLock(initialState: Set<Agent>())
+    private var pendingRefreshes: [UUID: Set<Agent>] = [:] {
+        didSet {
+            let active = pendingRefreshes.values.reduce(into: Set<Agent>()) { $0.formUnion($1) }
+            indexingStatus.withLock { $0 = active }
+        }
+    }
+    nonisolated var indexing: Set<Agent> { indexingStatus.withLock { $0 } }
+
+    // data_version is comparable only across reads on the same connection.
+    // A separate reader observes our own commits as well as imports by another process.
+    private var revisionReader: SQL?
+    private var readerFileID: NSNumber?
+    private var lastVersion: Int64?
+    private var revision = 0
+
+    private func committedRevision(_ url: URL) throws -> Int {
+        let fileID = try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? NSNumber
+        if revisionReader == nil || fileID != readerFileID {
+            revisionReader = try SQL(url)
+            readerFileID = fileID
+            lastVersion = nil
+        }
+        try revisionReader?.run("PRAGMA data_version") { row in
+            let version = sqlite3_column_int64(row, 0)
+            if version != lastVersion { revision += 1; lastVersion = version }
+        }
+        return revision
+    }
     private let home: URL
     private let environment: [String: String]
 
@@ -167,6 +198,8 @@ public actor DailyTokenIndex {
             try db.run("INSERT OR IGNORE INTO indexed_agents VALUES(?)", [.text(agent.rawValue)])
         }
         var failed = Set<Agent>()
+        snapshot.indexing = indexing
+        snapshot.revision = try committedRevision(url)
         snapshot.fileCount = files.count
         await report(snapshot)
         var lastReport = Date.now
@@ -188,6 +221,7 @@ public actor DailyTokenIndex {
             snapshot.indexed += 1
             if Date.now.timeIntervalSince(lastReport) > 2.5 {
                 if changed { snapshot.days = try totals(db); changed = false }
+                snapshot.indexing = indexing
                 await report(snapshot)
                 lastReport = .now
             }
@@ -195,6 +229,8 @@ public actor DailyTokenIndex {
         // Another connection may have imported every file since our first totals query.
         try db.run("PRAGMA data_version") { if sqlite3_column_int64($0, 0) != dataVersion { changed = true } }
         if changed { snapshot.days = try totals(db) }
+        snapshot.revision = try committedRevision(url)
+        snapshot.indexing = pendingRefreshes.filter { $0.key != pass }.values.reduce(into: []) { $0.formUnion($1) }
         return snapshot
     }
 
