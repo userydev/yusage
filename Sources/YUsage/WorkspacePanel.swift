@@ -4,22 +4,30 @@ import YUsageCore
 
 enum WorkspaceRoute: Hashable {
     case calendar, overview
+    case messages(Agent?)
     case account(Agent)
 }
 
 @MainActor
 final class WorkspaceNavigation: ObservableObject {
     @Published var selection: WorkspaceRoute? = .calendar { didSet { compactSidebar = false } }
+    @Published var unreadOnly = false
+    @Published var showsSources = false
     @Published var showsSidebar = true
     @Published var compactSidebar = false
     static let compactWidth: CGFloat = 760
 
-    func select(_ route: WorkspaceRoute) { selection = route }
+    func select(_ route: WorkspaceRoute) {
+        unreadOnly = false
+        showsSources = false
+        selection = route
+    }
 }
 
 struct WorkspacePanel: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var navigation: WorkspaceNavigation
+    var fixedNow: Date? = nil
     @Environment(\.colorScheme) private var appearance
     private var locale: AppLocale { store.locale }
 
@@ -32,7 +40,10 @@ struct WorkspacePanel: View {
                     Group {
                         switch navigation.selection {
                         case .account(let agent): AgentAccountPanel(agent: agent, store: store).id(agent)
-                        case .overview: QuotaPanel(store: store, openWorkspace: navigation.select)
+                        case .overview: QuotaPanel(store: store, openWorkspace: navigation.select, fixedNow: fixedNow)
+                        case .messages(let agent):
+                            MessagesPanel(store: store, agent: Binding(get: { agent }, set: { navigation.selection = .messages($0) }),
+                                          unreadOnly: $navigation.unreadOnly, showsSources: $navigation.showsSources, fixedNow: fixedNow)
                         case .calendar, nil: UsageCalendarPanel(store: store, tokens: store.tokenCalendar)
                         }
                     }
@@ -48,6 +59,11 @@ struct WorkspacePanel: View {
         .environment(\.locale, locale.foundation)
     }
 
+    private var messagesRoute: WorkspaceRoute {
+        if case .messages(let agent) = navigation.selection { return .messages(agent) }
+        return .messages(nil)
+    }
+
     private var sidebar: some View {
         List(selection: $navigation.selection) {
             HStack(spacing: 8) {
@@ -58,17 +74,24 @@ struct WorkspacePanel: View {
             HStack(spacing: 8) {
                 Image(systemName: "square.grid.3x3").frame(width: 18)
                 Text(locale.text("额度一览"))
-                let unread = store.credit.activity.filter { store.isMonitoring($0.agent) && store.credit.unread.contains($0.id) }.count
+            }
+            .foregroundStyle(navigation.selection == .overview ? Color.white : .primary)
+            .tag(WorkspaceRoute.overview)
+            HStack(spacing: 8) {
+                Image(systemName: "tray").frame(width: 18)
+                Text(locale.text("消息"))
+                let unread = store.credit.messages(at: fixedNow ?? .now).filter { store.credit.isUnread($0.id) }.count
                 if unread > 0 {
                     Spacer()
                     Text(String(unread)).font(.caption.bold()).monospacedDigit()
-                        .foregroundStyle(.red).accessibilityLabel(locale.text("%lld 条未读发放消息", unread))
+                        .foregroundStyle(.red).accessibilityLabel(locale.text("%lld 条未读", unread))
                 }
             }
-            .tag(WorkspaceRoute.overview)
+            .foregroundStyle(navigation.selection == messagesRoute ? Color.white : .primary)
+            .tag(messagesRoute)
             Section(locale.text("Agent 与登录")) {
                 ForEach(Agent.allCases) { agent in
-                    let status = store.accountStatus(for: agent, at: .now)
+                    let status = store.accountStatus(for: agent, at: fixedNow ?? .now)
                     HStack(spacing: 8) {
                         AgentMark(agent: agent)
                             .foregroundStyle(Color(nsColor: agent.ink(dark: appearance == .dark)))

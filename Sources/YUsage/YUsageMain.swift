@@ -133,6 +133,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     private var changes: AnyCancellable?
     private var tick: Timer?
     private var animation: Timer?
+    private var newsPulse: Timer?
     private var wake: NSObjectProtocol?
     private var activation: NSObjectProtocol?
     private var displayOptions: NSObjectProtocol?
@@ -185,6 +186,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         ) { [weak self] _ in
             Task { @MainActor in self?.updateGlyph() }
         }
+        store.openMessages = { [weak self] in self?.showWorkspace(.messages($0)) }
         store.start()
         if CommandLine.arguments.contains("--show-workspace") {
             showWorkspace()
@@ -196,6 +198,10 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await store.refreshNotificationAuthorization() }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showWorkspace()
         return true
@@ -204,6 +210,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     func applicationWillTerminate(_ notification: Notification) {
         stopPopoverClickMonitoring()
         tick?.invalidate()
+        newsPulse?.invalidate()
         animation?.invalidate()
         if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) }
         if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
@@ -335,10 +342,10 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
     }
 
-    private func visibleAgents(at now: Date) -> [Agent] {
+    private func visibleAgents(at now: Date, news: MenuNews) -> [Agent] {
         let eligible = store.activeAgents
-        let pending = store.credit.activity.first { eligible.contains($0.agent) && store.credit.unread.contains($0.id) }
-        let recent = store.lastNotice.flatMap { now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
+        let pending = news.alerts.first { eligible.contains($0.agent) }
+        let recent = store.lastNotice.flatMap { $0.kind == .reset && now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
         return menuSelection.agents(
             mode: store.settings.mode, pinned: store.settings.pinned,
             pendingEvent: pending?.agent ?? recent, eligible: eligible
@@ -359,8 +366,10 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         let changed = menuSelection.advance(
             mode: store.settings.mode, panelOpen: popover.isShown, now: now, eligible: store.activeAgents
         )
+        let news = MenuNews(alerts: store.credit.alerting(at: now))
+        let visible = visibleAgents(at: now, news: news)
         let pulse = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion &&
-            visibleAgents(at: now).contains { store.credit.hasUnread(agent: $0) }
+            visible.contains { news.mark(for: $0) != nil }
         if changed || store.settings.mode == .events || minute != lastMinute || pulse {
             updateGlyph()
         }
@@ -396,9 +405,23 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
             item?.button?.setAccessibilityHelp(locale.text("点按查看剩余额度。弹窗底部可打开主窗口和快捷设置。"))
             localizeSidebarButton(in: locale)
         }
-        let glyphs = visibleAgents(at: now).map { agent in
+        let news = MenuNews(alerts: store.credit.alerting(at: now))
+        let visible = visibleAgents(at: now, news: news)
+        let arrival = news.hiddenArrival(visible: visible)
+        let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if motion, let arrival, (0..<15).contains(now.timeIntervalSince(arrival)) {
+            if newsPulse == nil {
+                newsPulse = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
+                    Task { @MainActor in self?.updateGlyph() }
+                }
+            }
+        } else {
+            newsPulse?.invalidate()
+            newsPulse = nil
+        }
+        let glyphs = visible.map { agent in
             MenuGlyph(
-                agent: agent, group: store.group(for: agent), creditMessage: store.credit.hasUnread(agent: agent),
+                agent: agent, group: store.group(for: agent), newsMark: news.mark(for: agent),
                 notice: store.lastNotice?.agent == agent ? store.lastNotice : nil
             )
         }
@@ -408,8 +431,15 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         item?.button?.image = MenuGlyphImage.make(glyphs, palette: store.settings.selectedMenuPalette,
                                                  shape: store.settings.shape, frame: store.settings.selectedMenuFrame,
                                                  now: now, dark: dark,
-                                                 motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                                                 resetOpacity: opacity ?? 1)
+                                                 motion: motion, resetOpacity: opacity ?? 1, hiddenArrival: arrival)
+        let unread = store.credit.messages(at: now).filter { store.credit.isUnread($0.id) }
+        if let tip = MenuNews.tooltip(unread, locale: locale) {
+            if item?.button?.toolTip != tip {
+                item?.button?.toolTip = tip
+                item?.button?.setAccessibilityLabel(tip)
+            }
+            return
+        }
         if glyphs.isEmpty {
             let title = "YUsage · " + locale.text("Agent 与登录")
             item?.button?.toolTip = title
@@ -428,8 +458,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
                 return locale.text("%@剩余 %@", name, value) + (reset.map { " · " + $0 } ?? "")
             }.joined(separator: locale.text("，"))
             let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? locale.text("，上次读数") : ""
-            let unread = glyph.creditMessage ? locale.text("，有未读重置卡消息") : ""
-            return glyph.agent.name + " " + (periods.isEmpty ? locale.text("暂无额度") : windows) + stale + unread
+            return glyph.agent.name + " " + (periods.isEmpty ? locale.text("暂无额度") : windows) + stale
         }.joined(separator: "\n")
         if let button = item?.button, button.toolTip != text {
             button.toolTip = text

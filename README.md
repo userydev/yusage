@@ -74,11 +74,13 @@ open .build/YUsage.app
 
 重置卡可恢复卡片适用的额度，具体周期和有效期由供应商决定。YUsage 提供三种监控信息。
 
-- **发卡预告或发放公告**来自公开消息源，说明发放时间和适用范围。
+- **全员重置、重置预告或发卡公告**来自公开消息源，说明发放时间和适用范围。
 - **待生效和个人到账**来自已登录账户的卡片数据。获得卡片后，可在相应服务的用量页面使用。
 - **额度周期重置**根据对应账户的额度读数确认。到点后先显示 **到点待确认**，读到新周期及用量重置后才发出提醒。
 
-在 **额度一览 → Agent 行 → …** 中，分别设置 **额度重置提醒** 和 **发放和到账提醒**。Antigravity 的第二项叫 **公开额度与发放公告**。开启发放提醒并保持该 Agent 的额度监控启用后，YUsage 才会轮询对应公开源。菜单栏中显示的 Agent 有未读发卡记录时，它的图标会换成闪烁的红票券。系统开启 **减少动态效果** 时票券常亮，打开该 Agent 的记录后恢复图标。
+YUsage 默认读取重置消息。在**额度一览**下方的**消息**页可查看即将生效的预告、按 Agent 或未读状态筛选，以及查看消息来源。菜单栏中，近期未读全员重置或预告显示红喇叭，卡片消息显示红票券。未显示的 Agent 有提醒时，最右侧出现红点。系统开启**减少动态效果**时标记常亮。
+
+在 **额度一览 → Agent 行 → …** 中分别设置**周期重置提醒**和**公开重置消息通知**。在**消息**页开启系统通知，点通知会打开原帖并标为已读。没有原帖的到账消息会打开该 Agent 的消息页。
 
 ![Codex 中文重置卡记录。显示两张可用卡、最早到期时间、Tibo 经 FxTwitter 获取的历史预告，以及示例个人到账记录。](docs/screenshots/cards-zh-Hans.png)
 
@@ -90,27 +92,26 @@ open .build/YUsage.app
 | Claude Code | 以本机 Claude Code 登录读取 `api.anthropic.com/api/oauth/usage?cedar_ember=1` 返回的 `cedar_ember.grants`。遇到 HTTP 400 或 403 时，YUsage 尝试不带查询参数的用量接口。 | 当账号返回授权数据时，显示可用张数、待生效批次和到期时间。到账根据同一账户的可用张数增长识别。CLI `/usage`、状态栏和 Desktop 快照提供额度数据。[Claude 重置卡说明](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset) |
 | Antigravity | 已登录的 Antigravity CLI `/quota` 与 `/credits`。 | `/quota` 是个人额度的依据，`/credits` 只返回 Google AI 积分余额。一次性额度重置的公开消息见下表。 |
 
-启用监控的额度和卡片库存约每 3 分钟刷新一次。Antigravity 的积分余额约每 15 分钟读取一次。首次读到的库存作为后续对比的基线，卡片到期标记使用账户返回的时间。打开记录可查看本机读数时间和来源链接。[账户字段解析](Sources/YUsageCore/ProviderDecoders.swift) · [到账与到期规则](Sources/YUsageCore/CreditMonitoring.swift) · [刷新规则](Sources/YUsage/AppStore.swift)
+启用监控的额度和卡片库存约每 3 分钟刷新一次。Antigravity 的积分余额约每 15 分钟读取一次。首次读到的库存作为后续对比的基线，卡片到期标记使用账户返回的时间。在消息页可查看发布时间及原帖链接。[账户字段解析](Sources/YUsageCore/ProviderDecoders.swift) · [到账与到期规则](Sources/YUsageCore/CreditMonitoring.swift) · [刷新规则](Sources/YUsage/AppStore.swift)
 
-### 六个公开消息源
+### 4 个公开来源与 YUsage 精选
 
 | Agent | 原帖账号或整理来源 | YUsage 实际读取 | 类型 | 通常间隔 |
 | --- | --- | --- | --- | --- |
 | Codex | [Tibo · X @thsottiaux](https://x.com/thsottiaux) | [FxTwitter 时间线](https://api.fxtwitter.com/2/profile/thsottiaux/statuses?count=20&with_replies=1) | 原帖账号，第三方转取 | 10 分钟 |
 | Codex | [Tibo · Bluesky 镜像机器人](https://bsky.app/profile/thsottiaux-bot.eurosky.social) | [Bluesky 公开作者订阅](https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=thsottiaux-bot.eurosky.social&limit=50) | 自动镜像 | 15 分钟 |
-| Codex | [UsageBar · Tibo Watch](https://github.com/abdelrahmanmagdii/usage-tracker#tibo-watch) | [GitHub `data/resets.json`](https://raw.githubusercontent.com/abdelrahmanmagdii/usage-tracker/main/data/resets.json) | 第三方索引，筛选归为 Tibo 的条目 | 60 分钟 |
 | Claude Code | [ClaudeDevs · X @ClaudeDevs](https://x.com/ClaudeDevs) | [FxTwitter 时间线](https://api.fxtwitter.com/2/profile/ClaudeDevs/statuses?count=20&with_replies=1) | 原帖账号，第三方转取 | 10 分钟 |
-| Antigravity | [Varun Mohan · X @_mohansolo](https://x.com/_mohansolo) | [FxTwitter 时间线](https://api.fxtwitter.com/2/profile/_mohansolo/statuses?count=20&with_replies=1) | 原帖账号，第三方转取，筛选一次性额度重置 | 10 分钟 |
 | Antigravity | [GeminiReset](https://geminireset.com/methodology/) | [GeminiReset RSS](https://geminireset.com/feed.xml) | 第三方整理，筛选带原帖引用的已确认或已承诺重置 | 10 分钟 |
+| 全部 Agent | [YUsage 精选](https://github.com/userydev/yusage/tree/feed) | [resets.json](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json) | 维护者发布、校准和撤回 | 15 分钟 |
 
 - FxTwitter 时间线请求最近 20 条帖子（含回复），Bluesky 请求最近 50 条。GeminiReset 经 RSS 补充 Antigravity 相关的 X 原帖，取自 `@_mohansolo`、`@_anshulr` 或 `@antigravity`。公开请求不携带 Agent 账户凭据。相同消息会去重，可确认原帖时优先链接原帖。[公开源配置](Sources/YUsageCore/PublicResetPost.swift) · [订阅解析](Sources/YUsageCore/PublicCreditFeed.swift)
 - YUsage 约每 5 分钟检查哪些源到了刷新时间。表中是各源正常的最短轮询间隔，限流或不可用时会延迟重试。[轮询与重试实现](Sources/YUsageCore/PublicResetPolling.swift)
-- 公开消息通常在发布后 12 小时内入库。带有明确未来生效时间的预告，在距生效 14 天内也可入库。记录会显示能核实的发布时间、适用范围和原帖链接。[消息时效规则](Sources/YUsageCore/PublicResetPost.swift) · [公告覆盖调研](docs/research/2026-11-28-credit-announcements.md)
+- 读取公开来源会访问 FxTwitter、Bluesky、GeminiReset、GitHub，不带账户信息。在齿轮菜单关闭**读取公开重置消息**即可停止访问。暂停某个 Agent 的额度监控也会停读其来源及精选消息。[精选源地址与格式](docs/feed.md)
 
 <details>
 <summary>手动录入有官方来源的发放预告</summary>
 
-把 `credit-announcements.json` 放到 `~/Library/Application Support/YUsage/`。使用 ISO 8601 时间及受支持的官方 HTTPS 链接，`agent` 使用 Agent ID，例如 `codex`、`claude` 或 `antigravity`。程序读取未来生效的条目，并将其显示在对应 Agent 的记录中。下面是格式示例。
+把 `credit-announcements.json` 放到 `~/Library/Application Support/YUsage/`。使用 ISO 8601 时间及受支持的官方 HTTPS 链接，`agent` 使用 Agent ID，例如 `codex`、`claude` 或 `antigravity`。程序读取未来生效的条目，并将其显示在对应 Agent 的消息页中。下面是格式示例。
 
 ```json
 [
@@ -132,7 +133,7 @@ open .build/YUsage.app
 额度快照、卡片记录、提醒设置和日历索引默认保存在 `~/Library/Application Support/YUsage/`。YUsage 在本机读取和汇总客户端的 Token 记录，账户额度查询使用各供应商的接口或已登录 CLI。可用 `YUSAGE_DATA_DIR` 指定独立的 YUsage 数据目录。
 
 - **检查个人额度来源**。运行 `.build/YUsage.app/Contents/MacOS/YUsage --probe`，查看当前机器的来源、读数时间、额度周期和可用卡张数。
-- **检查公开源**。运行 `swift run YUsage --probe-public-feeds`，逐个查看六个来源的读取结果以及最近识别到的原帖。
+- **检查公开源**。运行 `swift run YUsage --probe-public-feeds`，逐个查看五个来源的读取结果以及最近识别到的原帖。
 - **接入已有的 Claude Code 状态栏**。可将 `.build/YUsage.app/Contents/MacOS/YUsage --capture-claude-statusline`（使用绝对路径）置于现有状态栏命令的管道前端。它保存额度读数，并把原始 stdin 交给后续命令。
 - **运行测试与打包**。`swift test` 覆盖采集解析、额度重置和提醒规则。打包脚本使用仓库内的图标 PNG，为本机生成带临时签名的应用。仅在重新生成 PNG 时才需要 Node.js 和配置好 Chromium 的 Playwright。`node Artwork/make-icon.cjs --svg` 可只生成 SVG。[图标生成脚本](Artwork/make-icon.cjs)
 

@@ -3,6 +3,7 @@ import YUsageCore
 
 struct MenuQuotaPanel: View {
     @ObservedObject var store: UsageStore
+    var fixedNow: Date? = nil
     let openWorkspace: () -> Void
     @State private var showsQuickSettings = false
     @Environment(\.colorScheme) private var appearance
@@ -15,12 +16,17 @@ struct MenuQuotaPanel: View {
         })
         let periods = QuotaPeriod.allCases.filter { period in groups.values.contains { $0.windows[period] != nil } }
         VStack {
+            TimelineView(.periodic(from: .now, by: 60)) { tick in
+                let now = fixedNow ?? tick.date
+                let news = PopoverNews(ledger: store.credit, now: now)
+                if !news.rows.isEmpty { messageSection(news, now: now) }
+            }
             if agents.isEmpty {
                 Text(locale.text("暂无剩余额度")).foregroundStyle(.secondary)
             } else {
                 Grid(alignment: .leading, horizontalSpacing: 15, verticalSpacing: 8) {
                     GridRow {
-                        Text(locale.text("剩余额度"))
+                        Text(locale.text("剩余额度")).frame(maxWidth: .infinity, alignment: .leading)
                         if periods.isEmpty {
                             Text("—").frame(width: 52, alignment: .trailing)
                         }
@@ -41,7 +47,7 @@ struct MenuQuotaPanel: View {
                                         Text(value).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                                     }
                                 }
-                            }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
                             if periods.isEmpty {
                                 value(nil).accessibilityLabel(locale.text("%@，暂无额度", agent.name))
                             }
@@ -61,6 +67,7 @@ struct MenuQuotaPanel: View {
             if showsQuickSettings {
                 VStack(alignment: .leading, spacing: 8) {
                     MenuDisplaySettings(store: store)
+                    PublicFeedsToggle(store: store)
                 }
                 .pickerStyle(.segmented)
                 .controlSize(.small)
@@ -69,8 +76,46 @@ struct MenuQuotaPanel: View {
             }
             footer
         }
+        // Same width with or without the message section, so the quota columns never shift.
+        .frame(width: 355)
         .padding(.horizontal, 13).padding(.vertical, 11)
         .fixedSize()
+    }
+
+    private func messageSection(_ news: PopoverNews, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(news.unreadCount > 0 ? locale.text("新消息 · %lld", news.unreadCount) : locale.text("即将生效"))
+                    .font(.callout.bold())
+                Spacer()
+                if news.unreadCount > 0 {
+                    Button(locale.text("全部已读")) { store.markAllRead(agent: nil) }
+                }
+            }
+            ForEach(news.rows) { item in
+                Button { store.openNotice(item) } label: {
+                    HStack(alignment: .top, spacing: 6) {
+                        AgentMark(agent: item.agent).foregroundStyle(Color(nsColor: item.agent.ink(dark: appearance == .dark)))
+                            .frame(width: 17, height: 17)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 4) {
+                                if store.credit.isUnread(item.id) { Circle().fill(.red).frame(width: 5, height: 5) }
+                                Text(item.localizedTitle(in: locale)).fontWeight(.medium).lineLimit(1)
+                            }
+                            Text(item.summary(in: locale, at: now)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 2)
+                        Text(locale.text(item.sourceURL == nil ? "查看 ›" : "原帖 ↗")).foregroundStyle(Color.accentColor)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+            Button(news.candidates.count > 3 ? locale.text("查看全部 %lld 条", news.candidates.count) : locale.text("打开消息页")) {
+                store.openMessages?(nil)
+            }
+            Divider()
+        }
+        .font(.callout).buttonStyle(.link).frame(width: 355)
     }
 
     private var footer: some View {
