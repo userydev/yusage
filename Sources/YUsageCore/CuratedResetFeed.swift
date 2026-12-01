@@ -7,6 +7,13 @@ extension Dictionary where Key == String, Value == String {
 public enum CuratedResetFeed {
     public static let maxBytes = 256 * 1024
 
+    static func cleanText(_ text: String) -> String {
+        text.components(separatedBy: CharacterSet.controlCharacters.union(.newlines))
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    static func cleanAuthor(_ text: String) -> String { String(cleanText(text).prefix(40)) }
+
     public struct Validation {
         public let leads: [PublicCreditLead]
         public let diagnostics: [String]
@@ -101,13 +108,21 @@ public enum CuratedResetFeed {
                 else { throw Invalid("多语言文本须为 1 至 80 字") }
             }
             guard (quote?.count ?? 0) <= 200 else { throw Invalid("quote 超过 200 字") }
+            let quote = quote.map(CuratedResetFeed.cleanText)
             let url = try canonical(sourceURL)
             guard ResetPostParser.validPostTime(url, published: published) else { throw Invalid("雪花 ID 与 publishedAt 相差至少 2 秒") }
             let handle = ResetPostParser.origin(url, agent: agent)?.author ?? (author ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "@"))
-            return PublicCreditLead(source: .curated, sourceURL: url, author: handle, publishedAt: published, stage: stage,
+            let aliases = try (aliases ?? []).map(canonical)
+            guard aliases.allSatisfy({ ResetPostParser.validPostTime($0, published: published, alias: true) }) else {
+                throw Invalid("X 别名的雪花 ID 或发布时间无效")
+            }
+            guard Set(([url] + aliases).filter { $0.host == "x.com" }.map(\.lastPathComponent)).count <= 1 else {
+                throw Invalid("不同 X 原帖不能合并")
+            }
+            return PublicCreditLead(source: .curated, sourceURL: url, author: CuratedResetFeed.cleanAuthor(handle), publishedAt: published, stage: stage,
                 scope: scope?.displayText, deliveryAt: effective, timing: nil, mirrorSignature: nil, legacyID: nil,
                 agent: agent, category: category, quote: quote, approximate: approximate, timeZone: zone,
-                aliases: try aliases?.map(canonical), curatedID: id, localizedScope: scope, localizedNote: note, localizedRetraction: retracted)
+                aliases: aliases.isEmpty ? nil : aliases, curatedID: id, localizedScope: scope, localizedNote: note, localizedRetraction: retracted)
         }
     }
 }

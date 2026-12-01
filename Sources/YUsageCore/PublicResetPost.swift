@@ -84,7 +84,7 @@ enum PublicResetStage: String, Codable {
 
 public struct PublicCreditLead: Codable, Equatable, Sendable {
     public let source: PublicResetSource
-    public let sourceURL: URL
+    public internal(set) var sourceURL: URL
     public let author: String
     public let publishedAt: Date
     let stage: PublicResetStage
@@ -124,9 +124,18 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
 
     func samePost(as other: Self) -> Bool {
         guard agent == other.agent else { return false }
-        if !urls.isDisjoint(with: other.urls) || (curatedID != nil && curatedID == other.curatedID) { return true }
-        guard source != .curated, other.source != .curated, !(isOriginalLink && other.isOriginalLink),
-              category == other.category, stage == other.stage else { return false }
+        return !urls.isDisjoint(with: other.urls) && !conflictsWithOriginal(of: other)
+    }
+
+    var originalIDs: Set<String> { Set(urls.filter { $0.host == "x.com" }.map(\.lastPathComponent)) }
+
+    func conflictsWithOriginal(of other: Self) -> Bool {
+        originalIDs.union(other.originalIDs).count > 1
+    }
+
+    func resemblesMirror(of other: Self) -> Bool {
+        guard agent == other.agent, source != .curated, other.source != .curated,
+              isOriginalLink != other.isOriginalLink, category == other.category, stage == other.stage else { return false }
         let delay = abs(publishedAt.timeIntervalSince(other.publishedAt))
         if delay <= 2, let mirrorSignature, mirrorSignature == other.mirrorSignature { return true }
         return delay <= 7200 && source != other.source && keywordSignature != nil && keywordSignature == other.keywordSignature
@@ -140,40 +149,11 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
         return words.isEmpty ? nil : words.sorted().joined(separator: " ")
     }
 
-    // Keep the cross-source identity after a row rolls out of the visible history.
-    private func relayKey(second: Int, original: Bool) -> String? {
-        mirrorSignature.map { "relay-" + opaqueID("\(author):\(stage.rawValue):\(second):\(original):\($0)") }
-    }
-    var mirrorKey: String? { relayKey(second: Int(publishedAt.timeIntervalSince1970), original: isOriginalLink) }
     var identityKeys: [String] {
         var keys = urls.map { "public-\(agent.rawValue)-" + opaqueID($0.absoluteString) }
         if let oldNoticeID { keys.append(oldNoticeID) }
         if let curatedID { keys.append("curated-\(agent.rawValue)-" + opaqueID(curatedID)) }
         return keys
-    }
-
-    private func signatureBucket(_ bucket: Int, original: Bool) -> String? {
-        guard source != .curated, let keywordSignature else { return nil }
-        return "signature-" + opaqueID("\(agent.rawValue):\(category.rawValue):\(stage.rawValue):\(bucket):\(original):\(keywordSignature)")
-    }
-    var signatureBucket: String? { signatureBucket(Int(publishedAt.timeIntervalSince1970 / 7200), original: isOriginalLink) }
-
-    func hasSeenMirror(in seen: [String: Date]) -> Bool {
-        guard mirrorSignature != nil else { return false }
-        func hasNearby(original: Bool) -> Bool {
-            let bucket = Int(publishedAt.timeIntervalSince1970 / 7200)
-            if (isOriginalLink || original), (-1...1).contains(where: { offset in
-                guard let key = signatureBucket(bucket + offset, original: original), let date = seen[key] else { return false }
-                return abs(publishedAt.timeIntervalSince(date)) <= 7200
-            }) { return true }
-            return (-2...2).contains { offset in
-                guard let key = relayKey(second: Int(publishedAt.timeIntervalSince1970) + offset, original: original) else { return false }
-                return seen[key] != nil
-            }
-        }
-        // A prior mirror must never fold two known, different X post IDs together.
-        return isOriginalLink ? hasNearby(original: false) && !hasNearby(original: true)
-            : hasNearby(original: true) || hasNearby(original: false)
     }
 
     func merged(with old: Self?) -> Self {
@@ -206,9 +186,23 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
         return best
     }
 
+    public var hasLimitedAudience: Bool {
+        // A model qualifier describes what was reset, independently of the audience.
+        if scope?.contains("适用条件见原帖") == true { return true }
+        let audience = scope?.components(separatedBy: " · ").first?.lowercased()
+        let unrestricted = ["全部用户", "所有用户", "all users", "everyone", "all plans", "所有模型", "gemini", "argon", "gemini、argon"]
+        return audience.map { !unrestricted.contains($0) } ?? false
+    }
+
+    public var quotaTitle: String {
+        if hasLimitedAudience {
+            return isAnnouncement ? "计划重置部分用户额度" : "部分用户额度已重置"
+        }
+        return isAnnouncement ? "计划全员重置" : "全员额度已重置"
+    }
+
     func notice(id: String, observedAt: Date) -> UsageNotice {
-        let subject = category == .quotaReset ? (isAnnouncement ? "计划全员重置" : "全员额度已重置")
-            : (isAnnouncement ? "重置卡发放预告" : "重置卡发放公告")
+        let subject = category == .quotaReset ? quotaTitle : (isAnnouncement ? "重置卡发放预告" : "重置卡发放公告")
         let body = [author.isEmpty ? nil : "@\(author)", scope, localizedNote?.displayText ?? defaultNote]
             .compactMap { $0 }.joined(separator: " · ")
         return UsageNotice(id: id, agent: agent, kind: .announcement, title: "\(agent.name) \(subject)", body: body,
@@ -226,13 +220,15 @@ extension PublicCreditLead {
         guard let agent = try c.decodeIfPresent(Agent.self, forKey: .agent) ?? source.agent else {
             throw DecodingError.keyNotFound(CodingKeys.agent, .init(codingPath: c.codingPath, debugDescription: "Missing curated agent"))
         }
+        let author = try c.decode(String.self, forKey: .author)
+        let quote = try c.decodeIfPresent(String.self, forKey: .quote)
         self.init(source: source, sourceURL: try c.decode(URL.self, forKey: .sourceURL),
-                  author: try c.decode(String.self, forKey: .author), publishedAt: try c.decode(Date.self, forKey: .publishedAt),
+                  author: source == .curated ? CuratedResetFeed.cleanAuthor(author) : author, publishedAt: try c.decode(Date.self, forKey: .publishedAt),
                   stage: try c.decode(PublicResetStage.self, forKey: .stage), scope: try c.decodeIfPresent(String.self, forKey: .scope),
                   deliveryAt: try c.decodeIfPresent(Date.self, forKey: .deliveryAt), timing: try c.decodeIfPresent(String.self, forKey: .timing),
                   mirrorSignature: try c.decodeIfPresent(String.self, forKey: .mirrorSignature), legacyID: try c.decodeIfPresent(String.self, forKey: .legacyID),
                   agent: agent, category: try c.decodeIfPresent(NoticeCategory.self, forKey: .category) ?? (agent == .antigravity ? .quotaReset : .cardAnnouncement),
-                  quote: try c.decodeIfPresent(String.self, forKey: .quote), approximate: try c.decodeIfPresent(Bool.self, forKey: .approximate),
+                  quote: source == .curated ? quote.map(CuratedResetFeed.cleanText) : quote, approximate: try c.decodeIfPresent(Bool.self, forKey: .approximate),
                   timeZone: try c.decodeIfPresent(TimeZone.self, forKey: .timeZone), aliases: try c.decodeIfPresent([URL].self, forKey: .aliases),
                   curatedID: try c.decodeIfPresent(String.self, forKey: .curatedID), localizedScope: try c.decodeIfPresent([String: String].self, forKey: .localizedScope),
                   localizedNote: try c.decodeIfPresent([String: String].self, forKey: .localizedNote),
@@ -269,10 +265,11 @@ enum ResetPostParser {
         return nil
     }
 
-    static func validPostTime(_ url: URL, published: Date) -> Bool {
+    static func validPostTime(_ url: URL, published: Date, alias: Bool = false) -> Bool {
         guard url.host == "x.com" else { return true }
-        guard let id = UInt64(url.lastPathComponent) else { return false }
-        return abs(published.timeIntervalSince1970 - Double((id >> 22) + 1_288_834_974_657) / 1000) < 2
+        guard let id = Int64(url.lastPathComponent), id > 0, String(id) == url.lastPathComponent else { return false }
+        let difference = abs(published.timeIntervalSince1970 - Double((id >> 22) + 1_288_834_974_657) / 1000)
+        return alias ? difference <= 7200 : difference < 2
     }
 
     static func parse(source: PublicResetSource, url: URL, text: String, published: Date,
@@ -316,7 +313,7 @@ enum ResetPostParser {
     private static func classify(clause: String, post: String, agent: Agent, source: PublicResetSource)
         -> (NoticeCategory, PublicResetStage, String)? {
         let banked = #"\b(?:banked|saved) resets?\b"#
-        let future = #"\b(?:will|tomorrow|tonight|coming|incoming|soon|landing|going to|plan to|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in \d+ (?:hours?|minutes?))\b"#
+        let future = #"\b(?:will|we'll|tomorrow|tonight|coming|incoming|soon|landing|going to|plan to|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in \d+ (?:hours?|minutes?))\b"#
         let clock = #"\b\d{1,2}(?::\d{2})?\s*[ap]m\b"#
         let hasSchedule = clause.matches(future) || clause.matches(clock) || clause.matches(#"\btoday\b"#)
         if agent == .codex, clause.matches(banked) {
@@ -334,19 +331,25 @@ enum ResetPostParser {
         }
         guard !clause.matches(#"\b(?:every|each) (?:\d+ |five |few )?(?:hours?|days?|weeks?|months?)\b|\b(?:normally|regularly|automatically|routine)\b"#)
         else { return nil }
+        guard !clause.matches(#"\b(?:you can|how to|in settings|to reset your)\b"#) else { return nil }
+        let official = clause.matches(#"\b(?:we|global|everyone's|for (?:everyone|all))\b"#)
+        guard official else { return nil }
+        let actionClause = clause.components(separatedBy: " after ").first ?? clause
+        let completed = actionClause.matches(#"\b(?:completed|done|just reset|have reset|we've reset|is live)\b"#)
+        let quotaStage: PublicResetStage = hasSchedule && !completed ? .announced : .rollout
         if agent == .antigravity {
-            let action = #"\b(?:(?:will|going to) (?:issue a |do a )?reset|(?:we(?:'ve| have)? (?:just |also )?|we're (?:also )?)reset(?:ting)?|gone ahead and reset|resetting|reset everyone|rolled out quota resets)\b"#
+            let action = #"\b(?:(?:will|we'll|going to) (?:issue a |do a )?reset|(?:we(?:'ve| have)? (?:just |also )?|we're (?:also )?)reset(?:ting)?|gone ahead and reset|resetting|reset everyone|rolled out quota resets|global (?:quota )?reset)\b"#
             guard clause.matches(action), post.matches(#"\b(?:quotas?|rate limits?)\b"#),
                   !post.matches(#"\bgemini (?:cli|api)\b"#), clause.matches(#"\b(?:quotas?|rate limits?|(?:issue|do) a reset)\b"#),
                   post.matches(#"\b(?:antigravity|agy|gemini quota)\b"#) || source == .geminiReset else { return nil }
-            return (.quotaReset, hasSchedule ? .announced : .rollout, action)
+            return (.quotaReset, quotaStage, action)
         }
         guard !clause.matches(#"\b(?:daily|weekly|monthly)\b"#) else { return nil }
         let strong = #"\b(?:(?:global|full|everyone's|all users'?) (?:usage |quota |rate limit )?reset|reset(?:ting)? (?:everyone's )?(?:usage|limits|rate limits|quotas?)|(?:limits|usage) (?:have been|will be|are being) reset for (?:everyone|all))\b"#
         guard clause.matches(strong),
-              hasSchedule || clause.matches(#"\b(?:for (?:everyone|all)|everyone's|all users|just|now|live|done|completed|resetting|reset (?:usage|limits|rate limits|quotas?)|have been|are being)\b"#)
+              completed || hasSchedule || clause.matches(#"\b(?:for (?:everyone|all)|everyone's|all users|just|now|live|done|completed|resetting|reset (?:usage|limits|rate limits|quotas?)|have been|are being)\b"#)
         else { return nil }
-        return (.quotaReset, hasSchedule ? .announced : .rollout, strong)
+        return (.quotaReset, quotaStage, strong)
     }
 
     private static func claudeCard(in clauses: [String]) -> (clause: String, stage: PublicResetStage, scope: String?)? {
@@ -379,12 +382,14 @@ enum ResetPostParser {
         case .antigravity: ["Free", "Plus", "Pro", "Ultra"]
         default: ["Free", "Go", "Plus", "Pro", "Business", "Team", "Enterprise", "Edu"]
         }
-        if clause.matches(#"\b(?:except|excluding|only if|eligible|selected|some of|subset)\b"#) { return "适用条件见原帖" }
+        if clause.matches(#"\b(?:except|excluding|only if|eligible|selected|some|subset)\b"#) { return "适用条件见原帖" }
         if card, post.contains("to all the chatgpt business teams") { return "Business 团队" }
         let plan = "(?:" + labels.joined(separator: "|").lowercased() + #")\b"#
         let list = #"\b(?:on|for|to)\s+(?:(?:paid|chatgpt|google ai|antigravity|all|both|the)\s+)*"# + plan
             + #"(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|or)\s+|\s*/\s*)"# + plan + ")*"
-        let named: [String] = clause.range(of: list, options: .regularExpression).map { range in
+        let planUsers = #"\b"# + plan + #"(?:(?:\s*,\s*|\s+(?:and|or)\s+|\s*/\s*)"# + plan + #")*\s+(?:users|subscribers|accounts|plans)\b"#
+        let planRange = clause.range(of: list, options: .regularExpression) ?? clause.range(of: planUsers, options: .regularExpression)
+        let named: [String] = planRange.map { range in
             let audience = String(clause[range])
             return labels.filter { audience.matches("\\b\($0.lowercased())\\b") }
         } ?? []

@@ -138,6 +138,15 @@ public struct CreditAnnouncement: Codable, Identifiable, Sendable {
         case .copilot: ["github.com", "github.blog"]
         case .deepseek: ["deepseek.com"]
         }
+        if agent == .copilot, sourceURL.host == "github.com" {
+            // Check the encoded path before normalization, including navigation components.
+            guard let path = URLComponents(url: sourceURL, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+                  path.hasPrefix("/github/"), path.count > "/github/".count,
+                  path.split(separator: "/").allSatisfy({ component in
+                      guard let decoded = component.removingPercentEncoding else { return false }
+                      return decoded != "." && decoded != ".." && !decoded.contains("/") && !decoded.contains("\\")
+                  }) else { return false }
+        }
         return sourceURL.scheme == "https" && hosts.contains(sourceURL.host ?? "")
             && sourceURL.user == nil && sourceURL.password == nil && sourceURL.query == nil && sourceURL.port == nil
     }
@@ -249,6 +258,12 @@ public extension UsageNotice {
         return now < effectiveAt ? .upcoming : .elapsed
     }
 
+    func isInAlertWindow(at now: Date) -> Bool {
+        guard retraction == nil else { return false }
+        if let schedule = schedule(at: now) { return schedule == .upcoming }
+        return isRecent(at: now, hours: 72)
+    }
+
     func shouldNotify(at now: Date) -> Bool {
         retraction == nil && (isRecent(at: now, hours: 24) || schedule(at: now) == .upcoming)
     }
@@ -270,6 +285,13 @@ public struct CreditLedger: Codable, Sendable {
     public private(set) var activity: [UsageNotice] = []
     public private(set) var unread: Set<String> = []
     public private(set) var publicBaselineAt: Date?
+    private var baselineSources: Set<PublicResetSource>?
+    private struct CuratedBinding: Codable, Sendable {
+        let agent: Agent
+        let original: URL
+        var aliases: Set<URL>
+    }
+    private var curatedBindings: [String: CuratedBinding]?
     private var seenGrants: [String: Date] = [:]
     private var seenAnnouncements: [String: Date] = [:]
     private var pastExpirations: Set<CalendarCreditExpiration>?
@@ -376,44 +398,95 @@ public struct CreditLedger: Codable, Sendable {
 
     public func isUnread(_ id: String) -> Bool { unread.contains(id) }
 
-    private func matches(_ item: UsageNotice, lead: PublicCreditLead) -> Bool {
-        guard item.agent == lead.agent, item.kind == .announcement else { return false }
-        if let post = item.publication { return post.samePost(as: lead) }
-        // Old UsageBar entries were keyed by the relay's id and publication time.
-        guard item.id.hasPrefix("public-codex-"), let url = item.sourceURL else { return false }
-        return lead.urls.contains(url) || item.id == lead.oldNoticeID ||
-            (lead.isOriginalLink && url.host == "bsky.app" && seenAnnouncements[item.id] == lead.publishedAt)
+    private mutating func migrateBindingsIfNeeded() {
+        if curatedBindings == nil {
+            curatedBindings = [:]
+            for case let post? in activity.map(\.publication) {
+                if let key = post.curatedID {
+                    curatedBindings?[key] = CuratedBinding(agent: post.agent, original: post.sourceURL, aliases: post.urls)
+                }
+            }
+        }
     }
 
-    public mutating func record(_ leads: [PublicCreditLead], now: Date) -> PublicRecordResult {
-        let first = publicBaselineAt == nil
-        if first && !leads.isEmpty { publicBaselineAt = now }
+    private mutating func boundLead(_ incoming: PublicCreditLead) -> PublicCreditLead? {
+        guard let id = incoming.curatedID else { return incoming }
+        migrateBindingsIfNeeded()
+        var binding = curatedBindings?[id] ?? CuratedBinding(agent: incoming.agent, original: incoming.sourceURL, aliases: [])
+        guard binding.agent == incoming.agent else { return nil }
+        let knownAlias = binding.aliases.contains(incoming.sourceURL)
+        guard binding.original == incoming.sourceURL || (incoming.retraction != nil && knownAlias) else { return nil }
+        var lead = incoming
+        if lead.retraction != nil {
+            // A withdrawal cannot introduce a relationship to a previously unrelated post.
+            lead.sourceURL = binding.original
+            lead.aliases = Array(binding.aliases.subtracting([binding.original]))
+        } else {
+            let aliases = binding.aliases.union(lead.urls)
+            guard Set(aliases.filter { $0.host == "x.com" }.map(\.lastPathComponent)).count <= 1 else { return nil }
+            binding.aliases = aliases
+        }
+        curatedBindings?[id] = binding
+        return lead
+    }
+
+    private func matchingNotices(for lead: PublicCreditLead, originals: [PublicCreditLead]) -> [UsageNotice] {
+        let rows = activity.filter { $0.agent == lead.agent && $0.kind == .announcement }
+        let exact = rows.filter { row in
+            if let post = row.publication { return post.samePost(as: lead) }
+            guard row.id.hasPrefix("public-codex-"), let url = row.sourceURL else { return false }
+            return lead.urls.contains(url) || row.id == lead.oldNoticeID
+        }
+        if !exact.isEmpty {
+            let knownIDs = exact.compactMap(\.publication).reduce(lead.originalIDs) { $0.union($1.originalIDs) }
+            return knownIDs.count <= 1 ? exact : exact.filter { $0.sourceURL == lead.sourceURL }
+        }
+        guard lead.source != .curated else { return [] }
+        let possible = rows.filter { row in
+            if let post = row.publication {
+                guard !lead.conflictsWithOriginal(of: post), lead.resemblesMirror(of: post) else { return false }
+                let mirror = lead.isOriginalLink ? post : lead
+                return Set(originals.filter { mirror.resemblesMirror(of: $0) }.map(\.sourceURL)).count == 1
+            }
+            // Legacy UsageBar rows have only their original timestamp and mirror URL.
+            guard lead.isOriginalLink, row.id.hasPrefix("public-codex-"), row.sourceURL?.host == "bsky.app",
+                  seenAnnouncements[row.id] == lead.publishedAt else { return false }
+            return Set(originals.filter { $0.agent == lead.agent && $0.publishedAt == lead.publishedAt }.map(\.sourceURL)).count == 1
+        }
+        return possible.count == 1 ? possible : []
+    }
+
+    public mutating func record(_ leads: [PublicCreditLead], now: Date,
+                                successfulSources: Set<PublicResetSource>? = nil) -> PublicRecordResult {
+        // These five sources were polled by the release that persisted publicBaselineAt.
+        let previous = baselineSources ?? (publicBaselineAt == nil ? [] : [.tibo, .tiboMirror, .claudeDevs, .geminiReset, .curated])
+        let successes = successfulSources ?? Set(leads.map(\.source))
+        let firstSources = successes.subtracting(previous)
+        baselineSources = previous.union(successes)
+        if publicBaselineAt == nil && !successes.isEmpty { publicBaselineAt = now }
         let cutoff = now.addingTimeInterval(-90 * 86_400)
         seenAnnouncements = seenAnnouncements.filter { $0.value >= cutoff }
         var added: Set<String> = []
         var withdrawn: [String] = []
         // Apply corrections after all automatic copies, irrespective of HTTP completion order.
-        for lead in leads.filter({ $0.source != .curated }) + leads.filter({ $0.source == .curated }) {
-            guard lead.publishedAt <= now else { continue }
-            let matches = activity.filter { self.matches($0, lead: lead) }
+        let originals = (leads + activity.compactMap(\.publication)).filter { $0.isOriginalLink && $0.publishedAt <= now }
+        for incoming in leads.filter({ $0.source != .curated }) + leads.filter({ $0.source == .curated }) {
+            guard incoming.publishedAt <= now, let lead = boundLead(incoming) else { continue }
+            let matches = matchingNotices(for: lead, originals: originals)
             let timely = lead.isTimely(at: now)
             guard timely || lead.source == .curated && (!matches.isEmpty || lead.retraction != nil) else { continue }
             let keys = lead.identityKeys
-            let known = keys.contains { seenAnnouncements[$0] != nil } || lead.hasSeenMirror(in: seenAnnouncements)
+            let known = keys.contains { seenAnnouncements[$0] != nil }
             let retention = max(lead.deliveryAt ?? lead.publishedAt, lead.publishedAt)
             if retention >= cutoff {
                 for key in keys { seenAnnouncements[key] = retention }
-                if let relay = lead.mirrorKey { seenAnnouncements[relay] = retention }
-                if let bucket = lead.signatureBucket { seenAnnouncements[bucket] = lead.publishedAt }
             }
             if let old = matches.first {
                 var preferred = lead.merged(with: old.publication)
                 // A curated alias can join two entries that were previously unrelated.
                 for duplicate in matches.dropFirst() {
                     preferred = preferred.merged(with: duplicate.publication)
-                    if lead.retraction != nil, duplicate.retraction == nil, !added.contains(duplicate.id) {
-                        withdrawn.append(duplicate.id)
-                    }
+                    withdrawn.append(duplicate.id)
                     if !isUnread(duplicate.id) { markRead(id: old.id) }
                     activity.removeAll { $0.id == duplicate.id }
                     unread.remove(duplicate.id)
@@ -435,14 +508,13 @@ public struct CreditLedger: Codable, Sendable {
                 let notice = lead.notice(id: lead.noticeID, observedAt: now)
                 activity.append(notice)
                 added.insert(notice.id)
-                unread.insert(notice.id)
+                if !firstSources.contains(lead.source) || notice.isPreview || notice.shouldNotify(at: now) {
+                    unread.insert(notice.id)
+                }
             }
         }
         trim(at: now)
         let notices = activity.filter { added.contains($0.id) }
-        if first {
-            for notice in notices where !notice.isPreview && !notice.shouldNotify(at: now) { markRead(id: notice.id) }
-        }
         return PublicRecordResult(added: notices, toNotify: notices.filter { isUnread($0.id) && $0.shouldNotify(at: now) },
                                   withdrawn: withdrawn)
     }
@@ -460,9 +532,7 @@ public struct CreditLedger: Codable, Sendable {
     }
 
     public func alerting(at now: Date) -> [UsageNotice] {
-        messages(at: now).filter {
-            isUnread($0.id) && $0.retraction == nil && ($0.isRecent(at: now, hours: 72) || $0.schedule(at: now) == .upcoming)
-        }
+        messages(at: now).filter { isUnread($0.id) && $0.isInAlertWindow(at: now) }
     }
 
     public func hasUnread(agent: Agent) -> Bool { alerting(at: .now).contains { $0.agent == agent } }
@@ -474,11 +544,24 @@ public struct CreditLedger: Codable, Sendable {
     }
 
     private mutating func trim(at now: Date) {
-        let retained = Set(messages(at: now).map(\.id))
-        activity = activity.filter { retained.contains($0.id) }.sorted {
+        migrateBindingsIfNeeded()
+        let cutoff = now.addingTimeInterval(-90 * 86_400)
+        let ordered = activity.filter { $0.category != nil }.sorted {
             ($0.publishedAt ?? $0.observedAt) > ($1.publishedAt ?? $1.observedAt)
         }
-        unread.formIntersection(retained)
+        let protected = Set(ordered.filter { item in
+            if isUnread(item.id) { return true }
+            if case let .grant(_, expiresAt) = item.details, let expiresAt, expiresAt > now { return true }
+            return item.retraction == nil && item.schedule(at: now) == .upcoming
+        }.map(\.id))
+        var space = max(0, 500 - protected.count)
+        activity = ordered.filter { item in
+            if protected.contains(item.id) { return true }
+            guard item.messageDate(at: now) >= cutoff, space > 0 else { return false }
+            space -= 1
+            return true
+        }
+        unread.formIntersection(activity.map(\.id))
     }
 }
 

@@ -147,24 +147,34 @@ final class PublicResetTests: XCTestCase {
         let otherURL = URL(string: "https://x.com/thsottiaux/status/2125853628250599731")!
         let other = try XCTUnwrap(ResetPostParser.parse(source: .tibo, url: otherURL, text: "Banked reset is online", published: post.publishedAt))
         var ledger = CreditLedger()
-        XCTAssertEqual(ledger.record([post, copy, other], now: post.publishedAt).added.count, 2)
-        XCTAssertEqual(Set(ledger.activity.compactMap(\.sourceURL)), [post.sourceURL, otherURL])
+        _ = ledger.record([post, other], now: post.publishedAt)
+        ledger.markRead(id: post.noticeID)
+        XCTAssertTrue(ledger.record([copy], now: post.publishedAt).withdrawn.isEmpty)
+        XCTAssertEqual(Set(ledger.activity.compactMap(\.sourceURL)), [post.sourceURL, otherURL, copy.sourceURL])
+        XCTAssertFalse(ledger.isUnread(post.noticeID))
+        XCTAssertTrue(ledger.isUnread(other.noticeID))
+        var batch = CreditLedger()
+        XCTAssertEqual(batch.record([copy, post, other], now: post.publishedAt).added.count, 3)
     }
 
     func testAntigravityPromiseAndRolloutDeferToSeparateAccountReadings() throws {
         let rss = try PublicResetSource.geminiReset.decode(fixture("geminireset.xml"))
         let posts = try PublicResetSource.varun.decode(fixture("varun.json"))
-        XCTAssertEqual(posts.count, 4)
-        XCTAssertEqual(rss.count, 4)
+        XCTAssertEqual(posts.count, 3)
+        XCTAssertEqual(rss.count, 3)
         XCTAssertTrue(rss.contains { $0.author == "_anshulr" && $0.stage == .rollout })
         let upgrade = try XCTUnwrap(posts.first { $0.sourceURL.lastPathComponent == "2124960419429458207" })
         XCTAssertEqual(upgrade.scope, "全部用户 · Gemini") // Pro only qualifies Carbon access.
-        let promise = try XCTUnwrap(posts.first { $0.stage == .announced })
+        let promiseURL = try XCTUnwrap(URL(string: "https://x.com/_mohansolo/status/2123848516581892181"))
+        let published = try time("2026-11-20T18:38:40Z")
+        XCTAssertFalse(posts.contains { $0.sourceURL == promiseURL })
+        let promise = try XCTUnwrap(ResetPostParser.parse(source: .varun, url: promiseURL,
+            text: "Antigravity quota update. We will issue a reset after it’s done.", published: published))
         XCTAssertEqual(promise.timing, "更新完成后，时刻未公布")
         XCTAssertNil(promise.scope)
         XCTAssertNil(promise.deliveryAt)
         var ledger = CreditLedger()
-        XCTAssertEqual(ledger.record(rss + posts, now: promise.publishedAt).added.map(\.kind), [.announcement])
+        XCTAssertEqual(ledger.record(rss + posts + [promise], now: promise.publishedAt).added.map(\.kind), [.announcement])
         let rollout = try XCTUnwrap(posts.first { $0.sourceURL.lastPathComponent == "2124070033534161407" })
         XCTAssertEqual(rollout.publishedAt.timeIntervalSince(promise.publishedAt), 14 * 3_600 + 40 * 60 + 13)
         let next = ledger.record(posts + rss, now: rollout.publishedAt).added

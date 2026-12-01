@@ -133,12 +133,12 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     private var changes: AnyCancellable?
     private var tick: Timer?
     private var animation: Timer?
-    private var newsPulse: Timer?
+    private let newsDot = MenuNewsDot()
     private var wake: NSObjectProtocol?
     private var activation: NSObjectProtocol?
     private var displayOptions: NSObjectProtocol?
     private var menuSelection = MenuSelection()
-    private var lastMinute = Int.min
+    private var displayedNews: MenuNewsSnapshot?
     private var animatedNotice: String?
     private var resetAnimation: ResetAnimation?
     private var chromeLocale: AppLocale?
@@ -173,7 +173,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshFrontmostApplication()
-                await self?.store.refresh(forceCredits: true)
+                await self?.store.refreshAfterWake()
             }
         }
         activation = NSWorkspace.shared.notificationCenter.addObserver(
@@ -210,7 +210,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     func applicationWillTerminate(_ notification: Notification) {
         stopPopoverClickMonitoring()
         tick?.invalidate()
-        newsPulse?.invalidate()
+        newsDot.stop()
         animation?.invalidate()
         if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) }
         if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
@@ -362,18 +362,17 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
 
     private func tickMenu() {
         let now = Date.now
-        let minute = Int(now.timeIntervalSince1970 / 60)
         let changed = menuSelection.advance(
             mode: store.settings.mode, panelOpen: popover.isShown, now: now, eligible: store.activeAgents
         )
-        let news = MenuNews(alerts: store.credit.alerting(at: now))
+        let snapshot = store.menuNews(at: now)
+        let news = snapshot.news
         let visible = visibleAgents(at: now, news: news)
         let pulse = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion &&
             visible.contains { news.mark(for: $0) != nil }
-        if changed || store.settings.mode == .events || minute != lastMinute || pulse {
+        if changed || store.settings.mode == .events || snapshot !== displayedNews || pulse {
             updateGlyph()
         }
-        lastMinute = minute
     }
 
     private func startAnimation() {
@@ -405,20 +404,12 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
             item?.button?.setAccessibilityHelp(locale.text("点按查看剩余额度。弹窗底部可打开主窗口和快捷设置。"))
             localizeSidebarButton(in: locale)
         }
-        let news = MenuNews(alerts: store.credit.alerting(at: now))
+        let snapshot = store.menuNews(at: now)
+        let news = snapshot.news
         let visible = visibleAgents(at: now, news: news)
+        displayedNews = snapshot
         let arrival = news.hiddenArrival(visible: visible)
         let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if motion, let arrival, (0..<15).contains(now.timeIntervalSince(arrival)) {
-            if newsPulse == nil {
-                newsPulse = Timer.scheduledTimer(withTimeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
-                    Task { @MainActor in self?.updateGlyph() }
-                }
-            }
-        } else {
-            newsPulse?.invalidate()
-            newsPulse = nil
-        }
         let glyphs = visible.map { agent in
             MenuGlyph(
                 agent: agent, group: store.group(for: agent), newsMark: news.mark(for: agent),
@@ -431,9 +422,11 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         item?.button?.image = MenuGlyphImage.make(glyphs, palette: store.settings.selectedMenuPalette,
                                                  shape: store.settings.shape, frame: store.settings.selectedMenuFrame,
                                                  now: now, dark: dark,
-                                                 motion: motion, resetOpacity: opacity ?? 1, hiddenArrival: arrival)
-        let unread = store.credit.messages(at: now).filter { store.credit.isUnread($0.id) }
-        if let tip = MenuNews.tooltip(unread, locale: locale) {
+                                                 motion: motion, resetOpacity: opacity ?? 1, hiddenArrival: arrival, drawsDot: false)
+        if let button = item?.button {
+            newsDot.update(button: button, arrival: arrival, now: now, motion: motion, dark: dark)
+        }
+        if let tip = snapshot.tooltip {
             if item?.button?.toolTip != tip {
                 item?.button?.toolTip = tip
                 item?.button?.setAccessibilityLabel(tip)

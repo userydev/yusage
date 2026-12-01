@@ -84,12 +84,13 @@ final class ResetNewsTests: XCTestCase {
         let claude = try XCTUnwrap(PublicResetSource.claudeDevs.decode(fixture("claudedevs.json")).first)
         for (source, url, date) in [(.tibo, URL(string: original)!, publication), (claude.source, claude.sourceURL, claude.publishedAt)] {
             for text in ["Full reset for all.", "Resetting everyone's rate limits.", "Limits have been reset for everyone.",
-                         "Usage will be reset for all users.", "Global reset now.", "Reset usage.", "Global reset tomorrow."] {
+                         "Usage will be reset for all users.", "Global reset now.", "We reset usage.", "Global reset tomorrow."] {
                 XCTAssertEqual(ResetPostParser.parse(source: source, url: url, text: text, published: date)?.category, .quotaReset, text)
             }
             for text in ["Global reset tomorrow?", "Perhaps a global reset tomorrow.", "No global reset tomorrow.",
                          "If we did a global reset tomorrow.", "Global reset every five hours.", "You will reach your limits 40% faster.",
-                         "Should we rebrand Codex to Cursor?"] {
+                         "Reset usage.", "You can reset usage in settings.", "How to perform a global reset today.",
+                         "We added a way to reset your global quota in settings.", "Should we rebrand Codex to Cursor?"] {
                 XCTAssertNil(ResetPostParser.parse(source: source, url: url, text: text, published: date), text)
             }
         }
@@ -98,6 +99,10 @@ final class ResetNewsTests: XCTestCase {
     func testZonedClocksUseTheCalendarAtPublication() {
         let summer = "2026-06-01T06:13:50Z", winter = "2026-12-01T06:13:50Z"
         for (stamp, phrase, expected, approximate) in [
+            ("2026-03-08T07:30:00Z", "tomorrow at around 4pm pt", "2026-03-08T23:00:00Z", true),
+            ("2026-11-01T06:30:00Z", "tomorrow at around 4pm pt", "2026-11-02T00:00:00Z", true),
+            ("2026-11-01T06:30:00Z", "today ~9am et", "2026-11-01T14:00:00Z", true),
+            (winter, "tomorrow, around 4pm PST", "2026-12-02T00:00:00Z", true),
             (winter, "tomorrow around 4pm pst", "2026-12-02T00:00:00Z", true),
             (summer, "tomorrow at 4pm pst", "2026-06-02T00:00:00Z", false),
             (winter, "tomorrow at 4pm pdt", "2026-12-01T23:00:00Z", false),
@@ -175,11 +180,10 @@ final class ResetNewsTests: XCTestCase {
             XCTAssertTrue(ledger.alerting(at: now).isEmpty)
         }
         var samePoll = CreditLedger()
-        XCTAssertTrue(samePoll.record([retraction, mirror], now: now).added.isEmpty)
-        XCTAssertTrue(samePoll.activity.isEmpty)
+        XCTAssertEqual(samePoll.record([retraction, mirror], now: now).added.map(\.id), [mirror.noticeID])
         var empty = CreditLedger()
         XCTAssertTrue(empty.record([retraction], now: now).withdrawn.isEmpty)
-        XCTAssertTrue(empty.record([mirror], now: now).added.isEmpty)
+        XCTAssertEqual(empty.record([mirror], now: now).added.map(\.id), [mirror.noticeID])
     }
 
     func testDevEncodedLedgerKeepsReadingsHistoryAndUnreadIDs() throws {
@@ -243,8 +247,11 @@ final class ResetNewsTests: XCTestCase {
         XCTAssertFalse(try lead(5, -86_401).isTimely(at: now))
         for i in 5...205 { _ = ledger.record([try lead(i, nil, "rollout")], now: now) }
         XCTAssertEqual(ledger.messages(at: now).count, 200)
-        XCTAssertEqual(ledger.unread.count, 200)
+        XCTAssertEqual(ledger.unread.count, 205)
         XCTAssertTrue(ledger.messages(at: now.addingTimeInterval(91 * 86_400)).isEmpty)
+        _ = ledger.record([PublicCreditLead](), now: now.addingTimeInterval(91 * 86_400))
+        XCTAssertEqual(ledger.activity.count, 205)
+        ledger.markAllRead(agent: nil)
         _ = ledger.record([PublicCreditLead](), now: now.addingTimeInterval(91 * 86_400))
         XCTAssertTrue(ledger.activity.isEmpty && ledger.unread.isEmpty)
     }
@@ -286,6 +293,172 @@ final class ResetNewsTests: XCTestCase {
         ledger.markRead(id: "new")
         XCTAssertTrue(ledger.isUnread("old"))
         XCTAssertFalse(ledger.hasUnread(agent: .codex))
+    }
+
+    func testOrganizationPathsAndAliasSnowflakes() throws {
+        let github = "https://github.com/github/roadmap/issues/42"
+        for (url, valid) in [(github, true), ("https://github.blog/changelog/reset", true),
+            ("https://github.com/some-user/roadmap", false), ("https://github.com/github", false),
+            ("https://github.com/github/../some-user/news", false), ("https://github.com/github/%2e%2e/some-user/news", false)] {
+            for (source, aliases) in [(url, [String]()), (github, [url])] {
+                let input = item(["agent": "copilot", "sourceURL": source, "aliases": aliases])
+                XCTAssertEqual(try CuratedResetFeed.validate(feed([input])).isValid, valid, url)
+            }
+        }
+        func alias(_ offset: Int64) -> String {
+            let millis = (Int64(publication.timeIntervalSince1970) + offset) * 1000
+            return "https://x.com/thsottiaux/status/" + String((millis - 1_288_834_974_657) << 22)
+        }
+        for (url, valid) in [(alias(-7200), true), (alias(7200), true), (alias(-7201), false), (alias(7201), false),
+            (original.replacingOccurrences(of: "thsottiaux", with: "unknown"), false),
+            ("https://x.com/thsottiaux/status/99999999999999999999", false)] {
+            let input = item(["sourceURL": "https://openai.com/news", "aliases": [url]])
+            XCTAssertEqual(try CuratedResetFeed.validate(feed([input])).isValid, valid, url)
+        }
+    }
+
+    func testCuratedAuthorAndQuoteAreSingleLine() throws {
+        let post = try curated(["sourceURL": "https://openai.com/news", "author": "A\n\u{0001}" + String(repeating: "B", count: 60),
+                                "quote": "line\n\u{0000}two\u{2028}three"])
+        XCTAssertEqual(post.author, "A " + String(repeating: "B", count: 38))
+        XCTAssertEqual(post.quote, "line two three")
+        var stored = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(post)) as? [String: Any])
+        stored["author"] = String(repeating: "A", count: 41) + "\n"
+        stored["quote"] = "old\nquote"
+        let restored = try JSONDecoder().decode(PublicCreditLead.self, from: JSONSerialization.data(withJSONObject: stored))
+        XCTAssertEqual(restored.author, String(repeating: "A", count: 40))
+        XCTAssertEqual(restored.quote, "old quote")
+    }
+
+    func testQuotaCompletionAndAudience() throws {
+        for (text, stage, limited) in [
+            ("We just completed a global reset today.", PublicResetStage.rollout, false),
+            ("Global quota reset is live today.", .rollout, false),
+            ("We have reset quotas for Pro users today.", .rollout, true),
+            ("We've reset quotas for Pro today.", .rollout, true),
+            ("We just reset quotas for some users today.", .rollout, true),
+            ("Global reset done today for Plus.", .rollout, true),
+            ("We'll reset quotas for Pro users.", .announced, true),
+            ("We're resetting everyone's quota tomorrow.", .announced, false)
+        ] {
+            let parsed = try XCTUnwrap(ResetPostParser.parse(source: .tibo, url: URL(string: original)!, text: text, published: publication), text)
+            XCTAssertEqual(parsed.stage, stage, text)
+            XCTAssertEqual(parsed.hasLimitedAudience, limited, text)
+        }
+        let varun = try XCTUnwrap(PublicResetSource.varun.decode(fixture("varun.json")).first)
+        for (text, limited) in [("Resetting Gemini quota for everyone on Ultra.", true),
+                                ("We are resetting Gemini quota for selected Antigravity users.", true),
+                                ("Resetting Gemini quota on AGY for all users.", false)] {
+            let lead = try XCTUnwrap(ResetPostParser.parse(source: .varun, url: varun.sourceURL, text: text, published: varun.publishedAt))
+            XCTAssertEqual(lead.hasLimitedAudience, limited, text)
+        }
+    }
+
+    func testIDBindingSurvivesPruningAndRejectsUnrelatedWithdrawals() throws {
+        let a = try curated()
+        let b = try curated(["id": "other", "sourceURL": "https://openai.com/news/b"])
+        var ledger = CreditLedger()
+        _ = ledger.record([a, b], now: publication)
+        let switched = try curated(["sourceURL": b.sourceURL.absoluteString, "retracted": ["en": "Withdrawn"]])
+        let invalidUpdate = try curated(["sourceURL": b.sourceURL.absoluteString, "stage": "rollout"])
+        XCTAssertTrue(ledger.record([switched, invalidUpdate], now: publication).withdrawn.isEmpty)
+        XCTAssertTrue(ledger.activity.allSatisfy { $0.retraction == nil && $0.isPreview })
+        let withdrawal = try curated(["aliases": [b.sourceURL.absoluteString], "retracted": ["en": "Withdrawn"]])
+        XCTAssertEqual(ledger.record([withdrawal], now: publication).withdrawn, [a.noticeID])
+        XCTAssertTrue(ledger.isUnread(b.noticeID))
+        ledger.markAllRead(agent: nil)
+        let later = publication.addingTimeInterval(100 * 86400)
+        _ = ledger.record([], now: later, successfulSources: [])
+        ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONEncoder().encode(ledger))
+        XCTAssertTrue(ledger.activity.isEmpty)
+        let reused = try curated(["sourceURL": b.sourceURL.absoluteString, "publishedAt": later.formatted(.iso8601)])
+        XCTAssertTrue(ledger.record([reused], now: later).added.isEmpty)
+    }
+
+    func testAliasMergeWithdrawsLosingNotification() throws {
+        let mirror = try XCTUnwrap(PublicResetSource.tiboMirror.decode(fixture("tibo-mirror-2026-12-01.json")).first { $0.category == .quotaReset })
+        let canonical = try curated()
+        var ledger = CreditLedger()
+        let now = mirror.publishedAt.addingTimeInterval(1)
+        let posted = ledger.record([mirror, canonical], now: now).toNotify
+        XCTAssertEqual(posted.count, 2)
+        let correction = try curated(["aliases": [mirror.sourceURL.absoluteString]])
+        let merged = ledger.record([correction], now: now)
+        XCTAssertTrue(merged.toNotify.isEmpty)
+        XCTAssertEqual(ledger.activity.count, 1)
+        XCTAssertEqual(ledger.activity.first?.sourceURL, canonical.sourceURL)
+        XCTAssertEqual(Set(merged.withdrawn), Set(posted.map(\.id)).subtracting(ledger.activity.map(\.id)))
+        ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONEncoder().encode(ledger))
+        let withdrawal = try curated(["sourceURL": mirror.sourceURL.absoluteString, "retracted": ["en": "Withdrawn"]])
+        let result = ledger.record([withdrawal], now: now)
+        XCTAssertEqual(result.withdrawn, ledger.activity.map(\.id))
+        XCTAssertEqual(ledger.activity.first?.sourceURL, canonical.sourceURL)
+    }
+
+    func testIndependentBaselinesAfterEmptySuccessAndMigration() throws {
+        let old = try curated(["stage": "rollout"])
+        let now = publication.addingTimeInterval(36 * 3600)
+        var ledger = CreditLedger()
+        _ = ledger.record([], now: now, successfulSources: [.tibo])
+        ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONEncoder().encode(ledger))
+        XCTAssertEqual(ledger.record([old], now: now, successfulSources: [.curated]).added.count, 1)
+        XCTAssertFalse(ledger.isUnread(old.noticeID))
+        var empty = CreditLedger()
+        _ = empty.record([], now: now, successfulSources: [.curated])
+        _ = empty.record([old], now: now)
+        XCTAssertTrue(empty.isUnread(old.noticeID))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(CreditLedger())) as? [String: Any])
+        json["publicBaselineAt"] = publication.timeIntervalSinceReferenceDate
+        var legacy = try JSONDecoder().decode(CreditLedger.self, from: JSONSerialization.data(withJSONObject: json))
+        _ = legacy.record([old], now: now)
+        XCTAssertTrue(legacy.isUnread(old.noticeID))
+    }
+
+    func testElapsedPreviewStopsAlertingAndStaysUnread() throws {
+        let item = try curated(["effectiveAt": effective.formatted(.iso8601)])
+        var ledger = CreditLedger()
+        _ = ledger.record([item], now: publication)
+        XCTAssertEqual(ledger.alerting(at: effective.addingTimeInterval(-1)).map(\.id), [item.noticeID])
+        XCTAssertTrue(ledger.alerting(at: effective).isEmpty)
+        XCTAssertTrue(ledger.isUnread(item.noticeID))
+        XCTAssertEqual(ledger.messages(at: effective).map(\.id), [item.noticeID])
+    }
+
+    func testRetentionProtectsUnreadFutureAndUnexpiredGrantUnderPressure() throws {
+        let old = publication.addingTimeInterval(-91 * 86400)
+        func row(_ id: String, kind: NoticeKind = .arrival, time: Date, details: NoticeDetails? = nil) -> UsageNotice {
+            UsageNotice(id: id, agent: .codex, kind: kind, title: id, body: "", observedAt: time, details: details)
+        }
+        var rows = (0..<510).map { row("read-\($0)", time: publication) }
+        rows += [row("unread", time: old), row("valid", time: old, details: .grant(title: "ticket", expiresAt: effective)),
+                 row("expired", time: old, details: .grant(title: "ticket", expiresAt: publication)),
+                 row("preview", kind: .announcement, time: old, details: .scheduled(quantity: 1, startsAt: effective))]
+        let encoder = JSONEncoder()
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(CreditLedger())) as? [String: Any])
+        object["activity"] = try JSONSerialization.jsonObject(with: encoder.encode(rows))
+        object["unread"] = ["unread"]
+        var ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONSerialization.data(withJSONObject: object))
+        _ = ledger.record([], now: publication, successfulSources: [])
+        XCTAssertEqual(ledger.activity.count, 500)
+        XCTAssertTrue(Set(["unread", "valid", "preview"]).isSubset(of: Set(ledger.activity.map(\.id))))
+        XCTAssertFalse(ledger.activity.contains { $0.id == "expired" })
+        XCTAssertEqual(ledger.unread, ["unread"])
+        XCTAssertEqual(ledger.messages(at: publication).count, 200)
+    }
+
+    func testWakeBypassesSuccessIntervalButPreservesRetryAfter() async throws {
+        let mock = MockPublicFeeds([.curated: [.http(200, fixture: try feed([])), .http(304)],
+                                    .claudeDevs: [.http(429, headers: ["Retry-After": "1200"])]])
+        let poller = PublicResetPolling { try await mock.fetch($0) }
+        let first = await poller.poll(agents: [.claude], now: publication)
+        XCTAssertEqual(first.successfulSources, [.curated])
+        let idle = await poller.poll(agents: [.claude], now: publication.addingTimeInterval(1))
+        XCTAssertTrue(idle.successfulSources.isEmpty)
+        let wake = await poller.poll(agents: [.claude], now: publication.addingTimeInterval(2), onWake: true)
+        XCTAssertEqual(wake.successfulSources, [.curated])
+        let requests = await mock.requests
+        XCTAssertEqual(requests[.claudeDevs]?.count, 1)
+        XCTAssertEqual(requests[.curated]?.count, 2)
     }
 
     func testPollReportsCuratedConditionalRequestsAndFailures() async throws {

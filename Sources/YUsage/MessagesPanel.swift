@@ -246,7 +246,10 @@ private struct NewsRow: View {
         if item.retraction != nil { return ("已撤回", secondaryInk) }
         if elapsed { return ("已过预计时间", appearance == .dark ? .yellow : Color(red: 0.42, green: 0.32, blue: 0.02)) }
         if item.isPreview { return ("重置预告", appearance == .dark ? Color(red: 0.45, green: 0.74, blue: 1) : Color(red: 0.05, green: 0.32, blue: 0.65)) }
-        if item.category == .quotaReset { return ("全员重置", appearance == .dark ? .green : Color(red: 0.10, green: 0.46, blue: 0.25)) }
+        if item.category == .quotaReset {
+            let label = item.publication?.hasLimitedAudience == true ? "额度已重置" : "全员重置"
+            return (label, appearance == .dark ? .green : Color(red: 0.10, green: 0.46, blue: 0.25))
+        }
         return (item.category == .cardArrival ? "到账" : "重置卡", appearance == .dark ? .orange : Color(red: 0.62, green: 0.32, blue: 0.06))
     }
 

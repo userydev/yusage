@@ -5,7 +5,7 @@ extension UsageNotice {
     func localizedTitle(in locale: AppLocale, includesAgent: Bool = true) -> String {
         let key: String
         switch category {
-        case .quotaReset: key = isPreview ? "计划全员重置" : "全员额度已重置"
+        case .quotaReset: key = publication?.quotaTitle ?? "全员额度已重置"
         case .cardAnnouncement: key = isPreview ? "重置卡发放预告" : "重置卡发放公告"
         case .cardArrival:
             if case .inventoryIncrease = details { key = "可用重置卡增加" }
