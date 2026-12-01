@@ -19,6 +19,10 @@ final class ResetNewsSnapshotTests: XCTestCase {
         ])
     }
 
+    func testPopoverWithAssumedPacificTime() throws {
+        try renderStates(["pop-inferred"])
+    }
+
     func testPartialPlanTitles() throws {
         try renderStates(["msgs-partial", "pop-partial", "quota-partial"])
     }
@@ -36,7 +40,21 @@ final class ResetNewsSnapshotTests: XCTestCase {
             let now = name == "msgs-due" ? NewsFixture.due : NewsFixture.now
             let files = NewsFixture.files()
             defer { try? FileManager.default.removeItem(at: files.directory) }
-            try files.write(NewsFixture.ledger(name), to: "credits.json")
+            let ledger: CreditLedger
+            if name == "pop-inferred" {
+                let original = NewsFixture.items[0]
+                let lead = try XCTUnwrap(ResetPostParser.parse(source: .tibo, url: XCTUnwrap(original.sourceURL),
+                    text: "Global reset tomorrow at 4pm", published: XCTUnwrap(isoDate("2026-12-01T06:13:50Z"))))
+                var unread = CreditLedger()
+                _ = unread.record([lead, try XCTUnwrap(NewsFixture.items[1].publication)], now: now)
+                let item = try XCTUnwrap(unread.activity.first { $0.isPreview })
+                XCTAssertEqual(item.summary(in: .english, at: now),
+                               "about tomorrow 8:00 AM · PT Dec 1, 4:00 PM · 9 hr left · Assumed Pacific Time")
+                ledger = unread
+            } else {
+                ledger = try NewsFixture.ledger(name)
+            }
+            try files.write(ledger, to: "credits.json")
             try seedQuota(files, now: now)
             for language: AppLanguage in [.simplifiedChinese, .english] {
                 var settings = UsageSettings()

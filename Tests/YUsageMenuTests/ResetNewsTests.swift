@@ -82,6 +82,13 @@ enum NewsFixture {
 
 @MainActor
 final class ResetNewsPresentationTests: XCTestCase {
+    func testPopoverLimitsOnlyQuotaResetSummaries() {
+        XCTAssertEqual(MenuQuotaPanel.summaryLineLimit(for: .quotaReset), 2)
+        XCTAssertNil(MenuQuotaPanel.summaryLineLimit(for: .cardAnnouncement))
+        XCTAssertNil(MenuQuotaPanel.summaryLineLimit(for: .cardArrival))
+        XCTAssertNil(MenuQuotaPanel.summaryLineLimit(for: nil))
+    }
+
     func testMarkAndHiddenAgentsInMenuModes() throws {
         let items = NewsFixture.items
         let news = MenuNews(alerts: Array(items.prefix(2)) + [items[4]])
