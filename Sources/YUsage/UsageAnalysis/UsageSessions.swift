@@ -1,23 +1,19 @@
 import AppKit
 import SwiftUI
-import Charts
 import YUsageCore
 
 extension UsageDashboard {
-    func sessions(_ r: UsageAnalysisReport) -> some View {
-        let byValue = r.sessions.filter { $0.amount.value(metric) > 0 }.sorted { a, b in
-            let x = a.amount.value(metric), y = b.amount.value(metric)
-            return x == y ? a.id < b.id : x > y
-        }
-        let plottable = byValue.filter { $0.contextRequests > 0 }
-        let plotted = Array(plottable.prefix(400))
-        let share = pct(byValue.prefix(10).reduce(0) { $0 + $1.amount.value(metric) }, r.totals.amount.value(metric))
-        let rows = analysis.ranked(r.sessions), shown = Array(rows.prefix(analysis.visible))
-        let pinned = r.sessions.first { $0.id == analysis.expanded && !shown.contains($0) }
+    func sessions(_ r: DashboardReport) -> some View {
+        let metric = metric
+        let byValue = analysis.byValue
+        let share = pct(byValue.prefix(10).reduce(0) { $0 + $1.amount.value(metric) }, r.amount.value(metric))
+        let rows = analysis.order == .value && analysis.cause == nil ? byValue : analysis.ranked(byValue)
+        let shown = Array(rows.prefix(analysis.visible))
+        let pinned = analysis.expandedSession.flatMap { session in shown.contains { $0.id == session.id } ? nil : session }
         let controls = segments(SessionOrder.allCases, current: analysis.order, label: {
             switch $0 { case .value: metricName; case .context: locale.text("上下文"); case .duration: locale.text("时长") }
         }) { analysis.order = $0 }
-        return VStack(alignment: .leading, spacing: 9) {
+        return VStack(alignment: .leading, spacing: 6) {
             let title = heading("会话", byValue.isEmpty ? "" : locale.text(metric == .cost ? "前 10 个占费用的 %@" : "前 10 个占 Token 的 %@", share))
             let sort = HStack(spacing: 5) {
                 if let cause = analysis.cause { chip(locale.text("只看 %@", causeName(cause)), highlighted: true) { analysis.selectCause(nil) } }
@@ -29,133 +25,52 @@ extension UsageDashboard {
             }
             if byValue.isEmpty { note(locale.text("这段时间没有会话。")) }
             else {
-                if !plotted.isEmpty {
-                    bubbleChart(plotted)
-                    AnalysisFlow(spacing: 8) {
-                        ForEach(r.agents.filter { agent in plotted.contains { $0.agent == agent.agent } }, id: \.agent) { a in
-                            HStack(spacing: 3) { mark(a.agent); note(a.agent.name) }
-                        }
-                        note(locale.text(metric == .cost ? "横轴会话时长，纵轴平均上下文，圆越大折算费用越高" : "横轴会话时长，纵轴平均上下文，圆越大 Token 越多"))
-                        if plottable.count > plotted.count {
-                            note(locale.text(metric == .cost ? "图中显示有上下文记录且费用最高的 400 个会话" : "图中显示有上下文记录且 Token 最多的 400 个会话"))
-                        }
-                    }
-                }
                 if rows.isEmpty, let cause = analysis.cause { note(locale.text("这段时间没有「%@」类的会话。", causeName(cause))) }
                 tableHeader
-                ForEach(shown) { s in sessionRow(s, report: r) }
-                if let pinned { note(locale.text("在图上选中的会话")); sessionRow(pinned, report: r) }
-                AnalysisFlow(spacing: 10) {
-                    if rows.count > shown.count { link(locale.text("再显示 8 个")) { analysis.visible += 8 } }
-                    note(analysis.cause.map { locale.text("列出 %lld / %lld 个含「%@」的会话", shown.count, rows.count, causeName($0)) } ?? locale.text("列出 %lld / %lld 个会话", shown.count, rows.count))
-                    if let names = unpriced(r) { note(locale.text("%@ 没有标价，切到 Token 能看到它的会话", names)) }
+                let displayed = shown + (pinned.map { [$0] } ?? [])
+                let counts = Dictionary(grouping: displayed, by: sessionLabel).mapValues(\.count)
+                ForEach(displayed, id: \.rowAnchor) { s in
+                    let row = sessionRow(s, report: r, needsDate: counts[sessionLabel(s), default: 0] > 1)
+                    Group {
+                        if pinned?.id == s.id {
+                            row.alignmentGuide(.detailStart) { _ in -6 }.alignmentGuide(.detailEnd) { $0.height }
+                        } else { row }
+                    }
+                    .onAppear { rowVisibility(s.id, true) }
+                    .onDisappear { rowVisibility(s.id, false) }
                 }
+                let count = analysis.cause.map { locale.text("列出 %lld / %lld 个含「%@」的会话", shown.count, rows.count, causeName($0)) }
+                    ?? locale.text("列出 %lld / %lld 个会话", shown.count, rows.count)
+                if pinned != nil {
+                    ZStack(alignment: .topLeading) {
+                        sessionFooter(count, more: rows.count > shown.count, report: r)
+                            .hidden().accessibilityHidden(true).alignmentGuide(.rankedFooterEnd) { $0.height }
+                        sessionFooter(locale.text("%@，另显示 1 个所选会话", count), more: rows.count > shown.count, report: r)
+                            .alignmentGuide(.pinnedFooterEnd) { $0.height }
+                    }
+                } else { sessionFooter(count, more: rows.count > shown.count, report: r) }
             }
         }
     }
-    func unpriced(_ r: UsageAnalysisReport) -> String? {
+    private struct SessionLabel: Hashable {
+        let title: String
+        let project: String
+    }
+
+    private func sessionLabel(_ session: UsageSessionSummary) -> SessionLabel {
+        SessionLabel(title: sessionTitle(session), project: projectName(session.project))
+    }
+
+    private func sessionFooter(_ count: String, more: Bool, report: DashboardReport) -> some View {
+        AnalysisFlow(spacing: 10) {
+            if more { link(locale.text("再显示 8 个")) { analysis.visible += 8 } }
+            note(count)
+            if let names = unpriced(report) { note(locale.text("%@ 没有标价，切到 Token 能看到它的会话", names)) }
+        }
+    }
+    func unpriced(_ r: DashboardReport) -> String? {
         let agents = r.agents.filter { $0.amount.tokens > 0 && $0.amount.pricedTokens == 0 }.map(\.agent.name)
         return metric == .cost && !agents.isEmpty ? locale.list(agents) : nil
-    }
-    private func bubbleChart(_ rows: [UsageSessionSummary]) -> some View {
-        let maxValue = rows.first?.amount.value(metric) ?? 1
-        let upper = max(400_000, Int(ceil(rows.map(\.averageContext).max() ?? 0)), analysis.threshold)
-        let yTicks = ContextCurve.ticks(peak: upper, height: 189)
-        let maxY = Double(yTicks.last!)
-        let threshold = Double(analysis.threshold), xmax = log10(8640.0)
-        let ticks = [1,10,60,360,1440,8640]
-        let xLabels = ["1 分钟","10 分钟","1 小时","6 小时","1 天","6 天"]
-        func x(_ s: UsageSessionSummary) -> Double { log10(min(8640, max(1, s.activeDuration/60))) }
-        func radius(_ s: UsageSessionSummary) -> CGFloat { max(2.5, 13.5 * sqrt(s.amount.value(metric)/maxValue)) }
-        func tip(_ s: UsageSessionSummary) -> String {
-            [sessionTitle(s), s.agent.name + " · " + projectName(s.project), amount(s.amount.value(metric)) + " · " + duration(s.activeDuration),
-             locale.text("%lld 次请求", s.requests), locale.text("平均 / 峰值上下文") + "  " + sessionContext(s, s.averageContext) + " / " + sessionContext(s, Double(s.peakContext))].joined(separator: "\n")
-        }
-        return Chart {
-            RuleMark(y: .value("y", threshold)).foregroundStyle(shade(.longContext)).lineStyle(.init(lineWidth: 0.8, dash: [3,3]))
-            ForEach(rows.reversed()) { s in
-                let dim = analysis.cause.map { (s.byCause[$0]?.value(metric) ?? 0) < s.amount.value(metric) * 0.25 } ?? false
-                PointMark(x: .value("x", x(s)), y: .value("y", s.averageContext))
-                    .symbol {
-                        Circle().fill(color(s.agent).opacity(dim ? 0.13 : 0.62))
-                            .overlay { Circle().strokeBorder(analysis.expanded == s.id ? Color.primary : Color(nsColor: .windowBackgroundColor), lineWidth: analysis.expanded == s.id ? 1.5 : 0.8) }
-                            .frame(width: radius(s)*2, height: radius(s)*2)
-                    }
-            }
-        }.chartXScale(domain: 0...xmax, range: .plotDimension(padding: 12)).chartYScale(domain: 0...maxY)
-        .chartXAxis(.hidden)
-        .chartYAxis {
-            AxisMarks(position: .trailing, values: yTicks.map(Double.init)) { axis in
-                AxisGridLine(); AxisValueLabel { if let y = axis.as(Double.self) { Text(context(y)).font(.system(size: 9)) } }
-            }
-        }
-        .chartBackground { proxy in
-            GeometryReader { geo in
-                if let plot = proxy.plotFrame, let cutoff = proxy.position(forY: threshold) {
-                    let rect = geo[plot]
-                    Rectangle().fill(shade(.longContext).opacity(0.06))
-                        .frame(width: rect.width, height: cutoff).position(x: rect.midX, y: rect.minY + cutoff / 2)
-                }
-            }.allowsHitTesting(false)
-        }
-        .chartOverlay { proxy in
-            GeometryReader { g in
-                if let f = proxy.plotFrame {
-                    let rect = g[f]
-                    ZStack(alignment: .topLeading) {
-                        note(locale.text("平均上下文超过 %@", limit)).padding(4).allowsHitTesting(false)
-                        ForEach(rows.reversed()) { s in
-                            if let pos = proxy.position(for: (x: x(s), y: s.averageContext)) {
-                                Button { analysis.openSession(s.id); scroll(.row(s.id)) } label: {
-                                    Circle().fill(.clear).contentShape(Circle()).frame(width: max(9, radius(s)*2), height: max(9, radius(s)*2))
-                                }.buttonStyle(.plain).usageHoverHelp(tip(s)).accessibilityLabel(tip(s)).position(pos)
-                            }
-                        }
-                        ForEach(Array(ticks.enumerated()), id: \.offset) { i, tick in
-                            if let px = proxy.position(forX: log10(Double(tick))) {
-                                Text(locale.text(xLabels[i])).font(.system(size: 9)).foregroundStyle(.secondary)
-                                    .fixedSize().position(x: min(rect.width - 13, max(16, px)), y: rect.height + 9)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        let labels = bubbleLabels(rows, proxy: proxy, rect: rect, x: x, radius: radius)
-                        ForEach(labels, id: \.0) { title, box in
-                            Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1)
-                                .padding(.horizontal, 3).background(Color(nsColor: .controlBackgroundColor).opacity(0.92), in: Capsule())
-                                .position(x: box.midX, y: box.midY).allowsHitTesting(false)
-                        }
-                    }.frame(width: rect.width, height: rect.height, alignment: .topLeading).offset(x: rect.minX, y: rect.minY)
-                }
-            }
-        }.frame(height: 189).padding(.bottom, 16).accessibilityLabel(locale.text("会话时长和平均上下文"))
-    }
-    private func bubbleLabels(_ rows: [UsageSessionSummary], proxy: ChartProxy, rect: CGRect,
-                              x: (UsageSessionSummary) -> Double, radius: (UsageSessionSummary) -> CGFloat) -> [(String, CGRect)] {
-        var labels: [(String, CGRect)] = []
-        let obstacles = rows.compactMap { s -> CGRect? in
-            let r = radius(s) + 2
-            guard r >= 7, let p = proxy.position(for: (x: x(s), y: s.averageContext)) else { return nil }
-            return CGRect(x: p.x-r, y: p.y-r, width: 2*r, height: 2*r)
-        }
-        let strong = rows.filter { s in analysis.cause.map { (s.byCause[$0]?.value(metric) ?? 0) >= s.amount.value(metric)*0.25 } ?? true }
-        for s in strong.prefix(4) {
-            let full = sessionTitle(s)
-            let title = full.count > 9 ? String(full.prefix(8)) + "…" : full
-            guard !labels.contains(where: { $0.0 == title }), let p = proxy.position(for: (x: x(s), y: s.averageContext)) else { continue }
-            let w = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10)]).width + 7
-            let gap = radius(s) + 3
-            let candidates = [
-                CGPoint(x: p.x + gap, y: p.y - 7), CGPoint(x: p.x - gap - w, y: p.y - 7),
-                CGPoint(x: p.x - w / 2, y: p.y - gap - 14), CGPoint(x: p.x - w / 2, y: p.y + gap)
-            ]
-            for origin in candidates {
-                let box = CGRect(origin: origin, size: CGSize(width: w, height: 14))
-                if CGRect(origin: .zero, size: rect.size).contains(box), !obstacles.contains(where: { $0.intersects(box) }), !labels.contains(where: { $0.1.intersects(box) }) {
-                    labels.append((title, box)); break
-                }
-            }
-        }
-        return labels
     }
     private var sketchWidth: CGFloat { narrow ? 56 : 84 }
     private var peakWidth: CGFloat { locale == .english ? 77 : 62 }
@@ -165,40 +80,59 @@ extension UsageDashboard {
         let font = NSFont.systemFont(ofSize: 11)
         return ceil(labels.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0) + 6
     }
+    private var sessionTitleWidth: CGFloat {
+        let requests: CGFloat = narrow ? 0 : locale == .english ? 51 : 38
+        let gaps: CGFloat = narrow ? 4 * 5 : 5 * 9
+        return max(1, columnWidth - 8 - 13 - gaps - requests - peakWidth - sketchWidth - valueWidth)
+    }
     private var tableHeader: some View {
         HStack(spacing: narrow ? 5 : 9) {
             Color.clear.frame(width: 13, height: 1)
-            note(locale.text("会话")).frame(maxWidth: .infinity, alignment: .leading)
+            note(locale.text("会话")).frame(width: sessionTitleWidth, alignment: .leading)
             note(locale.text("上下文变化")).frame(width: sketchWidth)
             if !narrow { note(locale.text("请求")).frame(width: locale == .english ? 51 : 38, alignment: .trailing) }
             note(locale.text("峰值上下文")).frame(width: peakWidth, alignment: .trailing)
             note(analysis.cause.map { locale.text("%@部分", causeName($0)) } ?? metricName).frame(width: valueWidth, alignment: .trailing)
         }.padding(.horizontal, 4)
     }
-    private func sessionRow(_ s: UsageSessionSummary, report: UsageAnalysisReport) -> some View {
+    private func sessionRow(_ s: UsageSessionSummary, report: DashboardReport, needsDate: Bool) -> some View {
         let opened = analysis.expanded == s.id
         let value = analysis.value(s)
         let shares = causeShares(s.byCause)
         let part = analysis.cause.map { locale.text("占本会话 %@", shares[$0, default: "0%"]) }
-            ?? AnalysisFormat.precisePercent(value, report.totals.amount.value(metric), locale: locale)
+            ?? AnalysisFormat.precisePercent(value, report.amount.value(metric), locale: locale)
         return VStack(alignment: .leading, spacing: 5) {
             Divider()
             Button { if opened { analysis.closeSession() } else { analysis.openSession(s.id) } } label: {
                 HStack(spacing: narrow ? 5 : 9) {
                     mark(s.agent)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(sessionTitle(s)).fontWeight(.semibold).lineLimit(2).help(sessionTitle(s))
-                        if s.dashboardTitle == nil {
-                            note(locale.text("实际用时 %@", duration(s.activeDuration)))
-                        } else {
-                            note(projectName(s.project) + " · " + stamp(s.start) + " · " + duration(s.activeDuration))
-                        }
-                        AnalysisFlow(spacing: 5) { ForEach(tags(s, shares: shares), id: \.0) { label, color in
-                            HStack(spacing: 3) { Circle().fill(color).frame(width: 5, height: 5); Text(label).font(.system(size: 10)) }
-                        } }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text(sessionTitle(s)).fontWeight(.semibold).lineLimit(1).help(sessionTitle(s))
+                        let project = projectName(s.project)
+                        let timing = stamp(s.start) + " · " + duration(s.activeDuration)
+                        let meta = project + " · " + timing
+                        let badges = tags(s, shares: shares)
+                        let description = ([meta] + badges.map(\.0)).joined(separator: " · ")
+                        let date = analysis.calendar.dateComponents([.month, .day], from: s.start)
+                        let shortDate = "\(date.month!)/\(date.day!)"
+                        SessionMetadataLine(width: sessionTitleWidth, tagCount: badges.count, needsDate: needsDate) {
+                            Text(project).lineLimit(1).truncationMode(.tail)
+                            Text("· " + timing).fixedSize()
+                            Text("· " + shortDate).fixedSize()
+                            ForEach(badges, id: \.0) { label, color in
+                                HStack(spacing: 2) {
+                                    Circle().fill(color).frame(width: 4, height: 4)
+                                    Text(label).lineLimit(1)
+                                }.fixedSize()
+                            }
+                            ForEach(badges.indices, id: \.self) { i in Text("+\(i + 1)").fixedSize() }
+                        }.font(.system(size: 10)).foregroundStyle(.secondary)
+                        .clipped().help(description).accessibilityElement(children: .ignore).accessibilityLabel(description)
+                    }.frame(width: sessionTitleWidth, alignment: .leading).clipped()
                     Group {
-                        if s.contextRequests > 0 { ContextCurve(points: sketch(s), threshold: analysis.threshold, ink: color(s.agent), hot: shade(.longContext), rebuild: shade(.cacheRebuild), locale: locale, small: true) }
+                        if s.contextRequests > 0 { UsageSparkline(values: s.contextSketch.map { Double($0) }, ceiling: 1_000_000, ink: color(s.agent),
+                                                 threshold: Double(analysis.threshold), hot: shade(.longContext))
+                                .accessibilityLabel(locale.text("上下文变化")) }
                         else { note("—") }
                     }.frame(width: sketchWidth, height: 26)
                     if !narrow { Text(s.requests.formatted()).frame(width: locale == .english ? 51 : 38, alignment: .trailing) }
@@ -206,31 +140,32 @@ extension UsageDashboard {
                         Text(sessionContext(s, Double(s.peakContext))); Text(locale.text("平均 %@", sessionContext(s, s.averageContext))).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                     }.frame(width: peakWidth, alignment: .trailing)
                     VStack(alignment: .trailing, spacing: 2) { Text(amount(value)); note(part).lineLimit(1) }.frame(width: valueWidth, alignment: .trailing)
-                }.padding(.horizontal, 4).contentShape(Rectangle())
+                }.frame(minHeight: 34).padding(.horizontal, 4).contentShape(Rectangle())
             }.buttonStyle(.plain)
+            .onHover { inside in analysis.projectHover.track(s, inside: inside) }
+            .onDisappear { analysis.projectHover.track(s, inside: false) }
             if opened {
-                if let d = analysis.detail { detail(d) }
-                else { note(locale.text(analysis.detailUnavailable ? "暂时无法读取会话日志" : "正在读取会话日志…")).padding(8) }
+                Group {
+                    if let d = analysis.detail { detail(d) }
+                    else { note(locale.text(analysis.detailUnavailable ? "暂时无法读取会话日志" : "正在读取会话日志…")).padding(8) }
+                }
+                .alignmentGuide(.detailStart) { _ in -5 }
+                .alignmentGuide(.detailEnd) { $0.height }
             }
-        }.background(opened ? tint : .clear).id(DashboardAnchor.row(s.id))
+        }.background(opened ? tint : .clear)
     }
     private func tags(_ s: UsageSessionSummary, shares: [UsageCause: String]) -> [(String, Color)] {
         var result: [(String, Color)] = []
         if s.kind == .subagent { result.append((causeName(.subagent), shade(.subagent))) }
-        if s.kind == .script { result.append((locale.text("脚本任务"), .secondary)) }
         let long = s.byCause[.longContext]?.value(metric) ?? 0
         if s.kind != .subagent && long >= 0.3 * s.amount.value(metric) {
             result.append((locale.text("超长上下文 %@", shares[.longContext, default: "0%"]), shade(.longContext)))
         }
         if s.cacheRebuilds >= 3 { result.append((locale.text("缓存重建 %lld 次", s.cacheRebuilds), shade(.cacheRebuild))) }
+        if s.kind == .script { result.append((locale.text("脚本任务"), .secondary)) }
         if s.compactions > 0 { result.append((locale.text("压缩 %lld 次", s.compactions), .secondary)) }
         if s.subagentsSpawned > 0 { result.append((locale.text("开了 %lld 个子代理", s.subagentsSpawned), .secondary)) }
         return result
-    }
-    private func sketch(_ s: UsageSessionSummary) -> [UsageSessionDetail.Point] {
-        s.contextSketch.enumerated().map { i, n in
-            var p = UsageSessionDetail.Point(); p.index = i+1; p.context = n; return p
-        }
     }
     private func detail(_ d: UsageSessionDetail) -> some View {
         let s = d.summary
@@ -239,7 +174,7 @@ extension UsageDashboard {
                      (locale.text("平均 / 峰值上下文"), sessionContext(s, s.averageContext) + " / " + sessionContext(s, Double(s.peakContext))), (locale.text("模型"), modelName(s.model))]
         return VStack(alignment: .leading, spacing: 8) {
             if !d.points.isEmpty {
-                ContextCurve(points: d.points, threshold: analysis.threshold, ink: color(s.agent), hot: shade(.longContext), rebuild: shade(.cacheRebuild), locale: locale, small: false, peak: s.peakContext)
+                ContextCurve(points: d.points, threshold: analysis.threshold, ink: color(s.agent), hot: shade(.longContext), rebuild: shade(.cacheRebuild), locale: locale, peak: s.peakContext)
                     .frame(height: 150)
                 AnalysisFlow {
                     curveKey(locale.text("上下文")) { Capsule().fill(color(s.agent)).frame(width: 14, height: 2) }
@@ -278,7 +213,7 @@ extension UsageDashboard {
             }
             Label(advice(s), systemImage: "lightbulb").font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
             SessionActions(session: s, locale: locale)
-        }.padding(8)
+        }.padding(8).frame(width: columnWidth, alignment: .leading)
     }
     private func curveKey<S: View>(_ title: String, @ViewBuilder symbol: () -> S) -> some View {
         HStack(spacing: 4) { symbol(); Text(title).font(.system(size: 11)).foregroundStyle(.primary) }
@@ -298,7 +233,11 @@ extension UsageDashboard {
             text += s.kind == .script ? locale.text("任务书里写清要改的文件和验收命令，能少走几轮。") :
                 locale.text("涨到 %@ 左右时%@，或者写下进度开新会话。", limit, locale.text(s.agent == .claude || s.agent == .codex ? "用 /compact 压缩" : "让 agent 压缩上下文"))
         } else { text += locale.text("上下文一直在 %@ 以内。", limit) }
-        if s.cacheRebuilds > 0 { text += locale.text("缓存重建 %lld 次，多是停下一阵后接着用；要离开较久，先写下进度，回来开新会话。", s.cacheRebuilds) }
+        if s.cacheRebuilds > 0 {
+            text += locale.text(s.agent == .claude
+                ? "缓存重建 %lld 次，多是停下一阵后接着用（Claude Code 默认 5 分钟）；要离开较久，先写下进度，回来开新会话。"
+                : "缓存重建 %lld 次，多是停下一阵后接着用；要离开较久，先写下进度，回来开新会话。", s.cacheRebuilds)
+        }
         return text
     }
 }
@@ -321,3 +260,67 @@ private struct SessionActions: View {
     }
 }
 
+
+private extension UsageSessionSummary {
+    var rowAnchor: DashboardAnchor { .row(id) }
+}
+
+/// Allocate space by priority, then render the chosen elements in reading order.
+private struct SessionMetadataLine: Layout {
+    let width: CGFloat
+    let tagCount: Int
+    let needsDate: Bool
+    private let gap: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: width, height: subviews[0].sizeThatFits(.unspecified).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        // Children are project, full timing, short date, tags, then +1 ... +N.
+        let tagStart = 3
+        func overflowIndex(_ visible: Int) -> Int? {
+            let hidden = tagCount - visible
+            return hidden > 0 ? tagStart + tagCount + hidden - 1 : nil
+        }
+        func overflowWidth(_ visible: Int) -> CGFloat {
+            overflowIndex(visible).map { gap + sizes[$0].width } ?? 0
+        }
+
+        var visible = 0
+        var tagWidth: CGFloat = 0
+        if tagCount > 0, sizes[tagStart].width <= width {
+            visible = 1
+            tagWidth = sizes[tagStart].width + gap
+        }
+        let available = max(0, width - tagWidth - overflowWidth(visible))
+        let fullProject = sizes[0].width
+        var timingIndex: Int?
+        if fullProject + gap + sizes[1].width <= available {
+            timingIndex = 1
+        } else if needsDate, sizes[2].width + gap <= available {
+            timingIndex = 2
+        }
+        let timingWidth = timingIndex.map { gap + sizes[$0].width } ?? 0
+        let projectWidth = min(fullProject, available - timingWidth)
+        let tagBudget = width - projectWidth - timingWidth
+        for index in visible..<tagCount {
+            let count = index + 1
+            tagWidth += gap + sizes[tagStart + index].width
+            if tagWidth > tagBudget { break }
+            if tagWidth + overflowWidth(count) <= tagBudget { visible = count }
+        }
+
+        let overflow = overflowIndex(visible)
+        var x = bounds.minX
+        for i in subviews.indices {
+            let fitsOverflow = i == overflow && x + sizes[i].width <= bounds.maxX
+            let shown = (i == 0 && projectWidth > 0) || i == timingIndex ||
+                (tagStart..<(tagStart + visible)).contains(i) || fitsOverflow
+            let size = CGSize(width: i == 0 ? projectWidth : sizes[i].width, height: sizes[i].height)
+            subviews[i].place(at: CGPoint(x: shown ? x : bounds.maxX + gap, y: bounds.minY), proposal: .init(size))
+            if shown { x += size.width + gap }
+        }
+    }
+}
