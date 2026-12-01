@@ -65,6 +65,9 @@ public struct UsageTokenTypes: Hashable, Sendable {
 
 public struct UsageTotals: Hashable, Sendable {
     public var amount = UsageAmount()
+    /// Requests whose log supplied only a total, and their token/cost contribution.
+    public var requestsWithoutDetails = 0
+    public var amountWithoutDetails = UsageAmount()
     public var tokenTypes = UsageTokenTypes()
     public var sessions = 0
     public var requests = 0
@@ -127,6 +130,10 @@ public struct UsageSessionSummary: Identifiable, Hashable, Sendable {
     /// Stable id, e.g. the log file path.
     public var id = ""
     public var agent: Agent = .codex
+    public var workingDirectory: String?
+    public var parentSessionID: String?
+    /// First request in the complete session, including requests before the selected interval.
+    public var openingContext: Int?
     public var kind: UsageSessionKind = .main
     /// Claude Code custom/auto title, Codex thread name; nil → UI falls back to project and time.
     public var title: String?
@@ -200,6 +207,7 @@ public struct QuotaCycleRecord: Hashable, Codable, Sendable {
     public var start: Date?
     /// Reset time.
     public var end = Date(timeIntervalSince1970: 0)
+    public var group: String?
     public var peakUsedPercent: Double = 0
     /// First reading at or above 99.5 %.
     public var reachedLimitAt: Date?

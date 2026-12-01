@@ -43,11 +43,61 @@ public struct QuotaLedger: Codable, Sendable {
     private var resetDates: [CalendarReset]?
     private var seededThrough: [String: Date] = [:]
 
+    // Optional storage keeps synthesized decodeIfPresent compatibility with old quota.json files.
+    private struct CycleScope: Codable, Hashable {
+        let agent: Agent
+        let account, group: String
+        let period: QuotaPeriod
+    }
+    private var cycleHistory: [CycleScope: [QuotaCycleRecord]]?
+
+    public func quotaCycles() -> [QuotaCycleRecord] {
+        guard let cycleHistory else { return [] }
+        return cycleHistory.flatMap { scope, records in
+            readings[scope.agent]?.account == scope.account ? records : []
+        }.sorted { ($0.end, $0.agent.rawValue, $0.group ?? "", $0.period.rawValue) <
+            ($1.end, $1.agent.rawValue, $1.group ?? "", $1.period.rawValue) }
+    }
+
+    private mutating func recordCycles(_ reading: QuotaReading, now: Date) {
+        if cycleHistory == nil { cycleHistory = [:] }
+        for group in reading.groups {
+            for (period, window) in group.windows {
+                guard let end = window.resetAt, reading.capturedAt <= end else { continue }
+                let scope = CycleScope(agent: reading.agent, account: reading.account, group: group.id, period: period)
+                var history = cycleHistory?[scope] ?? []
+                if history.last?.end != end {
+                    let previousEnd = history.last?.end
+                    if !history.isEmpty { history[history.count - 1].current = false }
+                    var cycle = QuotaCycleRecord()
+                    cycle.agent = reading.agent
+                    cycle.group = group.id
+                    cycle.period = period
+                    cycle.start = previousEnd.flatMap { $0 <= reading.capturedAt ? $0 : nil }
+                    cycle.end = end
+                    cycle.current = true
+                    history.append(cycle)
+                }
+                let i = history.count - 1
+                history[i].peakUsedPercent = max(history[i].peakUsedPercent, window.used)
+                if window.used >= 99.5 && history[i].reachedLimitAt == nil { history[i].reachedLimitAt = reading.capturedAt }
+                cycleHistory?[scope] = history
+            }
+        }
+        let cutoff = now.addingTimeInterval(-26 * 7 * 86400)
+        for key in Array(cycleHistory?.keys ?? [:].keys) {
+            cycleHistory?[key]?.removeAll { $0.end < cutoff }
+            if cycleHistory?[key]?.isEmpty == true { cycleHistory?[key] = nil }
+        }
+    }
+
     public init() {}
 
     public mutating func record(_ reading: QuotaReading, now: Date) -> [UsageNotice] {
         let previous = readings[reading.agent]
         if let previous, previous.capturedAt >= reading.capturedAt { return [] }
+        if let previous, cycleHistory == nil { recordCycles(previous, now: now) }
+        recordCycles(reading, now: now)
         readings[reading.agent] = reading
         guard let previous, sameSource(previous, reading) else {
             datedResetBaselines?[reading.agent] = nil
@@ -73,6 +123,10 @@ public struct QuotaLedger: Codable, Sendable {
 
     public mutating func seed(_ history: [QuotaReading], now: Date) {
         let sorted = history.sorted { $0.capturedAt < $1.capturedAt }
+        let initializeCycles = cycleHistory == nil
+        for reading in sorted where initializeCycles || reading.capturedAt > (readings[reading.agent]?.capturedAt ?? .distantPast) {
+            recordCycles(reading, now: now)
+        }
         for (previous, current) in zip(sorted, sorted.dropFirst()) where sameSource(previous, current) {
             let key = scope(current)
             guard current.capturedAt > (seededThrough[key] ?? .distantPast) else { continue }

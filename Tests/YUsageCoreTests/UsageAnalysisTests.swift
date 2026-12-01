@@ -1,0 +1,319 @@
+import Foundation
+import SQLite3
+import XCTest
+@testable import YUsageCore
+
+final class UsageAnalysisTests: XCTestCase {
+    private var utc: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        return cal
+    }
+
+    private func day(_ number: Int) -> Date {
+        utc.date(from: DateComponents(year: 2024, month: 5, day: number))!
+    }
+
+    private func folder() throws -> URL {
+        let tmp = ProcessInfo.processInfo.environment["TMPDIR"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory
+        let home = tmp.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: home) }
+        return home
+    }
+
+    private func write(_ content: String, to file: URL) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(content.utf8).write(to: file)
+    }
+
+    private func fixture(_ home: URL, _ name: String, _ path: String) throws {
+        let file = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: nil, subdirectory: "Fixtures/dashboard"))
+        try write(try String(contentsOf: file, encoding: .utf8)
+            .replacingOccurrences(of: "__MAIN__", with: home.appending(path: "checkout/pkg").path)
+            .replacingOccurrences(of: "__TREE__", with: home.appending(path: "linked/pkg").path), to: home.appending(path: path))
+    }
+
+    private func setup(_ home: URL) throws -> (DailyTokenIndex, UsageAnalysisService) {
+        try write("[remote \"origin\"]\n url = git@example.test:org/Repo.git\n", to: home.appending(path: "checkout/.git/config"))
+        try write("../..\n", to: home.appending(path: "checkout/.git/worktrees/topic/commondir"))
+        try write("gitdir: ../checkout/.git/worktrees/topic\n", to: home.appending(path: "linked/.git"))
+        try fixture(home, "codex.jsonl", ".codex/sessions/rollout-main.jsonl")
+        try fixture(home, "claude.jsonl", ".claude/projects/m/parent.jsonl")
+        try fixture(home, "child.jsonl", ".claude/projects/m/parent/subagents/child.jsonl")
+        try write("{\"id\":\"thread-1\",\"thread_name\":\"Script\"}\n", to: home.appending(path: ".codex/session_index.jsonl"))
+        try fixture(home, "antigravity.jsonl", ".gemini/antigravity-cli/brain/a/.system_generated/logs/transcript.jsonl")
+        try fixture(home, "kimi.jsonl", ".kimi/sessions/a/wire.jsonl")
+        let encoded = home.appending(path: "checkout/pkg").path.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        try fixture(home, "grok.json", ".grok/sessions/\(encoded)/g/usage.json")
+        let index = DailyTokenIndex(directory: home.appending(path: "index"), home: home, environment: [:])
+        return (index, UsageAnalysisService(index: index, files: UsageFiles(directory: home)))
+    }
+
+    private func query() -> UsageAnalysisQuery {
+        var q = UsageAnalysisQuery()
+        q.calendar = utc
+        q.interval = DateInterval(start: day(5), end: day(9))
+        q.longContextThreshold = 100_000
+        return q
+    }
+
+    func testLogsMetadataDedupAmountsAndDetails() async throws {
+        let home = try folder(), (index, service) = try setup(home)
+        let snap = try await index.refresh { _ in }
+        XCTAssertEqual(snap.unreadable, 0)
+        let report = try await service.analysis(query())
+        XCTAssertEqual(report.totals.requests, 10)
+        XCTAssertEqual(report.totals.sessions, 6)
+        XCTAssertEqual(report.totals.requestsWithoutDetails, 1)
+        XCTAssertEqual(report.totals.amountWithoutDetails.tokens, 4)
+        XCTAssertEqual(report.totals.amount.tokens - report.totals.amount.pricedTokens, 4 + 48 + 14)
+        XCTAssertEqual(report.totals.amount.tokens, snap.days.values.flatMap(\.values).reduce(0,+))
+        XCTAssertEqual(report.causes[.cacheRebuild]?.tokens, 200_011)
+        XCTAssertEqual(report.causes[.longContext]?.tokens, 200_017)
+        XCTAssertEqual(report.causes[.subagent]?.tokens, 250_040 + 250_002)
+        XCTAssertEqual(report.totals.longContextSessions, 2)
+        let codex = try XCTUnwrap(report.sessions.first { $0.agent == .codex })
+        XCTAssertEqual(codex.kind, .script)
+        XCTAssertEqual(codex.title, "Script")
+        XCTAssertEqual(codex.model, "gpt-6.2-sol")
+        XCTAssertEqual(codex.firstOverThreshold, 2)
+        XCTAssertEqual(codex.compactions, 2)
+        XCTAssertEqual(codex.resumeCommand, "codex resume thread-1")
+        XCTAssertEqual(codex.contextSketch, [100_000,200_001,100_000,4])
+        let detail = try await service.sessionDetail(id: codex.id, threshold: 100_000)
+        XCTAssertEqual(detail?.summary, codex)
+        XCTAssertEqual(detail?.points.filter(\.cacheRebuild).map(\.index), [2])
+        let main = try XCTUnwrap(report.sessions.first { $0.title == "Chosen" })
+        XCTAssertEqual(main.start, day(4).addingTimeInterval(12*3600))
+        XCTAssertEqual(main.resumeCommand, "claude --resume parent")
+        XCTAssertEqual(main.subagentsSpawned, 1)
+        let child = try XCTUnwrap(report.sessions.first { $0.kind == .subagent })
+        XCTAssertEqual(child.parentSessionID, "parent")
+        XCTAssertNil(child.resumeCommand)
+        XCTAssertEqual(child.requests, 2)
+        XCTAssertEqual(child.cacheRebuilds, 1)
+        XCTAssertEqual(report.projects.first?.project, "Repo")
+        XCTAssertEqual(report.projects.first?.worktrees, 2)
+        let db = try SQL(home.appending(path: "index/daily-tokens.sqlite"))
+        var values: [String: [Int]] = [:]
+        try db.run("SELECT key,input,read,write,output FROM requests") { r in
+            values[SQL.text(r,0)] = (1...4).map { Int(sqlite3_column_int64(r,Int32($0))) }
+        }
+        XCTAssertEqual(values["r1"], [10_000,90_000,0,10])
+        XCTAssertEqual(values["r2"], [99001,1000,100000,10])
+        XCTAssertEqual(values["g/1"], [28,10,2,8])
+        XCTAssertEqual(values["a/1"], [10,20,3,4])
+        XCTAssertEqual(values["k"], [2,3,4,5])
+    }
+
+    func testFacetScopesBinsComparisonAndLocalBuckets() async throws {
+        let (index, service) = try setup(try folder())
+        _ = try await index.refresh { _ in }
+        var q = query()
+        q.previous = DateInterval(start: day(1), end: day(5))
+        let all = try await service.analysis(q)
+        XCTAssertEqual(all.buckets.map(\.start), (5..<9).map(day))
+        XCTAssertEqual(all.buckets.map(\.sessions), [1,6,1,0])
+        XCTAssertEqual(all.previousBuckets.count, 4)
+        XCTAssertFalse(all.previousComplete)
+        XCTAssertEqual(all.totals.activeDays, 3)
+        XCTAssertEqual(all.contextBins.map(\.lower), [0,50000,100000,200000,400000,600000])
+        XCTAssertEqual(all.rhythm.count, 7)
+        XCTAssertEqual(all.rhythm[6][23].tokens, 100010)
+        XCTAssertEqual(all.rhythm[0][1].tokens, 200011)
+        q.unit = .week
+        q.agent = .codex
+        q.model = "gpt-6.2-sol"
+        q.project = "Repo"
+        q.previous = DateInterval(start: day(6), end: day(7))
+        let filtered = try await service.analysis(q)
+        XCTAssertEqual(filtered.buckets.map(\.start), [utc.date(byAdding: .day, value: -6, to: day(5))!,day(6)])
+        XCTAssertEqual(filtered.totals.requests, 3)
+        XCTAssertEqual(filtered.previousTotals?.requests, 2)
+        XCTAssertTrue(filtered.previousComplete)
+        XCTAssertEqual(filtered.agents.first { $0.agent == .codex }?.models.map(\.model), ["gpt-6.2-sol","codex-auto-review"])
+        XCTAssertEqual(filtered.agents.first { $0.agent == .claude }?.models, [])
+        XCTAssertEqual(filtered.agents.first { $0.agent == .codex }?.previous, filtered.previousTotals?.amount)
+        q.model = nil
+        q.project = ""
+        let none = try await service.analysis(q)
+        XCTAssertEqual(none.totals.requests, 0)
+        XCTAssertEqual(none.projects.map(\.project), ["Repo"])
+        XCTAssertEqual(none.agents.first { $0.agent == .antigravity }?.amount.tokens, 37)
+        q.agent = nil
+        let absent = try await service.analysis(q)
+        XCTAssertEqual(absent.totals.requests, 2)
+        q.project = nil
+        q.calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        q.unit = .day
+        let pacific = try await service.analysis(q)
+        XCTAssertEqual(pacific.rhythm[6][18].tokens, 200011)
+    }
+
+    func testAppendKeepsModelAndRenamedThreadAndWholeSessionBounds() async throws {
+        let home = try folder(), (index, service) = try setup(home)
+        _ = try await index.refresh { _ in }
+        let file = home.appending(path: ".codex/sessions/rollout-main.jsonl")
+        func append(_ data: String, _ url: URL) throws {
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data(data.utf8))
+        }
+        try append("""
+            {"type":"token_usage_record","timestamp":"2024-05-07T00:01:00Z","payload":{"response_id":"r5","usage":{"total_tokens":12}}}
+            {"type":"event_msg","timestamp":"2024-05-08T00:00:00Z","payload":{"type":"task_complete"}}
+
+            """, file)
+        try append(#"{"id":"thread-1","thread_name":"Renamed"}"#, home.appending(path: ".codex/session_index.jsonl"))
+        let sub = """
+            {"type":"session_meta","timestamp":"2024-05-06T00:00:00Z","payload":{"id":"child","source":{"subagent":{"thread_spawn":{"parent_thread_id":"thread-1"}}},"thread_source":"subagent"}}
+            {"type":"token_usage_record","timestamp":"2024-05-06T01:00:00Z","payload":{"response_id":"c2","usage":{"total_tokens":1}}}
+            """
+        try write(sub, to: home.appending(path: ".codex/sessions/rollout-child.jsonl"))
+        _ = try await index.refresh { _ in }
+        var q = query()
+        q.model = "codex-auto-review"
+        q.interval = DateInterval(start: day(7).addingTimeInterval(30), duration: 120)
+        let filtered = try await service.analysis(q)
+        let session = try XCTUnwrap(filtered.sessions.first)
+        XCTAssertEqual(session.requests, 1)
+        XCTAssertEqual(session.title, "Renamed")
+        XCTAssertEqual(session.start, day(5).addingTimeInterval(22*3600))
+        XCTAssertEqual(session.end, day(8))
+        let all = try await service.analysis(query())
+        let child = try XCTUnwrap(all.sessions.first { $0.agent == .codex && $0.kind == .subagent })
+        XCTAssertEqual(child.parentSessionID, "thread-1")
+        XCTAssertNil(child.resumeCommand)
+        let titles = home.appending(path: ".codex/session_index.jsonl")
+        try write("{\"id\":\"thread-1\",\"thread_name\":\"Rewritten\"}\n" + String(repeating: " ", count: 256), to: titles)
+        _ = try await index.refresh { _ in }
+        let renamed = try await service.analysis(q)
+        XCTAssertEqual(renamed.sessions.first?.title, "Rewritten")
+    }
+
+    func testThresholdInsideSpanAndDetailSampling() async throws {
+        let home = try folder(), directory = home.appending(path: "index")
+        let file = home.appending(path: ".claude/projects/a/long.jsonl")
+        var json = ""
+        for i in 1...501 {
+            let input = i == 252 ? 80_010 : 1
+            let read = i == 251 || i == 252 ? 0 : 80_000 + i
+            json += """
+                {"type":"assistant","timestamp":"2024-05-06T00:00:00Z","message":{"id":"m\(String(format: "%04d", i))","usage":{"input_tokens":\(input),"cache_read_input_tokens":\(read),"output_tokens":2}}}
+
+                """
+        }
+        try write(json, to: file)
+        let index = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        let service = UsageAnalysisService(index: index, files: UsageFiles(directory: home))
+        var q = query()
+        q.longContextThreshold = 80_200
+        let report = try await service.analysis(q)
+        let session = try XCTUnwrap(report.sessions.first)
+        XCTAssertEqual(session.firstOverThreshold, 200)
+        XCTAssertEqual(session.compactions, 1)
+        XCTAssertEqual(session.contextSketch.count, 48)
+        XCTAssertEqual(session.contextSketch.last, 80_502)
+        let detail = try await service.sessionDetail(id: session.id, threshold: q.longContextThreshold)
+        XCTAssertEqual(detail?.summary, session)
+        XCTAssertEqual(detail?.points.count, 400)
+        XCTAssertEqual(detail?.points.filter(\.compaction).map(\.index), [251])
+        XCTAssertEqual(detail?.points.filter(\.cacheRebuild).map(\.index), [252])
+    }
+
+    func testReportDuringFirstRefreshAndStoredQuotaHistory() async throws {
+        let home = try folder(), (index, service) = try setup(home)
+        let q = query()
+        _ = try await index.refresh { snapshot in
+            if snapshot.indexed == 0 {
+                do {
+                    let partial = try await service.analysis(q)
+                    XCTAssertEqual(partial.indexing, [.codex, .claude, .kimi, .antigravity, .grok])
+                    XCTAssertEqual(partial.buckets.count, 4)
+                } catch { XCTFail("Partial report: \(error)") }
+            }
+        }
+        let complete = try await service.analysis(q)
+        XCTAssertTrue(complete.indexing.isEmpty)
+        XCTAssertEqual(Set(complete.agents.map(\.agent)), Set(Agent.allCases))
+        try fixture(home, "claude.jsonl", ".claude/projects/m/another.jsonl")
+        _ = try await index.refresh { snapshot in
+            if snapshot.indexed == 0 {
+                let subsequent = try? await service.analysis(q)
+                XCTAssertEqual(subsequent?.indexing, [])
+            }
+        }
+        let missing = try await service.quotaCycles()
+        XCTAssertTrue(missing.isEmpty)
+        var ledger = QuotaLedger()
+        let window = try XCTUnwrap(QuotaWindow(used: 99.5, resetAt: day(9)))
+        let reading = QuotaReading(agent: .codex, account: "local", source: .codexAppServer, capturedAt: day(6),
+                                   groups: [.init(id: "general", name: "General", windows: [.week: window])])
+        _ = ledger.record(reading, now: day(6))
+        try JSONEncoder().encode(ledger).write(to: home.appending(path: "quota.json"))
+        let cycles = try await service.quotaCycles()
+        XCTAssertEqual(cycles, ledger.quotaCycles())
+        XCTAssertEqual(cycles.first?.reachedLimitAt, day(6))
+    }
+
+    func testV3AndV4AreRebuilt() async throws {
+        for version in [3,4] {
+            let home = try folder(), (index, service) = try setup(home)
+            let dir = home.appending(path: "index")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let db = try SQL(dir.appending(path: "daily-tokens.sqlite"), write: true)
+            try db.run("CREATE TABLE samples(file_id INTEGER,key TEXT,stamp REAL,tokens INTEGER,provisional INTEGER)")
+            try db.run("INSERT INTO samples VALUES(1,'obsolete',1,999,0)")
+            try db.run("CREATE TABLE sources(id INTEGER,path TEXT,agent TEXT)")
+            if version == 4 {
+                try db.run("CREATE TABLE token_sample_details(obsolete INT)")
+                try db.run("CREATE TABLE token_turn_models(obsolete INT)")
+            }
+            try db.run("PRAGMA user_version=\(version)")
+            _ = try await index.refresh { _ in }
+            try db.run("PRAGMA user_version") { XCTAssertEqual(sqlite3_column_int($0,0), 5) }
+            try db.run("SELECT count(*) FROM sqlite_master WHERE name IN ('token_sample_details','token_turn_models')") {
+                XCTAssertEqual(sqlite3_column_int($0,0), 0)
+            }
+            let report = try await service.analysis(query())
+            XCTAssertEqual(report.totals.requests, 10)
+        }
+    }
+
+    func testDatabaseAgentDetailsAndUnknownPrices() async throws {
+        let home = try folder()
+        let cursor = home.appending(path: "Library/Application Support/Cursor/User/globalStorage/state.vscdb")
+        try write("", to: cursor)
+        let c = try SQL(cursor, write: true)
+        try c.run("CREATE TABLE cursorDiskKV(key TEXT,value TEXT)")
+        try c.run("""
+            INSERT INTO cursorDiskKV VALUES('bubbleId:m','{"type":2,"bubbleId":"m","createdAt":"2024-05-06T00:00:00Z",
+            "modelInfo":{"modelName":"auto"},"tokenCount":{"inputTokens":10,"cacheReadTokens":4,"outputTokens":3}}')
+            """)
+        let opencode = home.appending(path: ".local/share/opencode/opencode.db")
+        try write("", to: opencode)
+        let o = try SQL(opencode, write: true)
+        try o.run("CREATE TABLE message(id TEXT,time_created INTEGER,data TEXT)")
+        try o.run("""
+            INSERT INTO message VALUES('o',1714953600000,'{"role":"assistant","modelID":"gpt-6.2-sol",
+            "tokens":{"input":1,"reasoning":2,"output":3,"cache":{"read":4,"write":5}}}')
+            """)
+        let index = DailyTokenIndex(directory: home.appending(path: "index"), home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        let service = UsageAnalysisService(index: index, files: UsageFiles(directory: home))
+        let report = try await service.analysis(query())
+        XCTAssertEqual(report.totals.amount.pricedTokens, 15)
+        XCTAssertEqual(report.totals.tokenTypes.uncachedInput.tokens, 7)
+        XCTAssertEqual(report.totals.tokenTypes.cacheRead.tokens, 8)
+        XCTAssertEqual(report.totals.tokenTypes.cacheWrite.tokens, 5)
+        XCTAssertEqual(report.totals.tokenTypes.output.tokens, 8)
+        XCTAssertEqual(report.totals.amount.cost, (2 + 4*0.1 + 5*2.5 + 5*10)/1e6, accuracy: 1e-12)
+        XCTAssertNil(ModelPrices.price(for: "codex-auto-review"))
+        XCTAssertNil(ModelPrices.price(for: "auto"))
+        XCTAssertEqual(ModelPrices.price(for: "claude-opus-5-5-20261001")?.input, 4)
+        XCTAssertEqual(ModelPrices.price(for: "gemini-4-neon-high")?.cacheRead, 0.15)
+    }
+}

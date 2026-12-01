@@ -1,0 +1,1 @@
+{"sessionId":"g","turns":[{"turnNumber":1,"endedAt":"2024-05-06T03:00:00Z","inputTokens":40,"outputTokens":8,"cachedReadTokens":10,"cacheCreationTokens":2,"reasoningTokens":3,"totalTokens":48,"primaryModelId":"grok-4.7-build"}]}
