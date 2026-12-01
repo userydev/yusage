@@ -14,6 +14,15 @@ public enum CuratedResetFeed {
 
     static func cleanAuthor(_ text: String) -> String { String(cleanText(text).prefix(40)) }
 
+    static func isMirror(_ url: URL, for agent: Agent) -> Bool {
+        if url.host == "bsky.app" { return ResetPostParser.origin(url, agent: agent) != nil }
+        guard agent == .antigravity, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.host == "geminireset.com", parts.user == nil, parts.password == nil,
+              parts.port == nil, parts.query == nil else { return false }
+        return parts.percentEncodedPath.range(of: #"^/resets/[A-Za-z0-9_-]+/?$"#, options: .regularExpression) != nil
+            || (parts.percentEncodedPath == "/history/" && parts.fragment?.hasPrefix("e-") == true)
+    }
+
     public struct Validation {
         public let leads: [PublicCreditLead]
         public let diagnostics: [String]
@@ -85,11 +94,13 @@ public enum CuratedResetFeed {
         let aliases: [URL]?
         let author, quote: String?
 
-        func canonical(_ url: URL) throws -> URL {
+        func canonical(_ url: URL, mirrorOnly: Bool = false) throws -> URL {
             guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { throw Invalid("URL 无效") }
             parts.host = parts.host?.lowercased()
             parts.scheme = parts.scheme?.lowercased()
             guard let canonical = parts.url else { throw Invalid("URL 无效") }
+            if CuratedResetFeed.isMirror(canonical, for: agent) { return canonical }
+            guard !mirrorOnly else { throw Invalid("别名必须是该 Agent 的 Bluesky 镜像或 GeminiReset 事件链接") }
             if let original = ResetPostParser.origin(canonical, agent: agent) { return original.url }
             guard CreditAnnouncement.allows(canonical, for: agent) else { throw Invalid("原帖或别名不在 \(agent.name) 白名单中") }
             return canonical.standardized
@@ -112,13 +123,7 @@ public enum CuratedResetFeed {
             let url = try canonical(sourceURL)
             guard ResetPostParser.validPostTime(url, published: published) else { throw Invalid("雪花 ID 与 publishedAt 相差至少 2 秒") }
             let handle = ResetPostParser.origin(url, agent: agent)?.author ?? (author ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "@"))
-            let aliases = try (aliases ?? []).map(canonical)
-            guard aliases.allSatisfy({ ResetPostParser.validPostTime($0, published: published, alias: true) }) else {
-                throw Invalid("X 别名的雪花 ID 或发布时间无效")
-            }
-            guard Set(([url] + aliases).filter { $0.host == "x.com" }.map(\.lastPathComponent)).count <= 1 else {
-                throw Invalid("不同 X 原帖不能合并")
-            }
+            let aliases = try (aliases ?? []).map { try canonical($0, mirrorOnly: true) }
             return PublicCreditLead(source: .curated, sourceURL: url, author: CuratedResetFeed.cleanAuthor(handle), publishedAt: published, stage: stage,
                 scope: scope?.displayText, deliveryAt: effective, timing: nil, mirrorSignature: nil, legacyID: nil,
                 agent: agent, category: category, quote: quote, approximate: approximate, timeZone: zone,

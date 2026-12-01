@@ -135,17 +135,8 @@ public struct CreditAnnouncement: Codable, Identifiable, Sendable {
         case .grok: ["x.ai", "docs.x.ai", "grok.com"]
         case .opencode: ["opencode.ai"]
         case .kimi: ["kimi.com", "moonshot.ai"]
-        case .copilot: ["github.com", "github.blog"]
+        case .copilot: ["github.blog", "docs.github.com"]
         case .deepseek: ["deepseek.com"]
-        }
-        if agent == .copilot, sourceURL.host == "github.com" {
-            // Check the encoded path before normalization, including navigation components.
-            guard let path = URLComponents(url: sourceURL, resolvingAgainstBaseURL: false)?.percentEncodedPath,
-                  path.hasPrefix("/github/"), path.count > "/github/".count,
-                  path.split(separator: "/").allSatisfy({ component in
-                      guard let decoded = component.removingPercentEncoding else { return false }
-                      return decoded != "." && decoded != ".." && !decoded.contains("/") && !decoded.contains("\\")
-                  }) else { return false }
         }
         return sourceURL.scheme == "https" && hosts.contains(sourceURL.host ?? "")
             && sourceURL.user == nil && sourceURL.password == nil && sourceURL.query == nil && sourceURL.port == nil
@@ -289,9 +280,10 @@ public struct CreditLedger: Codable, Sendable {
     private struct CuratedBinding: Codable, Sendable {
         let agent: Agent
         let original: URL
-        var aliases: Set<URL>
+        let aliases: Set<URL>
     }
     private var curatedBindings: [String: CuratedBinding]?
+    private var withdrawnURLs: [URL: Date]?
     private var seenGrants: [String: Date] = [:]
     private var seenAnnouncements: [String: Date] = [:]
     private var pastExpirations: Set<CalendarCreditExpiration>?
@@ -412,21 +404,15 @@ public struct CreditLedger: Codable, Sendable {
     private mutating func boundLead(_ incoming: PublicCreditLead) -> PublicCreditLead? {
         guard let id = incoming.curatedID else { return incoming }
         migrateBindingsIfNeeded()
-        var binding = curatedBindings?[id] ?? CuratedBinding(agent: incoming.agent, original: incoming.sourceURL, aliases: [])
-        guard binding.agent == incoming.agent else { return nil }
-        let knownAlias = binding.aliases.contains(incoming.sourceURL)
-        guard binding.original == incoming.sourceURL || (incoming.retraction != nil && knownAlias) else { return nil }
-        var lead = incoming
-        if lead.retraction != nil {
-            // A withdrawal cannot introduce a relationship to a previously unrelated post.
-            lead.sourceURL = binding.original
-            lead.aliases = Array(binding.aliases.subtracting([binding.original]))
-        } else {
-            let aliases = binding.aliases.union(lead.urls)
-            guard Set(aliases.filter { $0.host == "x.com" }.map(\.lastPathComponent)).count <= 1 else { return nil }
-            binding.aliases = aliases
-        }
+        let binding = curatedBindings?[id] ?? CuratedBinding(agent: incoming.agent, original: incoming.sourceURL,
+                                                             aliases: Set(incoming.aliases ?? []))
+        let mirrors = binding.aliases.filter { CuratedResetFeed.isMirror($0, for: binding.agent) }
+        guard binding.agent == incoming.agent, binding.original == incoming.sourceURL ||
+                (incoming.retraction != nil && mirrors.contains(incoming.sourceURL)) else { return nil }
         curatedBindings?[id] = binding
+        var lead = incoming
+        lead.sourceURL = binding.original
+        lead.aliases = mirrors.isEmpty ? nil : mirrors.sorted { $0.absoluteString < $1.absoluteString }
         return lead
     }
 
@@ -458,8 +444,7 @@ public struct CreditLedger: Codable, Sendable {
 
     public mutating func record(_ leads: [PublicCreditLead], now: Date,
                                 successfulSources: Set<PublicResetSource>? = nil) -> PublicRecordResult {
-        // These five sources were polled by the release that persisted publicBaselineAt.
-        let previous = baselineSources ?? (publicBaselineAt == nil ? [] : [.tibo, .tiboMirror, .claudeDevs, .geminiReset, .curated])
+        let previous = baselineSources ?? []
         let successes = successfulSources ?? Set(leads.map(\.source))
         let firstSources = successes.subtracting(previous)
         baselineSources = previous.union(successes)
@@ -468,11 +453,28 @@ public struct CreditLedger: Codable, Sendable {
         seenAnnouncements = seenAnnouncements.filter { $0.value >= cutoff }
         var added: Set<String> = []
         var withdrawn: [String] = []
-        // Apply corrections after all automatic copies, irrespective of HTTP completion order.
-        let originals = (leads + activity.compactMap(\.publication)).filter { $0.isOriginalLink && $0.publishedAt <= now }
-        for incoming in leads.filter({ $0.source != .curated }) + leads.filter({ $0.source == .curated }) {
-            guard incoming.publishedAt <= now, let lead = boundLead(incoming) else { continue }
+        if withdrawnURLs == nil {
+            // Carry existing withdrawals into the new index when upgrading a saved ledger.
+            withdrawnURLs = [:]
+            for row in activity where row.retraction != nil {
+                for url in row.publication?.urls ?? [] { withdrawnURLs?[url] = now }
+            }
+        }
+        withdrawnURLs = withdrawnURLs?.filter { $0.value >= cutoff }
+        let eligible = leads.filter { $0.publishedAt <= now }
+        let automatic = eligible.filter { $0.source != .curated }
+        let curated = eligible.filter { $0.source == .curated }.compactMap { boundLead($0) }
+        let withdrawals = curated.filter { $0.retraction != nil }
+        let originals = (eligible + activity.compactMap(\.publication)).filter { $0.isOriginalLink && $0.publishedAt <= now }
+        for lead in withdrawals + automatic + curated.filter({ $0.retraction == nil }) {
+            if lead.retraction == nil && lead.urls.contains(where: { withdrawnURLs?[$0] != nil }) { continue }
             let matches = matchingNotices(for: lead, originals: originals)
+            if lead.retraction != nil {
+                for url in lead.urls { withdrawnURLs?[url] = now }
+                for row in matches {
+                    for url in row.publication?.urls ?? [] { withdrawnURLs?[url] = now }
+                }
+            }
             let timely = lead.isTimely(at: now)
             guard timely || lead.source == .curated && (!matches.isEmpty || lead.retraction != nil) else { continue }
             let keys = lead.identityKeys
@@ -519,9 +521,12 @@ public struct CreditLedger: Codable, Sendable {
                                   withdrawn: withdrawn)
     }
 
-    public func messages(at now: Date) -> [UsageNotice] {
+    public func messages(at now: Date, unreadOnly: Bool = false, agent: Agent? = nil) -> [UsageNotice] {
         let cutoff = now.addingTimeInterval(-90 * 86_400)
-        let rows = activity.filter { $0.category != nil && $0.messageDate(at: now) >= cutoff }
+        let rows = activity.filter {
+            $0.category != nil && $0.messageDate(at: now) >= cutoff && (!unreadOnly || isUnread($0.id))
+                && (agent == nil || $0.agent == agent)
+        }
         return Array(rows.sorted {
             let a = $0.schedule(at: now) == .upcoming, b = $1.schedule(at: now) == .upcoming
             if a != b { return a }
@@ -543,12 +548,18 @@ public struct CreditLedger: Codable, Sendable {
         trim(at: now)
     }
 
-    private mutating func trim(at now: Date) {
+    public func hasExpiredUnread(at now: Date) -> Bool {
+        let cutoff = now.addingTimeInterval(-90 * 86_400)
+        return activity.contains { isUnread($0.id) && $0.messageDate(at: now) < cutoff }
+    }
+
+    public mutating func trim(at now: Date) {
         migrateBindingsIfNeeded()
         let cutoff = now.addingTimeInterval(-90 * 86_400)
         let ordered = activity.filter { $0.category != nil }.sorted {
             ($0.publishedAt ?? $0.observedAt) > ($1.publishedAt ?? $1.observedAt)
         }
+        unread.subtract(ordered.lazy.filter { $0.messageDate(at: now) < cutoff }.map(\.id))
         let protected = Set(ordered.filter { item in
             if isUnread(item.id) { return true }
             if case let .grant(_, expiresAt) = item.details, let expiresAt, expiresAt > now { return true }

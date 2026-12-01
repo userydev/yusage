@@ -15,7 +15,6 @@ struct MessagesPanel: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { tick in
             let now = fixedNow ?? tick.date
-            let messages = store.credit.messages(at: now)
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Text(locale.text("消息")).font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
@@ -35,9 +34,9 @@ struct MessagesPanel: View {
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        filters(messages)
+                        filters(store.credit.activity)
                         alerts(now)
-                        messageList(messages, now: now)
+                        messageList(store.credit.messages(at: now, unreadOnly: unreadOnly, agent: agent), now: now)
                     }
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -129,8 +128,7 @@ struct MessagesPanel: View {
             .padding(9).background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
     }
 
-    @ViewBuilder private func messageList(_ messages: [UsageNotice], now: Date) -> some View {
-        let scoped = messages.filter { (agent == nil || $0.agent == agent) && (!unreadOnly || store.credit.isUnread($0.id)) }
+    @ViewBuilder private func messageList(_ scoped: [UsageNotice], now: Date) -> some View {
         if scoped.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "tray").font(.largeTitle).foregroundStyle(.secondary)

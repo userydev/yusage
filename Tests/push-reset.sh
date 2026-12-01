@@ -17,7 +17,13 @@ ln -s "$root/.build/debug/YUsage" "$tmp/local/.build/debug/YUsage"
 export FIXTURE_GIT=$(command -v git) FIXTURE_PUSH="$tmp/attempted-push"
 cat > "$tmp/bin/git" <<'GIT'
 #!/bin/bash
-if [[ $1 == push ]]; then touch "$FIXTURE_PUSH"; exit 1; fi
+if [[ $1 == push ]]; then
+    if [[ -n ${CAPTURE_FEED_TREE:-} ]]; then
+        exec "$FIXTURE_GIT" ls-tree --name-only HEAD > "$CAPTURE_FEED_TREE"
+    fi
+    touch "$FIXTURE_PUSH"
+    exit 1
+fi
 if [[ $1 == commit && -n ${CHANGE_COMMITTER:-} ]]; then export GIT_COMMITTER_EMAIL=fixture@example.invalid; fi
 exec "$FIXTURE_GIT" "$@"
 GIT
@@ -50,7 +56,15 @@ for target in resets.json README.md; do
     git restore --source HEAD^ --staged --worktree "$target"
     git commit -qm 'Restore fixture'
 done
+testFeedWithoutReadme() {
+    git rm -q README.md
+    git commit -qm 'Feed with JSON only'
+    run --dry-run >/dev/null
+    CAPTURE_FEED_TREE="$tmp/feed-tree" run >/dev/null
+    [[ "$(cat "$tmp/feed-tree")" == resets.json ]]
+}
+testFeedWithoutReadme
 GIT_AUTHOR_EMAIL=fixture@example.invalid reject 'GIT_AUTHOR_IDENT' --dry-run
 GIT_COMMITTER_EMAIL=fixture@example.invalid reject 'GIT_COMMITTER_IDENT' --dry-run
 CHANGE_COMMITTER=1 reject '拒绝推送'
-echo 'PASS: dry runs, both symlinks, both effective identities and pre-push commit verification'
+echo 'PASS: JSON-only feed, dry runs, both symlinks, both effective identities and pre-push commit verification'

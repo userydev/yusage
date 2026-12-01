@@ -92,7 +92,7 @@ def verify(path):
     try:
         mode = path.lstat().st_mode
     except FileNotFoundError:
-        if new_feed:
+        if new_feed or path == readme:
             return
         p.error(f"{path} 必须是克隆内的普通文件")
     if not stat.S_ISREG(mode) or path.resolve().parent != root:
@@ -121,7 +121,7 @@ PY
 "$validator" --validate-feed resets.json
 if [[ ! -e ../dry-run ]]; then
     git add -- resets.json
-    git add -- README.md
+    if [[ -f README.md ]]; then git add -- README.md; fi
     check_identity
     git commit -m "Feed: $(cat ../item-id)"
     identities=$(git log -1 --format='%ae %ce')

@@ -106,7 +106,10 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
     public internal(set) var localizedRetraction: [String: String]?
     var calibrated: Bool?
 
-    var urls: Set<URL> { Set(aliases ?? []).union([sourceURL]) }
+    var urls: Set<URL> {
+        let accepted = (aliases ?? []).filter { source != .curated || CuratedResetFeed.isMirror($0, for: agent) }
+        return Set(accepted).union([sourceURL])
+    }
     var retraction: String? { localizedRetraction?.displayText }
 
     public var isAnnouncement: Bool { stage == .announced }
@@ -167,8 +170,10 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
         }
         var best = preferOld ? old : self
         let other = preferOld ? self : old
-        let links = best.urls.union(other.urls).subtracting([best.sourceURL]).sorted { $0.absoluteString < $1.absoluteString }
-        best.aliases = links.isEmpty ? nil : links
+        if best.source != .curated {
+            let links = best.urls.union(other.urls).subtracting([best.sourceURL]).sorted { $0.absoluteString < $1.absoluteString }
+            best.aliases = links.isEmpty ? nil : links
+        }
         if best.source == .curated {
             if old.calibrated == true || best.deliveryAt != other.deliveryAt || best.scope != other.scope
                 || best.timeZone != other.timeZone || (best.approximate ?? false) != (other.approximate ?? false) {
@@ -265,11 +270,11 @@ enum ResetPostParser {
         return nil
     }
 
-    static func validPostTime(_ url: URL, published: Date, alias: Bool = false) -> Bool {
+    static func validPostTime(_ url: URL, published: Date) -> Bool {
         guard url.host == "x.com" else { return true }
         guard let id = Int64(url.lastPathComponent), id > 0, String(id) == url.lastPathComponent else { return false }
         let difference = abs(published.timeIntervalSince1970 - Double((id >> 22) + 1_288_834_974_657) / 1000)
-        return alias ? difference <= 7200 : difference < 2
+        return difference < 2
     }
 
     static func parse(source: PublicResetSource, url: URL, text: String, published: Date,
@@ -332,22 +337,36 @@ enum ResetPostParser {
         guard !clause.matches(#"\b(?:every|each) (?:\d+ |five |few )?(?:hours?|days?|weeks?|months?)\b|\b(?:normally|regularly|automatically|routine)\b"#)
         else { return nil }
         guard !clause.matches(#"\b(?:you can|how to|in settings|to reset your)\b"#) else { return nil }
-        let official = clause.matches(#"\b(?:we|global|everyone's|for (?:everyone|all))\b"#)
+        let subjectless = #"^(?:will|going to) (?:issue a reset|reset (?:the )?(?:gemini |antigravity )?(?:quotas?|usage|(?:rate )?limits?))\b"#
+        let implicitPromise = clause.matches(subjectless)
+        let official = clause.matches(#"\b(?:we|global|everyone's|for (?:everyone|all))\b"#) || implicitPromise
         guard official else { return nil }
-        let actionClause = clause.components(separatedBy: " after ").first ?? clause
-        let completed = actionClause.matches(#"\b(?:completed|done|just reset|have reset|we've reset|is live)\b"#)
-        let quotaStage: PublicResetStage = hasSchedule && !completed ? .announced : .rollout
+        // Isolate the main assertion before looking for a completion attached to the reset.
+        let main = clause.replacingOccurrences(of: #"\b(?:as soon as|when|once|after|until|before)\b[^,;]*"#,
+                                               with: " ", options: .regularExpression)
+        let resetNoun = #"(?:(?:a|the|our) )?(?:(?:global|full|quota|usage|rate limit) )*reset"#
+        let target = #"(?:(?:everyone's|all|the|our|your) )*(?:usage|quotas?|(?:rate )?limits?)"#
+        let completion = #"\b(?:completed "# + resetNoun + "|" + resetNoun + #" (?:is )?(?:done|complete|live)|(?:we've|we have|just) (?:just )?reset (?:the )?"# + target + "|" + target + #" (?:has|have) been reset)\b"#
+        let assertions = main.replacingOccurrences(of: #"\b(?:and|but|while|because|whereas)\b|[,;]"#,
+                                                   with: "\n", options: .regularExpression).components(separatedBy: "\n")
+        let quotaAction = #"\b(?:reset(?:ting)? (?:the |everyone's )?(?:usage|quotas?|(?:rate )?limits?)|(?:global|quota|usage|rate limit) reset|(?:usage|quotas?|limits) (?:has|have) been reset)\b"#
+        let quotaAssertions = assertions.filter { $0.matches(quotaAction) }
+        let relevant = quotaAssertions.isEmpty ? assertions.filter { $0.matches(#"\breset(?:s|ting)?\b"#) } : quotaAssertions
+        let completed = relevant.contains { $0.matches(completion) }
+        let explicitPromise = #"\b(?:will|we'll|going to|plan to) (?:issue a |do a |perform a )?(?:global |quota )?reset\b"#
+        let planned = relevant.contains { $0.matches(explicitPromise) || ($0.matches(future) && !$0.matches(completion)) }
+        let quotaStage: PublicResetStage = planned || (hasSchedule && !completed) ? .announced : .rollout
         if agent == .antigravity {
             let action = #"\b(?:(?:will|we'll|going to) (?:issue a |do a )?reset|(?:we(?:'ve| have)? (?:just |also )?|we're (?:also )?)reset(?:ting)?|gone ahead and reset|resetting|reset everyone|rolled out quota resets|global (?:quota )?reset)\b"#
-            guard clause.matches(action), post.matches(#"\b(?:quotas?|rate limits?)\b"#),
+            guard clause.matches(action) || completed, post.matches(#"\b(?:quotas?|rate limits?)\b"#) || implicitPromise,
                   !post.matches(#"\bgemini (?:cli|api)\b"#), clause.matches(#"\b(?:quotas?|rate limits?|(?:issue|do) a reset)\b"#),
-                  post.matches(#"\b(?:antigravity|agy|gemini quota)\b"#) || source == .geminiReset else { return nil }
+                  post.matches(#"\b(?:antigravity|agy|gemini quota)\b"#) || source == .geminiReset || implicitPromise else { return nil }
             return (.quotaReset, quotaStage, action)
         }
         guard !clause.matches(#"\b(?:daily|weekly|monthly)\b"#) else { return nil }
-        let strong = #"\b(?:(?:global|full|everyone's|all users'?) (?:usage |quota |rate limit )?reset|reset(?:ting)? (?:everyone's )?(?:usage|limits|rate limits|quotas?)|(?:limits|usage) (?:have been|will be|are being) reset for (?:everyone|all))\b"#
-        guard clause.matches(strong),
-              completed || hasSchedule || clause.matches(#"\b(?:for (?:everyone|all)|everyone's|all users|just|now|live|done|completed|resetting|reset (?:usage|limits|rate limits|quotas?)|have been|are being)\b"#)
+        let strong = #"\b(?:issue a reset|(?:global|full|everyone's|all users'?) (?:usage |quota |rate limit )?reset|reset(?:ting)? (?:everyone's )?(?:usage|limits|rate limits|quotas?)|(?:limits|usage) (?:have been|will be|are being) reset for (?:everyone|all))\b"#
+        guard clause.matches(strong) || completed || implicitPromise,
+              completed || hasSchedule || main.matches(#"\b(?:for (?:everyone|all)|everyone's|all users|now|resetting|reset (?:usage|limits|rate limits|quotas?)|have been|are being)\b"#)
         else { return nil }
         return (.quotaReset, quotaStage, strong)
     }
@@ -382,7 +401,7 @@ enum ResetPostParser {
         case .antigravity: ["Free", "Plus", "Pro", "Ultra"]
         default: ["Free", "Go", "Plus", "Pro", "Business", "Team", "Enterprise", "Edu"]
         }
-        if clause.matches(#"\b(?:except|excluding|only if|eligible|selected|some|subset)\b"#) { return "适用条件见原帖" }
+        if clause.matches(#"\b(?:except|excluding|only if|eligible|select(?:ed)?|some|subset|a small group|a few|certain|beta)\b"#) { return "适用条件见原帖" }
         if card, post.contains("to all the chatgpt business teams") { return "Business 团队" }
         let plan = "(?:" + labels.joined(separator: "|").lowercased() + #")\b"#
         let list = #"\b(?:on|for|to)\s+(?:(?:paid|chatgpt|google ai|antigravity|all|both|the)\s+)*"# + plan

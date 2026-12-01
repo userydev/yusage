@@ -63,7 +63,7 @@ struct UsageSettings: Codable {
             migratedPublicNotifications = true
             let legacy = try decoder.container(keyedBy: LegacyKey.self)
             let enabled = try legacy.decodeIfPresent(Set<Agent>.self, forKey: .credits) ?? []
-            mutedPublicNotifications = enabled.isEmpty ? [] : Set([Agent.codex, .claude, .antigravity]).subtracting(enabled)
+            mutedPublicNotifications = enabled.isEmpty ? [] : Set(Agent.allCases).subtracting(enabled)
         }
         paused = try c.decodeIfPresent(Set<Agent>.self, forKey: .paused)
         menuPalette = try c.decodeIfPresent(MenuPalette.self, forKey: .menuPalette)
@@ -204,6 +204,10 @@ final class UsageStore: ObservableObject {
         credit = files.read(CreditLedger.self, from: "credits.json") ?? CreditLedger()
         settings = files.read(UsageSettings.self, from: "settings.json") ?? UsageSettings()
         if settings.migratedPublicNotifications { saveSettings() }
+        if credit.hasExpiredUnread(at: .now) {
+            credit.trim(at: .now)
+            persist(credit, to: "credits.json")
+        }
         discoverClients()
     }
 
@@ -475,7 +479,7 @@ final class UsageStore: ObservableObject {
         }
         let leads = publicReport.leads.filter { selected.contains($0.agent) }
         let successful = publicReport.successfulSources.intersection(sourceStatuses.map(\.source))
-        if !leads.isEmpty || !successful.isEmpty {
+        if !leads.isEmpty || !successful.isEmpty || credit.hasExpiredUnread(at: .now) {
             let result = credit.record(leads, now: .now, successfulSources: successful)
             persist(credit, to: "credits.json")
             notifications.withdraw(result.withdrawn)

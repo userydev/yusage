@@ -169,6 +169,25 @@ final class ResetNewsPresentationTests: XCTestCase {
         XCTAssertTrue(dot.isHidden)
     }
 
+    func testExpiredUnreadIsClearedOnOfflineLaunch() throws {
+        let files = NewsFixture.files()
+        defer { try? FileManager.default.removeItem(at: files.directory) }
+        let old = Date.now.addingTimeInterval(-91 * 86400)
+        let notice = UsageNotice(id: "old", agent: .codex, kind: .arrival, title: "Old", body: "", observedAt: old)
+        var data = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(CreditLedger())) as? [String: Any])
+        data["activity"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode([notice]))
+        data["unread"] = [notice.id]
+        let ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONSerialization.data(withJSONObject: data))
+        try files.write(ledger, to: "credits.json")
+        var settings = UsageSettings()
+        settings.publicFeeds = false
+        try files.write(settings, to: "settings.json")
+        let store = UsageStore(files: files)
+        XCTAssertTrue(store.credit.unread.isEmpty)
+        let saved = try XCTUnwrap(files.read(CreditLedger.self, from: "credits.json"))
+        XCTAssertTrue(saved.activity.isEmpty && saved.unread.isEmpty)
+    }
+
     func testScopedReadAndPersistence() throws {
         let files = NewsFixture.files()
         defer { try? FileManager.default.removeItem(at: files.directory) }
@@ -314,23 +333,23 @@ final class ResetNewsPresentationTests: XCTestCase {
         let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
         XCTAssertNil(saved["credits"])
         XCTAssertTrue(settings.readsPublicFeeds)
-        XCTAssertEqual(settings.mutedPublicNotifications, [.claude, .antigravity])
+        XCTAssertEqual(settings.mutedPublicNotifications, Set(Agent.allCases).subtracting([.codex]))
         for (input, expected) in [(#"{"credits":[]}"#, Set<Agent>()), ("{}", []),
                                   (#"{"credits":["codex"],"mutedPublicNotifications":[]}"#, []),
                                   (#"{"credits":["claude"],"mutedPublicNotifications":["cursor"]}"#, [.cursor])] {
             XCTAssertEqual(try JSONDecoder().decode(UsageSettings.self, from: Data(input.utf8)).mutedPublicNotifications, expected)
         }
         XCTAssertEqual(try JSONDecoder().decode(UsageSettings.self, from: JSONEncoder().encode(settings)).mutedPublicNotifications,
-                       [.claude, .antigravity])
+                       Set(Agent.allCases).subtracting([.codex]))
         let files = NewsFixture.files()
         defer { try? FileManager.default.removeItem(at: files.directory) }
         try FileManager.default.createDirectory(at: files.directory, withIntermediateDirectories: true)
         let url = files.directory.appendingPathComponent("settings.json")
         try Data(json.utf8).write(to: url)
-        XCTAssertEqual(UsageStore(files: files).settings.mutedPublicNotifications, [.claude, .antigravity])
+        XCTAssertEqual(UsageStore(files: files).settings.mutedPublicNotifications, Set(Agent.allCases).subtracting([.codex]))
         let migrated = try JSONDecoder().decode(UsageSettings.self, from: Data(contentsOf: url))
         XCTAssertFalse(migrated.migratedPublicNotifications)
-        XCTAssertEqual(migrated.mutedPublicNotifications, [.claude, .antigravity])
+        XCTAssertEqual(migrated.mutedPublicNotifications, Set(Agent.allCases).subtracting([.codex]))
         XCTAssertEqual(settings.resets, [.cursor])
         XCTAssertEqual(settings.paused, [.grok])
         XCTAssertEqual(settings.selectedLanguage, .english)

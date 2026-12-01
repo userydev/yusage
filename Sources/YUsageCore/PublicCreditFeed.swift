@@ -150,6 +150,10 @@ private final class GeminiResetRSS: NSObject, XMLParserDelegate {
               let guid = item["guid"], guid.hasPrefix("geminireset:"), guid.hasSuffix(":" + original.url.lastPathComponent) else { return nil }
         // The tracker includes an editorial summary before the author's quotation.
         let quote = String(description[start.upperBound..<end.lowerBound])
-        return ResetPostParser.parse(source: .geminiReset, url: url, text: quote, published: date)
+        var lead = ResetPostParser.parse(source: .geminiReset, url: url, text: quote, published: date)
+        if let link = item["link"].flatMap(URL.init(string:)), CuratedResetFeed.isMirror(link, for: .antigravity) {
+            lead?.aliases = [link]
+        }
+        return lead
     }
 }
