@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 import YUsageCore
 
 enum AnalysisFormat {
@@ -9,7 +8,8 @@ enum AnalysisFormat {
         return "$" + value.formatted(.number.precision(.fractionLength(digits)).locale(locale.foundation))
     }
     static func percent(_ value: Double, _ total: Double) -> String {
-        let share = total > 0 ? 100 * value / total : 0
+        guard total > 0 else { return "—" }
+        let share = 100 * value / total
         if share > 0 && share < 0.5 { return "<1%" }
         return String(Int(share.rounded())) + "%"
     }
@@ -17,7 +17,7 @@ enum AnalysisFormat {
     static func shareLabels(_ values: [Double]) -> [String] {
         let total = values.reduce(0, +)
         var labels = values.map { $0 > 0 ? "<1%" : "0%" }
-        guard total > 0 else { return labels }
+        guard total > 0 else { return Array(repeating: "—", count: values.count) }
         let eligible = values.indices.filter { values[$0] / total >= 0.005 }
         let subtotal = eligible.reduce(0.0) { $0 + values[$1] }
         guard subtotal > 0 else { return labels }
@@ -33,7 +33,8 @@ enum AnalysisFormat {
     }
 
     static func precisePercent(_ value: Double, _ total: Double, locale: AppLocale) -> String {
-        let share = total > 0 ? 100 * value / total : 0
+        guard total > 0 else { return "—" }
+        let share = 100 * value / total
         return share.formatted(.number.precision(.fractionLength(1)).locale(locale.foundation)) + "%"
     }
     static func duration(_ seconds: TimeInterval, locale: AppLocale) -> String {
@@ -73,12 +74,29 @@ enum AnalysisFormat {
 }
 
 extension UsageDashboard {
+    static func metricTrends(_ report: UsageAnalysisReport) -> [[Double?]] {
+        let first = report.query.agent.flatMap { report.earliestRecord[$0] } ?? report.earliestRecord.values.min()
+        var series = Array(repeating: [Double?](), count: 4)
+        for bucket in report.buckets {
+            let sum = bucket.byAgent.values.reduce(UsageAmount(), +)
+            let days = report.query.unit == .week ? 7 : 1
+            let end = report.query.calendar.date(byAdding: .day, value: days, to: bucket.start)!
+            let observed = first.map { $0 < end } != false && (!bucket.byAgent.isEmpty || bucket.sessions > 0 || bucket.contextRequests > 0)
+            let priced = sum.pricedTokens > 0 || sum.cost > 0
+            series[0].append(observed && priced ? sum.cost : nil)
+            series[1].append(observed ? Double(sum.tokens) : nil)
+            series[2].append(observed ? Double(bucket.sessions) : nil)
+            series[3].append(observed && bucket.contextRequests > 0 ? bucket.averageContext : nil)
+        }
+        return series
+    }
+
     func metrics(_ r: UsageAnalysisReport) -> some View {
         let keys = ["等价 API 费用", "Token", "会话", "平均上下文"]
         let t = r.totals, p = r.previousTotals
         let values = [t.amount.cost, Double(t.amount.tokens), Double(t.sessions), t.averageContext]
         let prior = [p?.amount.cost, p.map { Double($0.amount.tokens) }, p.map { Double($0.sessions) }, p.flatMap { $0.contextRequests > 0 ? $0.averageContext : nil }]
-        let unpriced = t.amount.tokens > 0 && t.amount.cost == 0
+        let unpriced = t.amount.tokens > 0 && t.amount.pricedTokens == 0 && t.amount.cost == 0
         let formatted = [unpriced ? locale.text("无标价") : "≈ " + amount(values[0], as: .cost), amount(values[1], as: .tokens), r.indexing.isEmpty ? t.sessions.formatted() : locale.text("统计中"), t.contextRequests > 0 ? context(t.averageContext) : "—"]
         let longSessions = analysis.sessionCount(for: .longContext)
         let explanations = [t.amount.tokens == 0 ? locale.text("暂无可计价用量") : locale.text("已计价 %@ 的用量", pct(Double(t.amount.pricedTokens), Double(t.amount.tokens))),
@@ -86,8 +104,9 @@ extension UsageDashboard {
                             longSessions > 0 ? locale.text("%lld 个上下文超过 %@", longSessions, limit) : locale.text("没有超过 %@ 的会话", limit),
                             locale.text("每次请求平均带的上下文")]
         let tokenHelp = AnalysisFormat.tokenHelp(explanations[1], missingDetails: t.requestsWithoutDetails, locale: locale)
+        let trends = Self.metricTrends(r)
         let cols = narrow ? 2 : 4
-        return Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 12) {
+        return Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 12) {
             ForEach(0..<(4/cols), id: \.self) { row in
                 GridRow {
                     ForEach(0..<cols, id: \.self) { col in
@@ -99,22 +118,17 @@ extension UsageDashboard {
                                     Circle().fill(Color.accentColor).frame(width: 5, height: 5)
                                 }
                             }
-                            Text(formatted[i]).font(.system(size: 22, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.72)
-                            note(i == 3 && t.contextRequests == 0 ? "" : i == 0 && unpriced ? locale.text("所选模型没有公开标价") : AnalysisFormat.comparison(r, current: values[i], prior: prior[i], cost: i == 0, label: locale.text(analysis.period.comparison), locale: locale))
+                            Text(formatted[i]).font(.system(size: 24, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.72)
+                            note(i == 3 && t.contextRequests == 0 ? "" : i == 0 && unpriced ? locale.text("所选模型没有公开标价") : AnalysisFormat.comparison(r, current: values[i], prior: prior[i], cost: i == 0, label: locale.text((analysis.reportPeriod ?? analysis.period).comparison), locale: locale))
                             if i == 2 && longSessions > 0 { link(explanations[i]) { jump(.longContext) } }
                             else { note(explanations[i]) }
-                            Chart(Array(r.buckets.enumerated()), id: \.offset) { idx, b in
-                                let sum = b.byAgent.values.reduce(UsageAmount(), +)
-                                let v = [sum.cost, Double(sum.tokens), Double(b.sessions), b.averageContext][i]
-                                if i != 3 || b.contextRequests > 0 {
-                                    AreaMark(x: .value("x", idx), y: .value("y", v)).foregroundStyle(Color.accentColor.opacity(0.12))
-                                    LineMark(x: .value("x", idx), y: .value("y", v)).lineStyle(.init(lineWidth: 1.25)).foregroundStyle(Color.accentColor)
-                                }
-                            }.chartXAxis(.hidden).chartYAxis(.hidden).frame(height: 26).accessibilityLabel(locale.text(keys[i]))
+                            Spacer(minLength: 0)
+                            let series = trends[i]
+                            UsageSparkline(values: series, ceiling: series.compactMap { $0 }.max() ?? 1, ink: .accentColor)
+                                .frame(height: 26).accessibilityLabel(locale.text(keys[i]))
                         }
-                        .padding(.leading, col == 0 ? 0 : 12).padding(.trailing, col == cols-1 ? 0 : 12)
-                        .frame(width: width/CGFloat(cols), alignment: .leading)
-                        .overlay(alignment: .leading) { if col != 0 { Rectangle().fill(.separator).frame(width: 1) } }
+                        .dashboardCard(metric: true)
+                        .frame(width: (width - CGFloat(cols - 1) * 12) / CGFloat(cols), alignment: .leading)
                         .help(i == 0 ? locale.text("没有标价的模型不计入") : i == 3 ? locale.text("每次请求发给模型的上下文长度，按请求次数平均") : i == 1 ? tokenHelp : explanations[i])
                     }
                 }
@@ -122,24 +136,24 @@ extension UsageDashboard {
         }
     }
 
-    func findings(_ r: UsageAnalysisReport) -> some View {
+    func findings(_ r: DashboardReport) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             heading("发现与建议", locale.text("按影响从大到小"))
             if !r.indexing.isEmpty { note(locale.text("正在读取本机日志，读完后再给建议，现在的数字还不全。")) }
-            else if r.totals.amount.tokens == 0 { note(locale.text("这段时间没有用量。")) }
+            else if r.amount.tokens == 0 { note(locale.text("这段时间没有用量。")) }
             else {
                 let cards = analysis.insights
                 let shares = causeShares(r.causes)
-                let cols = pageWidth < 540 ? 1 : 2
+                let cols = columnWidth < 600 ? 1 : 2
                 ForEach(0..<((cards.count + cols - 1) / cols), id: \.self) { row in
-                    HStack(alignment: .top, spacing: 8) {
+                    HStack(alignment: .top, spacing: 12) {
                         ForEach(0..<cols, id: \.self) { col in
                             let i = row * cols + col
-                            if i < cards.count { card(cards[i], shares: shares).frame(width: (width - CGFloat(cols-1)*8)/CGFloat(cols), alignment: .leading) }
+                            if i < cards.count { card(cards[i], shares: shares).frame(width: (columnWidth - CGFloat(cols-1)*12)/CGFloat(cols), alignment: .leading) }
                         }
                     }.fixedSize(horizontal: false, vertical: true)
                 }
-                if r.totals.activeDays == 2 { note(locale.text("只有两天数据，建议仅供参考。")) }
+                if r.activeDays == 2 { note(locale.text("只有两天数据，建议仅供参考。")) }
             }
         }
     }
@@ -165,7 +179,9 @@ extension UsageDashboard {
             icon = "arrow.triangle.branch"; ink = shade(.subagent)
         case let .cacheRebuilds(n, _, a, _):
             title = locale.text(metric == .cost ? "缓存重建 %lld 次，占费用 %@" : "缓存重建 %lld 次，占 Token %@", n, shares[.cacheRebuild, default: "0%"])
-            body = locale.text("停下一阵再接着用（Claude Code 默认 5 分钟），缓存就过期了，整段上下文要重新写入；中途换模型也一样。要离开较久，先把进度写下来，回来开新会话。")
+            body = locale.text(analysis.claudeOwnsMostRebuilds
+                ? "停下一阵再接着用（Claude Code 默认 5 分钟），缓存就过期了，整段上下文要重新写入；中途换模型也一样。要离开较久，先把进度写下来，回来开新会话。"
+                : "停下一阵再接着用，缓存就过期了，整段上下文要重新写入；中途换模型也一样。要离开较久，先把进度写下来，回来开新会话。")
             foot = estimate(a); action = locale.text("看 %lld 个会话 ›", analysis.sessionCount(for: .cacheRebuild)); perform = { jump(.cacheRebuild) }
             icon = "arrow.clockwise"; ink = shade(.cacheRebuild)
         case let .longestSession(s):
@@ -175,33 +191,28 @@ extension UsageDashboard {
             foot = estimate(s.amount); action = locale.text("打开这个会话 ›")
             perform = { analysis.openSession(s.id); scroll(.row(s.id)) }; icon = "clock"; ink = .accentColor
         case let .quotaTight(agent, period, n, hits, wait, spare, peak):
-            let unit = locale.text(period == .month ? "个月" : "周")
+            let group = analysis.quotaSummaries.first { $0.agent == agent && $0.period == period }
+            let unit = group.map(quotaUnit) ?? locale.text("个完整周期")
             title = locale.text("%@ %@近 %lld %@用满 %lld 次", agent.name, locale.period(period), n, unit, hits)
-            var text = wait.map { locale.text("用满后平均要等 %@ 才恢复。", duration($0)) } ?? ""
+            var text = wait.map { locale.text("用满后平均要等 %@才恢复。", duration($0)) } ?? ""
             if let spare, let peak { text += locale.text("同期 %@ 的%@最高只用到 %@，重活可以多分给它。", spare.name, locale.period(period), pct(peak, 100)) }
-            body = text; foot = locale.text("近 4 周，不随筛选变化"); action = locale.text("看额度周期 ›")
+            body = text
+            foot = group?.recent.last.map { locale.text("截至 %@，不随筛选变化", day($0.end)) } ?? ""
+            action = locale.text("看额度周期 ›")
             perform = { scroll(.quota) }; icon = "gauge.with.dots.needle.67percent"; ink = .accentColor
         }
-        return HStack(alignment: .top, spacing: 8) {
-            Image(systemName: icon).foregroundStyle(ink).font(.system(size: 14, weight: .medium)).frame(width: 16)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.system(size: 12.5, weight: .semibold))
-                Text(body).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).foregroundStyle(ink).font(.system(size: 14, weight: .medium)).frame(width: 16)
+                Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).help(title)
+            }
+            Text(body).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true).help(body).padding(.leading, 21)
+            HStack(spacing: 5) {
+                if !foot.isEmpty { Text(foot).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1) }
                 Spacer(minLength: 0)
-                if !foot.isEmpty || !action.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        HStack {
-                            note(foot).fixedSize()
-                            Spacer(minLength: 4)
-                            if !action.isEmpty { link(action, perform).fixedSize() }
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            note(foot)
-                            if !action.isEmpty { link(action, perform).frame(maxWidth: .infinity, alignment: .trailing) }
-                        }
-                    }
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading)
-        }.padding(10).background(tint, in: RoundedRectangle(cornerRadius: 8))
+                if !action.isEmpty { link(action, perform).fixedSize() }
+            }.padding(.leading, 21)
+        }
     }
 }

@@ -2,9 +2,9 @@ import SwiftUI
 import YUsageCore
 
 extension UsageDashboard {
-    func agents(_ r: UsageAnalysisReport) -> some View {
+    func agents(_ r: DashboardReport) -> some View {
         let sorted = r.agents.filter { $0.amount.value(metric) > 0 }.sorted { $0.amount.value(metric) > $1.amount.value(metric) }
-        let total = r.totals.amount.value(metric)
+        let total = r.amount.value(metric)
         let agentShares = AnalysisFormat.shareLabels(sorted.map { $0.amount.value(metric) })
         let modelRows = sorted.flatMap { $0.models }
         let modelShares = Dictionary(uniqueKeysWithValues: zip(modelRows, AnalysisFormat.shareLabels(modelRows.map { $0.amount.value(metric) })).map {
@@ -28,24 +28,29 @@ extension UsageDashboard {
             heading("Agent 和模型", locale.text("内圈 Agent，外圈模型"))
             if sorted.isEmpty { note(locale.text(metric == .cost ? "没有能计价的用量。" : "没有用量。")) }
             else {
-                HStack(alignment: .top, spacing: 9) {
+                let stacked = columnWidth < 112 + 16 + 150
+                let arrangement = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 16))
+                arrangement {
                     ZStack {
                         AnalysisRing(slices: sorted.flatMap(models), inner: 0.79, outer: 1, label: locale.text("模型"))
                         AnalysisRing(slices: inner, inner: 0.52, outer: 0.77, label: "Agent")
                     }.frame(width: 112, height: 112)
-                    VStack(alignment: .leading, spacing: 5) {
+                    let columns = max(1, Int((columnWidth - (stacked ? 0 : 128) + 16) / 186))
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .topLeading), count: columns), spacing: 9) {
                         ForEach(Array(sorted.enumerated()), id: \.element.agent) { i, a in
-                            Button(action: inner[i].select) {
-                                HStack(spacing: 4) { mark(a.agent); Text(a.agent.name).fontWeight(.semibold); Spacer(minLength: 2); Text(agentShares[i]) }.contentShape(Rectangle())
-                            }.buttonStyle(.plain).help(inner[i].hint)
-                            ForEach(Array(models(a).prefix(2)).filter { $0.value / total >= 0.01 }) { m in
-                                Button(action: m.select) {
-                                    HStack(spacing: 4) {
-                                        swatch(m.color)
-                                        Text(modelName(String(m.id.dropFirst(a.agent.rawValue.count+1)))).lineLimit(1).minimumScaleFactor(0.8)
-                                        Spacer(minLength: 1); Text(modelShares[m.id, default: "0%"])
-                                    }.font(.system(size: 11)).contentShape(Rectangle())
-                                }.buttonStyle(.plain).padding(.leading, 7).help(m.hint)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Button(action: inner[i].select) {
+                                    HStack(spacing: 4) { mark(a.agent); Text(a.agent.name).fontWeight(.semibold); Spacer(minLength: 2); Text(agentShares[i]) }.contentShape(Rectangle())
+                                }.buttonStyle(.plain).help(inner[i].hint)
+                                ForEach(Array(models(a).prefix(2)).filter { $0.value / total >= 0.01 }) { m in
+                                    Button(action: m.select) {
+                                        HStack(spacing: 4) {
+                                            swatch(m.color)
+                                            Text(modelName(String(m.id.dropFirst(a.agent.rawValue.count+1)))).lineLimit(1).minimumScaleFactor(0.8)
+                                            Spacer(minLength: 1); Text(modelShares[m.id, default: "0%"])
+                                        }.font(.system(size: 11)).contentShape(Rectangle())
+                                    }.buttonStyle(.plain).padding(.leading, 7).help(m.hint)
+                                }
                             }
                         }
                     }
@@ -54,171 +59,135 @@ extension UsageDashboard {
             }
         }
     }
-    private struct Tile {
-        let label: String, share: UsageProjectShare
-        var shortLabel: String? = nil
-    }
-    private func tiles(_ r: UsageAnalysisReport) -> [Tile] {
-        let sorted = r.projects.filter { $0.amount.value(metric) > 0 }.sorted { $0.amount.value(metric) > $1.amount.value(metric) }
-        let named = sorted.filter { $0.project != nil }
-        var list = named.prefix(6).map { Tile(label: projectName($0.project), share: $0) }
-        if named.count > 6 {
-            var rest = UsageProjectShare()
-            for p in named.dropFirst(6) {
-                rest.amount += p.amount; rest.sessions += p.sessions
-                for (agent,a) in p.byAgent { rest.byAgent[agent,default: UsageAmount()] += a }
-            }
-            list.append(Tile(label: locale.text("其他 %lld 个项目", named.count-6), share: rest, shortLabel: locale.text("其他 %lld 项", named.count-6)))
-        }
-        if let p = sorted.first(where: { $0.project == nil }) { list.append(Tile(label: projectName(nil), share: p)) }
-        return list.sorted { $0.share.amount.value(metric) > $1.share.amount.value(metric) }
-    }
-    func projects(_ r: UsageAnalysisReport) -> some View {
-        let list = tiles(r)
-        let shares = AnalysisFormat.shareLabels(list.map { $0.share.amount.value(metric) })
-        return VStack(alignment: .leading, spacing: 9) {
-            heading("项目", locale.text("同仓库的工作树合并，缺少目录的会话归入「未关联项目」"))
-            if list.isEmpty { note(locale.text("没有用量。")) }
-            else {
-                GeometryReader { geo in
-                    let boxes = projectRects(weights: list.map { $0.share.amount.value(metric) }, size: geo.size)
-                    ZStack(alignment: .topLeading) {
-                        ForEach(list.indices, id: \.self) { i in
-                            let tile = list[i], p = tile.share, rect = boxes[i].insetBy(dx: 1, dy: 1)
-                            let v = p.amount.value(metric), second = amount(v) + " · " + shares[i]
-                            let agents = Agent.allCases.filter { (p.byAgent[$0]?.value(metric) ?? 0) > 0 }
-                            let mix = AnalysisFormat.shareLabels(agents.map { p.byAgent[$0]?.value(metric) ?? 0 })
-                            let breakdown = zip(agents, mix).map { "\($0.name) \($1)" }.joined(separator: " · ")
-                            let tip = [tile.label, second, locale.text("%lld 个会话",p.sessions), breakdown,
-                                       p.project == nil && tile.shortLabel == nil ? locale.text("这些 Agent 的日志里没有项目目录") : ""].filter { !$0.isEmpty }.joined(separator: "\n")
-                            Button {
-                                guard tile.shortLabel == nil else { return }
-                                let key = p.project ?? ""
-                                analysis.project = analysis.project == key ? nil : key
-                            } label: {
-                                ZStack(alignment: .topLeading) {
-                                    RoundedRectangle(cornerRadius: 3).fill(tint)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        if rect.width > 52 && rect.height > 26 {
-                                            if let shortLabel = tile.shortLabel {
-                                                ViewThatFits(in: .horizontal) {
-                                                    Text(tile.label).fixedSize()
-                                                    Text(shortLabel).minimumScaleFactor(0.75)
-                                                }.fontWeight(.semibold).lineLimit(1)
-                                            } else {
-                                                Text(tile.label).fontWeight(.semibold).lineLimit(1).truncationMode(.tail)
-                                            }
-                                        }
-                                        if rect.width > 64 && rect.height > 36 { note(second).lineLimit(1).minimumScaleFactor(0.75) }
-                                    }.padding(5)
-                                    HStack(spacing: 0) {
-                                        ForEach(Agent.allCases) { a in
-                                            if let part = p.byAgent[a], part.value(metric) > 0 {
-                                                color(a).frame(width: max(0,rect.width)*part.value(metric)/max(v,0.000001))
-                                            }
-                                        }
-                                    }.frame(height: 4).frame(maxHeight: .infinity, alignment: .bottom)
-                                }.frame(width: max(0, rect.width), height: max(0, rect.height)).clipped().contentShape(Rectangle())
-                            }.buttonStyle(.plain).focusable(tile.shortLabel == nil).usageHoverHelp(tip).accessibilityLabel(tip)
-                            .offset(x: rect.minX, y: rect.minY)
-                        }
-                    }
-                }.frame(height: 236).accessibilityLabel(locale.text("项目"))
-            }
-        }
-    }
-    func rhythm(_ r: UsageAnalysisReport) -> some View {
+    func rhythm(_ r: DashboardReport) -> some View {
         let full = (0..<7).map { w in (0..<24).map { h in
             r.rhythm.indices.contains(w) && r.rhythm[w].indices.contains(h) ? r.rhythm[w][h].value(metric) : 0
         } }
-        let short = r.totals.activeDays <= 2
+        let short = r.activeDays <= 2
         let grid = short ? [(0..<24).map { h in full.reduce(0) { $0 + $1[h] } }] : full
-        let values = grid.flatMap { $0 }, nz = values.filter { $0 > 0 }.sorted()
-        let cuts = [0.2,0.4,0.6,0.8].map { q in nz.isEmpty ? 1 : nz[min(nz.count-1,Int(Double(nz.count)*q))] }
+        let values = grid.flatMap { $0 }
+        let scale = UsageHeatScale(values)
         let weekday = ["周一","周二","周三","周四","周五","周六","周日"].map { locale.text($0) }
-        let cell = min(16, (columnWidth - (short ? 0 : 26))/24)
+        let cell = max(1, (columnWidth - (short ? 0 : 26))/24)
         let best = values.firstIndex(of: values.max() ?? 0) ?? 0, hour = best % 24
+        var facts: [String] = []
+        if short && r.activeDays > 0 { facts.append(locale.text("只有 %lld 天数据，先按小时看", r.activeDays)) }
+        if values.contains(where: { $0 > 0 }) {
+            facts.append(locale.text("最忙 %@%lld–%lld 点", short ? "" : weekday[best/24] + " ", hour, hour+1))
+        }
+        if !short {
+            let total = values.reduce(0, +)
+            facts.append(locale.text("0–6 点占 %@", pct(full.reduce(0) { $0 + $1.prefix(6).reduce(0,+) }, total)))
+            facts.append(locale.text("周末占 %@", pct(full.suffix(2).flatMap { $0 }.reduce(0,+), total)))
+        }
+        let summary = Text(facts.joined(separator: "   ")).font(.system(size: 10.5)).foregroundStyle(.secondary)
+        let title = heading("什么时候用").fixedSize()
+        let legend = Group { if r.activeDays > 0 { heatLegend(levels: 0...5) } }
         return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                heading("什么时候用"); Spacer()
-                if r.totals.activeDays > 0 {
-                    HStack(spacing: 3) { note(locale.text("少")); ForEach(0..<6) { n in PixelMark(shape: shape, color: heatColor(n), size: 8) }; note(locale.text("多")) }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    title
+                    summary.fixedSize()
+                    Spacer(minLength: 0)
+                    legend
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack { title; Spacer(minLength: 4); legend }
+                    summary.fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if r.totals.activeDays == 0 {
+            if r.activeDays == 0 {
                 note(locale.text("这段时间没有用量。"))
             } else {
                 Grid(horizontalSpacing: 0, verticalSpacing: 0) {
                     if !short {
                         GridRow {
                             Color.clear.frame(width: 26, height: 1)
-                            ForEach(0..<24) { h in Text(h % 6 == 0 ? String(h) : "").font(.system(size: 8)).frame(width: cell) }
+                            ForEach(0..<24) { h in Text(h % 3 == 0 ? String(h) : "").font(.system(size: 8)).frame(width: cell) }
                         }
                     }
                     ForEach(grid.indices, id: \.self) { w in
                         GridRow {
                             if !short { Text(weekday[w]).font(.system(size: 9)).foregroundStyle(.secondary).frame(width: 26, alignment: .leading) }
                             ForEach(0..<24) { h in
-                                let v = grid[w][h], level = v == 0 ? 0 : 1 + cuts.filter { v > $0 }.count
+                                let v = grid[w][h], level = scale.level(v)
                                 let tip = (short ? "" : weekday[w] + " ") + "\(h):00–\(h+1):00 · " + amount(v)
-                                PixelMark(shape: shape, color: heatColor(level), size: max(2,cell-2)).frame(width: cell,height: cell).usageHoverHelp(tip).accessibilityLabel(tip)
+                                Path(shape.mark(in: CGRect(x: 1, y: 1, width: max(1, cell - 2), height: 14))).fill(heatColor(level), style: FillStyle(eoFill: true)).frame(width: cell, height: 16).usageHoverHelp(tip).accessibilityLabel(tip)
+                            }
+                        }
+                    }
+                    if short {
+                        GridRow {
+                            ForEach(0..<24) { h in
+                                Color.clear.frame(width: cell, height: 16)
+                                    .overlay {
+                                        if h.isMultiple(of: 3) {
+                                            Text(locale.text("%lld 点", h)).font(.system(size: 9)).foregroundStyle(.secondary).fixedSize()
+                                        }
+                                    }
                             }
                         }
                     }
                 }.accessibilityLabel(locale.text("什么时候用"))
-                if short {
-                    HStack {
-                        ForEach([0, 6, 12, 18, 23], id: \.self) { h in
-                            if h > 0 { Spacer(minLength: 0) }
-                            note(locale.text("%lld 点", h))
-                        }
-                    }.frame(width: 24 * cell)
-                }
-                AnalysisFlow(spacing: 8) {
-                    if short { note(locale.text("只有 %lld 天数据，先按小时看", r.totals.activeDays)) }
-                    if !nz.isEmpty { note(locale.text("最忙 %@%lld–%lld 点", short ? "" : weekday[best/24] + " ", hour, hour+1)) }
-                    if !short {
-                        note(locale.text("0–6 点占 %@", pct(full.reduce(0) { $0 + $1.prefix(6).reduce(0,+) }, values.reduce(0,+))))
-                        note(locale.text("周末占 %@", pct(full.suffix(2).flatMap { $0 }.reduce(0,+), values.reduce(0,+))))
-                    }
-                }
             }
         }
     }
     var quotas: some View {
-        let records = analysis.cycles.filter { analysis.agent == nil || analysis.agent == $0.agent }
-        let periods = records.filter { $0.period != .fiveHours }
-        let enough = Agent.allCases.contains { a in periods.filter { $0.agent == a && !$0.current }.count >= 2 }
-        let start = analysis.cycles.compactMap(\.start).min() ?? analysis.cycles.map(\.end).min()
+        let groups = analysis.quotaSummaries.filter { analysis.agent == nil || analysis.agent == $0.agent }
+        let enough = groups.contains { $0.completed.count >= 2 }
+        let start = groups.compactMap(\.start).min()
         return VStack(alignment: .leading, spacing: 9) {
             heading("额度周期", enough ? locale.text("最近 8 个周期，虚线是上限，红色是用满") : "")
             if let error = analysis.cycleError { note(locale.text("额度读取失败")).help(error) }
-            else if !enough {
-                note(start.map { locale.text("从 %@ 开始记录每个额度周期最高用到多少、有没有用满。", day($0)) } ?? locale.text("从今天开始记录每个额度周期最高用到多少、有没有用满。"))
+            else if groups.allSatisfy({ $0.completed.isEmpty }) {
+                note(locale.text("记录不足"))
+                note(start.map { locale.text("从 %@ 开始记录每个额度周期最高用到多少、有没有用满。", day($0)) } ?? locale.text(groups.isEmpty ? "从今天开始记录每个额度周期最高用到多少、有没有用满。" : "正在记录每个额度周期最高用到多少、有没有用满。"))
                 note(locale.text("满两个完整周期后，这里会显示每个 Agent 的额度是偏紧、合适还是富余。"))
             } else {
-                ForEach(Agent.allCases) { a in
-                    let cycles = periods.filter { $0.agent == a }.sorted { $0.end < $1.end }
-                    if !cycles.isEmpty { quotaRow(a, cycles: cycles, records: records) }
+                let columns = max(1, Int((columnWidth + 12) / 442))
+                let itemWidth = (columnWidth - CGFloat(columns - 1) * 12) / CGFloat(columns)
+                Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    ForEach(0..<((groups.count + columns - 1) / columns), id: \.self) { row in
+                        GridRow {
+                            ForEach(0..<columns, id: \.self) { col in
+                                let i = row * columns + col
+                                if i < groups.count {
+                                    quotaRow(groups[i], explainLimitedRow: enough).frame(width: itemWidth, alignment: .leading)
+                                }
+                            }
+                        }
+                    }
+                }
+                if !enough {
+                    note(locale.text("满两个完整周期后，这里会显示每个 Agent 的额度是偏紧、合适还是富余。"))
                 }
                 if let start { note(locale.text("不随上面的时间范围变化。%@起记录，只含 YUsage 运行时读到的额度。", day(start))) }
             }
         }
     }
-    private func quotaRow(_ a: Agent, cycles: [QuotaCycleRecord], records: [QuotaCycleRecord]) -> some View {
-        let shown = cycles.suffix(8), last = Array(cycles.filter { !$0.current }.suffix(4))
-        let hits = last.filter { $0.reachedLimitAt != nil || $0.peakUsedPercent >= 99.5 }
+    func quotaUnit(_ group: QuotaCycleSummary) -> String {
+        guard group.usesCalendarUnit(at: analysis.clock()) else { return locale.text("个完整周期") }
+        return locale.text(group.period == .month ? "个完整月" : "个完整周")
+    }
+    private func quotaRow(_ group: QuotaCycleSummary, explainLimitedRow: Bool) -> some View {
+        let a = group.agent, shown = group.shown, last = group.recent, hits = group.hits
         let low = last.reduce(0) { $0+$1.peakUsedPercent } / Double(max(1,last.count)) < 40
         let status = last.count < 2 ? "记录不足" : hits.count >= 2 ? "偏紧" : low ? "富余" : "合适"
-        let period = cycles.last?.period ?? .week
-        let unit = locale.text(period == .month ? "个月" : "周")
-        var message = last.count < 2 ? locale.text("已记录 %lld 个完整周期", last.count) :
-            hits.isEmpty ? locale.text("近 %lld %@最高 %@", last.count, unit, pct(last.map(\.peakUsedPercent).max() ?? 0,100)) :
-            locale.text("近 %lld %@用满 %lld 次", last.count, unit, hits.count)
-        let waits = hits.compactMap { c in c.reachedLimitAt.map { c.end.timeIntervalSince($0) } }
-        if !waits.isEmpty { message += locale.text("，平均等 %@ 恢复", duration(waits.reduce(0,+)/Double(waits.count))) }
-        let shortHits = records.filter { c in c.agent == a && c.period == .fiveHours && !c.current && c.end >= (last.first?.start ?? .distantPast) && (c.reachedLimitAt != nil || c.peakUsedPercent >= 99.5) }.count
-        if shortHits > 0 { message += locale.text(" · 5 小时额度用满 %lld 次",shortHits) }
+        let period = group.period
+        let unit = quotaUnit(group)
+        var message: String
+        if last.count >= 2, let end = last.last?.end {
+            let window = locale.text("近 %lld %@（截至 %@）", last.count, unit, day(end))
+            message = hits.isEmpty ? locale.text("%@最高 %@", window, pct(last.map(\.peakUsedPercent).max() ?? 0, 100)) :
+                locale.text("%@用满 %lld 次", window, hits.count)
+            if let wait = group.averageWait { message += locale.text("，平均等 %@后恢复", duration(wait)) }
+        } else if let end = last.last?.end {
+            message = locale.text("已记录 1 个完整周期（截至 %@）", day(end))
+        } else {
+            message = locale.text("已记录 %lld 个完整周期", 0)
+        }
+        if group.shortHits > 0 { message += locale.text(" · 5 小时额度用满 %lld 次", group.shortHits) }
+        if last.count < 2 && explainLimitedRow { message += locale.text("。满两个完整周期后给出判断。") }
         let stateColor: Color
         switch status {
         case "偏紧": stateColor = scheme == .dark ? Color(red: 1, green: 0.41, blue: 0.38) : Color(red: 0.84, green: 0, blue: 0.08)
@@ -226,23 +195,29 @@ extension UsageDashboard {
         case "记录不足": stateColor = .secondary
         default: stateColor = .primary
         }
-        return VStack(alignment: .leading, spacing: 3) {
+        let layout = columnWidth < 430 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             HStack(spacing: 5) {
-                mark(a)
-                Text(a.name).fontWeight(.medium)
-                note(locale.period(period))
-                Spacer(minLength: 4)
+                HStack(spacing: 4) {
+                    mark(a)
+                    let name = Text(a.name).fontWeight(.medium).fixedSize()
+                    let cadence = Text(locale.period(period)).font(.system(size: 10)).foregroundStyle(.secondary).fixedSize()
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 4) { name; cadence }
+                        VStack(alignment: .leading, spacing: 1) { name; cadence }
+                    }
+                }.frame(width: 122, alignment: .leading)
                 HStack(alignment: .bottom, spacing: 2) {
-                    ForEach(0..<(8-shown.count), id: \.self) { _ in Color.secondary.opacity(0.18).frame(width: 5,height: 1) }
+                    ForEach(0..<(8-shown.count), id: \.self) { _ in Color.secondary.opacity(0.18).frame(width: 10,height: 1) }
                     ForEach(shown, id: \.end) { c in
                         let ink = c.current ? color(a) : c.peakUsedPercent >= 99.5 ? .red : color(a).opacity(0.65)
                         RoundedRectangle(cornerRadius: 1).fill(c.current ? Color.clear : ink)
                             .overlay { if c.current { RoundedRectangle(cornerRadius: 1).strokeBorder(ink,lineWidth: 1) } }
-                            .frame(width: 5,height: max(2,min(24,c.peakUsedPercent*0.24)))
+                            .frame(width: 10,height: max(2,min(24,c.peakUsedPercent*0.24)))
                             .help((c.current ? locale.text("本周期进行中") : day(c.end)) + " · " + pct(c.peakUsedPercent,100))
                     }
                 }.frame(height: 24, alignment: .bottom)
-                .overlay(alignment: .top) { Path { p in p.move(to: .zero); p.addLine(to: CGPoint(x: 54,y: 0)) }.stroke(.secondary,style: .init(lineWidth: 0.7,dash: [2,2])).frame(height: 1) }
+                .overlay(alignment: .top) { Path { p in p.move(to: .zero); p.addLine(to: CGPoint(x: 94,y: 0)) }.stroke(.secondary,style: .init(lineWidth: 0.7,dash: [2,2])).frame(height: 1) }
             }
             (Text(locale.text(status)).foregroundColor(stateColor).bold() + Text(" · " + message))
                 .font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)

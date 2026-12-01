@@ -21,12 +21,12 @@ final class UsageDashboardSnapshotTests: XCTestCase {
         let files = UsageFiles(directory: temporary)
         let now = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 11, minute: 4))!
         try seedEvents(files, now: now)
-        let states = ["default","default-dark","narrow","session-open","cause-long","year-by-cause","week-drill","tokens",
+        let states = ["default","default-wide","default-wide-dark","default-medium","default-dark","narrow","session-open","session-open-other","session-open-unassigned","cause-long","year-by-cause","week-drill","tokens",
                       "solo-codex","no-intersection","indexing","few-days","no-quota","empty","threshold-40","unpriced","read-error"]
         for en in [false,true] {
-            for name in states where !en || name == "default" || name == "session-open" {
-                let width: CGFloat = name == "default-dark" ? 640 : name == "narrow" ? 420 : 850
-                let dark = name == "default-dark"
+            for name in states where !en || name == "default" || name == "default-wide" || name == "session-open" {
+                let width: CGFloat = name.hasPrefix("default-wide") ? 1100 : name == "default-medium" ? 720 : name == "default-dark" ? 640 : name == "narrow" ? 420 : 850
+                let dark = name.hasSuffix("-dark")
                 let mode: UsageAnalysisFixtureProvider.State = switch name {
                 case "few-days": .fewDays
                 case "indexing": .indexing
@@ -66,12 +66,23 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                 analysis.refresh(debounce: false)
                 await analysis.waitForReport()
                 if mode == .failed { XCTAssertNotNil(analysis.error) } else { XCTAssertNotNil(analysis.report) }
-                if name == "session-open" {
-                    analysis.openSession(try XCTUnwrap(analysis.ranked(try XCTUnwrap(analysis.report).sessions).first).id)
+                if name.hasPrefix("session-open") {
+                    let report = try XCTUnwrap(analysis.report)
+                    let ranked = analysis.ranked(report.sessions)
+                    let session: UsageSessionSummary?
+                    switch name {
+                    case "session-open-other":
+                        let groups = ProjectGroup.make(report.projects, metric: analysis.effective)
+                        let names = try XCTUnwrap(groups.first { $0.key == .other }).otherNames
+                        session = ranked.first { names.contains($0.project ?? "") }
+                    case "session-open-unassigned": session = ranked.first { ($0.project ?? "").isEmpty }
+                    default: session = ranked.first
+                    }
+                    analysis.openSession(try XCTUnwrap(session).id)
                     await analysis.waitForDetail()
                     XCTAssertNotNil(analysis.detail)
                 }
-                let state = dark ? "default" : name
+                let state = name.hasPrefix("default") ? "default" : name
                 let file = "\(state)-\(Int(width))-\(dark ? "dark" : "light")-\(en ? "en" : "zh").png"
                 try render(store: store, tokens: tokens, analysis: analysis, now: now, width: width, dark: dark,
                            fixtureAgents: [.codex,.claude,.antigravity,.cursor,.grok], file: output.appendingPathComponent(file))
@@ -146,11 +157,17 @@ final class UsageDashboardSnapshotTests: XCTestCase {
             // so the screenshots include the same native controls as the window.
             let host = NSHostingView(rootView: page)
             host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            let height = ceil(host.fittingSize.height)
-            let bounds = NSRect(x: 0, y: 0, width: width, height: height)
+            var height = ceil(host.fittingSize.height)
+            var bounds = NSRect(x: 0, y: 0, width: width, height: height)
             let window = SnapshotWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
             window.appearance = host.appearance
             window.contentView = host
+            host.frame = bounds
+            host.layoutSubtreeIfNeeded()
+            // Native controls resolve their final metrics after the host joins the window.
+            height = ceil(host.fittingSize.height)
+            bounds.size.height = height
+            window.setContentSize(bounds.size)
             host.frame = bounds
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
