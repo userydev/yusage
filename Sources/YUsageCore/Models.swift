@@ -133,19 +133,27 @@ public struct QuotaGroup: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+public enum CodexCreditBalance: Codable, Equatable, Sendable {
+    case amount(Double)
+    case unlimited
+}
+
 public struct QuotaReading: Codable, Sendable {
     public let agent: Agent
     public let account: String
     public let source: QuotaSource
     public let capturedAt: Date
     public let groups: [QuotaGroup]
+    public let codexCreditBalance: CodexCreditBalance?
 
-    public init(agent: Agent, account: String, source: QuotaSource, capturedAt: Date, groups: [QuotaGroup]) {
+    public init(agent: Agent, account: String, source: QuotaSource, capturedAt: Date, groups: [QuotaGroup],
+                codexCreditBalance: CodexCreditBalance? = nil) {
         self.agent = agent
         self.account = account
         self.source = source
         self.capturedAt = capturedAt
         self.groups = groups
+        self.codexCreditBalance = codexCreditBalance
     }
 
     public func isStale(at now: Date) -> Bool {

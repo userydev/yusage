@@ -10,6 +10,12 @@ enum MenuPalette: String, CaseIterable, Codable, Identifiable {
     var name: String { self == .black ? "黑色" : "彩色" }
 }
 
+enum MenuFrameShape: String, CaseIterable, Codable, Identifiable, Sendable {
+    case square, round
+    var id: Self { self }
+    var name: String { self == .square ? "方形" : "圆形" }
+}
+
 struct UsageSettings: Codable {
     var shape: PixelShape = .square
     var mode: MenuMode = .pinned
@@ -19,8 +25,19 @@ struct UsageSettings: Codable {
     var credits: Set<Agent> = []
     var paused: Set<Agent>?
     var menuPalette: MenuPalette?
+    var menuFrame: MenuFrameShape?
     var language: AppLanguage?
+    private var storedLongContextThreshold: Int?
+    var longContextThreshold: Int {
+        get { storedLongContextThreshold ?? 200_000 }
+        set { storedLongContextThreshold = newValue }
+    }
+    private enum CodingKeys: String, CodingKey {
+        case shape, mode, pinned, group, resets, credits, paused, menuPalette, menuFrame, language
+        case storedLongContextThreshold = "longContextThreshold"
+    }
     var selectedMenuPalette: MenuPalette { menuPalette ?? .color }
+    var selectedMenuFrame: MenuFrameShape { menuFrame ?? .square }
     var selectedLanguage: AppLanguage { language ?? .system }
 }
 
@@ -259,8 +276,10 @@ final class UsageStore: ObservableObject {
     }
 
     func setGroup(_ group: String, for agent: Agent) { settings.group[agent] = group; saveSettings() }
+    func setLongContextThreshold(_ value: Int) { settings.longContextThreshold = value; saveSettings() }
     func setShape(_ shape: PixelShape) { settings.shape = shape; saveSettings() }
     func setMenuPalette(_ palette: MenuPalette) { settings.menuPalette = palette; saveSettings() }
+    func setMenuFrame(_ frame: MenuFrameShape) { settings.menuFrame = frame; saveSettings() }
     func setLanguage(_ language: AppLanguage) { settings.language = language; saveSettings() }
     func setMode(_ mode: MenuMode) { settings.mode = mode; saveSettings() }
 
@@ -321,6 +340,19 @@ final class UsageStore: ObservableObject {
               case let .inventory(count, grants) = reading.value else { return nil }
         let expired = grants?.filter { $0.expiresAt.map { $0 <= now } ?? false }.count ?? 0
         return max(0, count - expired)
+    }
+
+    func codexCreditValue(at now: Date) -> String? {
+        guard let reading = quota.readings[.codex], let balance = reading.codexCreditBalance else { return nil }
+        let value: String
+        switch balance {
+        case let .amount(amount):
+            let formatted = amount.formatted(.number.locale(locale.foundation).precision(.fractionLength(0...2)))
+            value = locale.text("积分 %@", formatted)
+        case .unlimited:
+            value = locale.text("积分不限量")
+        }
+        return reading.isStale(at: now) ? locale.text("上次 %@", value) : value
     }
 
     private func refreshCreditSources(force: Bool = false) async {

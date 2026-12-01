@@ -4,6 +4,10 @@ import YUsageCore
 struct UsageCalendarPanel: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var tokens: TokenCalendarStore
+    @StateObject private var analysis: UsageAnalysisStore
+    private let snapshotWidth: CGFloat?
+    private let fixedNow: Date?
+    private let fixtureAgents: [Agent]?
     @Environment(\.colorScheme) private var appearance
     @State private var range = UsageCalendarRange(anchoredOn: .now)
     @State private var selected = Date.now
@@ -14,65 +18,77 @@ struct UsageCalendarPanel: View {
     private var ink: Color { Color(nsColor: Agent.codex.ink(dark: dark)) }
     private var paper: Color { Color(nsColor: .controlBackgroundColor) }
 
+    init(store: UsageStore, tokens: TokenCalendarStore, analysis: UsageAnalysisStore? = nil,
+         snapshotWidth: CGFloat? = nil, fixedNow: Date? = nil, fixtureAgents: [Agent]? = nil) {
+        self.store = store
+        self.tokens = tokens
+        self.snapshotWidth = snapshotWidth
+        self.fixedNow = fixedNow
+        self.fixtureAgents = fixtureAgents
+        _analysis = StateObject(wrappedValue: analysis ?? UsageAnalysisStore(provider: tokens.makeUsageAnalysisProvider(),
+            insights: UsageInsights.make(report:metric:cycles:now:), threshold: store.settings.longContextThreshold))
+        _selected = State(initialValue: fixedNow ?? .now)
+        _range = State(initialValue: UsageCalendarRange(anchoredOn: fixedNow ?? .now))
+    }
+
     var body: some View {
-        GeometryReader { geometry in
-            let now = Date.now
-            let today = range.calendar.startOfDay(for: now)
-            let stacked = geometry.size.width < 690
-            let inspectorWidth = min(232, max(184, geometry.size.width * 0.27))
-            let calendarWidth = stacked ? geometry.size.width : geometry.size.width - inspectorWidth - 1
-            let inset: CGFloat = stacked ? 12 : 17
-            let amounts = tokens.snapshot.days.mapValues { $0.values.reduce(0, +) }
-            let visibleDays = range.weeks.flatMap { $0 }.filter(range.includes)
-            let peak = visibleDays.compactMap { amounts[range.key($0)] }.max() ?? 0
-            let events = calendarEvents(now: now)
-            let layout = CalendarHeatmapLayout(width: calendarWidth - 2 * inset, weeks: range.weeks.count,
-                                               axisWidth: locale == .english ? 24 : 20)
-            let chart = VStack(alignment: .leading, spacing: 9) {
-                rangeHeading
-                calendarGrid(amounts: amounts, peak: peak, events: events, layout: layout, today: today)
-                legend
-            }
-            .padding(.horizontal, inset)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            let details = dayDetails(events[range.key(selected)] ?? CalendarDayEvents(),
-                                     compact: !stacked && inspectorWidth < 218, now: now)
-                .padding(.horizontal, inset)
-                .padding(.vertical, stacked ? 14 : 19)
-            let detailBackground = Color.secondary.opacity(dark ? 0.065 : 0.035)
-            VStack(spacing: 0) {
-                header
-                Divider()
-                if stacked {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            chart
-                            Divider()
-                            details.background(detailBackground)
+        Group {
+            if let snapshotWidth {
+                content(width: snapshotWidth, scroll: { _ in })
+            } else {
+                GeometryReader { geometry in
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            content(width: geometry.size.width) { anchor in
+                                Task { @MainActor in
+                                    await Task.yield()
+                                    withAnimation { proxy.scrollTo(anchor, anchor: .top) }
+                                }
+                            }
                         }
                     }
-                } else {
-                    HStack(alignment: .top, spacing: 0) {
-                        chart.frame(maxHeight: .infinity, alignment: .top)
-                        Divider()
-                        ScrollView { details }
-                            .frame(width: inspectorWidth)
-                            .background(detailBackground)
+                }
+                .onReceive(tokens.$snapshot) { _ in analysis.refresh() }
+                .onChange(of: store.settings.longContextThreshold) { _, value in analysis.threshold = value }
+                .task {
+                    while !Task.isCancelled {
+                        tokens.refresh()
+                        do { try await Task.sleep(for: .seconds(180)) } catch { break }
                     }
                 }
             }
-            .background(paper)
-            .overlayPreferenceValue(UsageHoverKey.self) { value in
-                if let value { hoverTip(value) }
-            }
         }
-        .task {
-            while !Task.isCancelled {
-                tokens.refresh()
-                do { try await Task.sleep(for: .seconds(180)) } catch { break }
-            }
+        .background(paper)
+        .overlayPreferenceValue(UsageHoverKey.self) { value in
+            if let value { hoverTip(value) }
         }
+    }
+
+    private func content(width: CGFloat, scroll: @escaping (DashboardAnchor) -> Void) -> some View {
+        let now = fixedNow ?? Date.now
+        let inset: CGFloat = width < 520 ? 12 : 17
+        let inner = max(1, width - 2 * inset)
+        let amounts = tokens.snapshot.days.mapValues { $0.values.reduce(0, +) }
+        let peak = range.weeks.flatMap { $0 }.filter(range.includes).compactMap { amounts[range.key($0)] }.max() ?? 0
+        let events = calendarEvents(now: now)
+        let layout = CalendarHeatmapLayout(width: inner, weeks: range.weeks.count, axisWidth: locale == .english ? 24 : 20)
+        return VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider()
+            VStack(alignment: .leading, spacing: 9) {
+                rangeHeading
+                calendarGrid(amounts: amounts, peak: peak, events: events, layout: layout, narrow: width < 520, today: range.calendar.startOfDay(for: now))
+                legend
+                dayDetails(events[range.key(selected)] ?? CalendarDayEvents(), cardWidth: inner - 28, now: now)
+                    .padding(.vertical, 12).padding(.horizontal, 14)
+                    .background(Color.secondary.opacity(dark ? 0.065 : 0.035), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.vertical, 8)
+                Divider()
+                UsageDashboard(analysis: analysis, locale: locale, pageWidth: width, width: inner, shape: shape, selected: selected,
+                               selectDay: select, scroll: scroll, setThreshold: store.setLongContextThreshold, heatColor: heatColor, snapshotDate: fixedNow)
+                    .padding(.vertical, 5)
+            }.padding(.horizontal, inset).padding(.vertical, 14)
+        }.frame(width: width, alignment: .leading)
     }
 
     private var header: some View {
@@ -110,7 +126,7 @@ struct UsageCalendarPanel: View {
                 .lineLimit(1).minimumScaleFactor(0.83).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
             Button(locale.text("今天")) {
-                let today = Date.now
+                let today = fixedNow ?? Date.now
                 let current = UsageCalendarRange(anchoredOn: today)
                 if current.monthStarts != range.monthStarts { range = current }
                 select(today)
@@ -135,7 +151,7 @@ struct UsageCalendarPanel: View {
     }
 
     private func calendarGrid(amounts: [String: Int64], peak: Int64, events: [String: CalendarDayEvents],
-                              layout: CalendarHeatmapLayout, today: Date) -> some View {
+                              layout: CalendarHeatmapLayout, narrow: Bool, today: Date) -> some View {
         let totals = Dictionary(grouping: range.weeks.flatMap { $0 }.filter(range.includes)) { date in
             range.calendar.dateInterval(of: .month, for: date)!.start
         }.mapValues { days in days.reduce(0) { $0 + (amounts[range.key($1)] ?? 0) } }
@@ -146,9 +162,16 @@ struct UsageCalendarPanel: View {
                 let weekdays = locale == .simplifiedChinese
                     ? ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
                     : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-                ForEach(weekdays, id: \.self) { day in
-                    Text(day).font(.system(size: 10)).foregroundStyle(.secondary)
-                        .frame(height: layout.cellPitch)
+                ForEach(weekdays.indices, id: \.self) { i in
+                    let day = weekdays[i]
+                    if narrow && i % 2 == 1 {
+                        Color.clear.frame(height: layout.cellPitch)
+                    } else {
+                        Text(narrow && locale == .simplifiedChinese ? String(day.suffix(1)) : day)
+                            .font(.system(size: narrow ? 10 : min(10, layout.cellPitch * 0.78)))
+                            .foregroundStyle(.secondary).fixedSize()
+                            .frame(height: layout.cellPitch).accessibilityLabel(day)
+                    }
                 }
             }
             .frame(width: layout.axisWidth)
@@ -157,7 +180,7 @@ struct UsageCalendarPanel: View {
                     ForEach(range.monthStarts.indices, id: \.self) { index in
                         let date = range.monthStarts[index]
                         let next = index + 1 < range.monthStarts.count ? range.monthStartWeeks[index + 1] : range.weeks.count
-                        monthLabel(date, calendar: range.calendar, total: totals[date] ?? 0, today: today)
+                        monthLabel(date, calendar: range.calendar, total: totals[date] ?? 0, narrow: narrow, today: today)
                             .padding(.leading, layout.markInset)
                             .frame(width: layout.width(for: next - range.monthStartWeeks[index]), height: layout.headingHeight,
                                    alignment: .topLeading)
@@ -185,7 +208,7 @@ struct UsageCalendarPanel: View {
         .accessibilityLabel(locale.text("一年用量日历"))
     }
 
-    private func monthLabel(_ date: Date, calendar: Calendar, total: Int64, today: Date) -> some View {
+    private func monthLabel(_ date: Date, calendar: Calendar, total: Int64, narrow: Bool, today: Date) -> some View {
         let current = calendar.isDate(date, equalTo: today, toGranularity: .month)
         let name = locale == .simplifiedChinese ? "\(calendar.component(.month, from: date))月"
             : date.formatted(.dateTime.month(.abbreviated).locale(locale.foundation))
@@ -195,9 +218,16 @@ struct UsageCalendarPanel: View {
                 .foregroundStyle(current ? Color.primary : .secondary)
                 .lineLimit(1).minimumScaleFactor(0.75)
             if total > 0 {
-                Text(UsageTokenFormat.compact(total, locale: locale))
+                Group {
+                    if narrow {
+                        ViewThatFits(in: .horizontal) {
+                            Text(UsageTokenFormat.compact(total, locale: locale, fractionDigits: 1)).fixedSize()
+                            Text(locale.text("约%@", UsageTokenFormat.compact(total, locale: locale, fractionDigits: 0)))
+                        }
+                    } else { Text(UsageTokenFormat.compact(total, locale: locale)) }
+                }
                     .font(.system(size: 9)).foregroundStyle(.secondary).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.72)
+                    .lineLimit(1).minimumScaleFactor(narrow ? 0.9 : 0.72)
                     .accessibilityLabel(UsageTokenFormat.full(total, locale: locale))
                     .usageHoverHelp(UsageTokenFormat.full(total, locale: locale))
             }
@@ -301,47 +331,82 @@ struct UsageCalendarPanel: View {
         .font(.caption).foregroundStyle(.secondary)
     }
 
-    private func dayDetails(_ events: CalendarDayEvents, compact: Bool, now: Date) -> some View {
+    private struct ResetGroup: Hashable {
+        let agent: Agent
+        let period: QuotaPeriod
+        let group: String?
+
+        init(_ reset: CalendarReset) {
+            agent = reset.agent
+            period = reset.period
+            group = reset.group
+        }
+    }
+
+    private func resetDetails(_ group: ResetGroup, records: [CalendarReset]) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            AgentMark(agent: group.agent).foregroundStyle(Color(nsColor: group.agent.ink(dark: dark)))
+                .frame(width: 14, height: 14)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(group.agent.name + " · " + locale.period(group.period)).font(.system(size: 12, weight: .medium))
+                if let name = group.group { Text(locale.group(name)).font(.caption).foregroundStyle(.secondary) }
+                ForEach([CalendarReset.Status.confirmed, .awaiting, .scheduled], id: \.self) { status in
+                    let times = records.filter { $0.status == status }.map { PanelDate.clock.string(from: $0.time) }
+                    if !times.isEmpty {
+                        let key = status == .confirmed ? "已确认 %@" : status == .scheduled ? "预计 %@" : "待确认 %@"
+                        Text(locale.text(key, locale.list(times))).font(.caption).monospacedDigit()
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func dayDetails(_ events: CalendarDayEvents, cardWidth: CGFloat, now: Date) -> some View {
+        let compact = cardWidth < 600
         let key = range.key(selected)
         let amounts = tokens.snapshot.days[key] ?? [:]
         let sorted = amounts.sorted { $0.value == $1.value ? $0.key.rawValue < $1.key.rawValue : $0.value > $1.value }
         let total = amounts.values.reduce(0, +)
-        let future = range.calendar.startOfDay(for: selected) > range.calendar.startOfDay(for: .now)
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(dayHeading)
-                    .font(.system(size: 16, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                if total > 0 {
-                    Text(locale.text("当日已记录 tokens")).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
-                    Text(UsageTokenFormat.compact(total, locale: locale))
-                        .font(.system(size: 25, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
-                        .accessibilityLabel(locale.text("当日合计 %@", UsageTokenFormat.full(total, locale: locale)))
-                        .usageHoverHelp(UsageTokenFormat.full(total, locale: locale))
-                } else {
-                    Text(locale.text(future ? "当日用量尚未产生" : tokens.loading ? "正在读取当天记录…" : "当天暂无 token 记录"))
-                        .font(.callout).foregroundStyle(.secondary)
+        let future = range.calendar.startOfDay(for: selected) > range.calendar.startOfDay(for: now)
+        let summary = VStack(alignment: .leading, spacing: 5) {
+            Text(dayHeading)
+                .font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            if total > 0 {
+                Text(locale.text("当日已记录 tokens")).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
+                Text(UsageTokenFormat.compact(total, locale: locale))
+                    .font(.system(size: 23, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                    .accessibilityLabel(locale.text("当日合计 %@", UsageTokenFormat.full(total, locale: locale)))
+                    .usageHoverHelp(UsageTokenFormat.full(total, locale: locale))
+            } else {
+                Text(locale.text(future ? "当日用量尚未产生" : tokens.loading ? "正在读取当天记录…" : "当天暂无 token 记录"))
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        let resets = Dictionary(grouping: events.resets, by: ResetGroup.init)
+        // The ledger returns chronological events. Keep the order of first appearance.
+        var seen = Set<ResetGroup>()
+        let groups = events.resets.map(ResetGroup.init).filter { seen.insert($0).inserted }
+        let wideEvents = events.resets.count + events.expirations.count > 2
+        // Four equal columns fit the 640pt window. Smaller cards wrap in pairs.
+        let columns = cardWidth >= 560 ? 4 : 2
+        let itemWidth = wideEvents ? (cardWidth - CGFloat(columns - 1) * 12) / CGFloat(columns) : nil
+        let eventLayout = wideEvents ? AnyLayout(AnalysisFlow(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+        let resetHeading = Text(locale.text("额度重置")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        let expiryHeading = Text(locale.text("重置卡到期")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        let eventList = VStack(alignment: .leading, spacing: 5) {
+            if wideEvents {
+                HStack {
+                    if !groups.isEmpty { resetHeading }
+                    if !events.expirations.isEmpty { expiryHeading }
                 }
             }
-            if !events.resets.isEmpty {
-                Divider()
-                Text(locale.text("额度重置")).font(.headline)
-                ForEach(events.resets, id: \.self) { reset in
-                    HStack(alignment: .top, spacing: 6) {
-                        AgentMark(agent: reset.agent).foregroundStyle(Color(nsColor: reset.agent.ink(dark: dark)))
-                            .frame(width: 14, height: 14)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(reset.agent.name + " · " + locale.period(reset.period)).font(.system(size: 12, weight: .medium))
-                            if let group = reset.group { Text(locale.group(group)).font(.caption).foregroundStyle(.secondary) }
-                            let status = reset.status == .confirmed ? "已确认 %@" : reset.status == .scheduled ? "预计 %@" : "待确认 %@"
-                            Text(locale.text(status, PanelDate.clock.string(from: reset.time)))
-                                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                        }
-                    }
+            eventLayout {
+                if !wideEvents && !groups.isEmpty { resetHeading }
+                ForEach(groups, id: \.self) { group in
+                    resetDetails(group, records: resets[group] ?? []).frame(width: itemWidth, alignment: .leading)
                 }
-            }
-            if !events.expirations.isEmpty {
-                Divider()
-                Text(locale.text("重置卡到期")).font(.headline)
+                if !wideEvents && !events.expirations.isEmpty { expiryHeading }
                 ForEach(events.expirations, id: \.self) { expiry in
                     HStack(alignment: .top, spacing: 6) {
                         expiryMark.font(.system(size: 12)).frame(width: 14, height: 14).accessibilityHidden(true)
@@ -352,55 +417,78 @@ struct UsageCalendarPanel: View {
                             let status = expiry.time <= now ? "原定到期 %@" : expiry.scheduled ? "计划到期 %@" : "到期 %@"
                             Text(locale.text(status, time)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                         }
-                    }
+                    }.frame(width: itemWidth, alignment: .leading)
                 }
             }
-            if !sorted.isEmpty {
-                Divider()
-                Text(locale.text("Agent 用量")).font(.headline)
-            }
-            ForEach(sorted, id: \.key) { agent, value in
-                let color = Color(nsColor: agent.ink(dark: dark))
-                VStack(alignment: .leading, spacing: 4) {
-                    let identity = HStack(spacing: 5) {
-                        AgentMark(agent: agent).foregroundStyle(color).frame(width: 14, height: 14)
-                        Text(agent.name).font(.system(size: 12, weight: .semibold))
-                    }
-                    .accessibilityHidden(true)
-                    let quantity = Text(UsageTokenFormat.compact(value, locale: locale))
-                        .font(.callout).monospacedDigit()
-                        .accessibilityLabel(locale.text("%@，%@", agent.name, UsageTokenFormat.full(value, locale: locale)))
-                        .usageHoverHelp(UsageTokenFormat.full(value, locale: locale))
-                    if compact {
-                        VStack(alignment: .leading, spacing: 3) {
-                            identity
-                            quantity
-                        }
-                    } else {
-                        HStack {
-                            identity
-                            Spacer(minLength: 6)
-                            quantity.lineLimit(1).minimumScaleFactor(0.8)
+        }
+        let hasEvents = !events.resets.isEmpty || !events.expirations.isEmpty
+        let agentList = { (columns: Int) in
+            VStack(alignment: .leading, spacing: 6) {
+                if !sorted.isEmpty {
+                    Text(locale.text("Agent 用量")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
+                    ForEach(0..<((sorted.count + columns - 1) / columns), id: \.self) { row in
+                        GridRow {
+                            ForEach(0..<columns, id: \.self) { column in
+                                let index = row * columns + column
+                                if index < sorted.count {
+                                    let (agent, value) = sorted[index]
+                                    agentRow(agent, value: value, total: total)
+                                }
+                            }
                         }
                     }
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.secondary.opacity(0.13))
-                            Capsule().fill(color).frame(width: max(2, proxy.size.width * CGFloat(value) / CGFloat(total)))
-                        }
-                    }
-                    .frame(height: 4)
-                    .accessibilityHidden(true)
+                }
+                let monitored = fixtureAgents ?? Agent.allCases.filter { store.clients[$0]?.installed == true || store.quota.readings[$0] != nil }
+                let missing = monitored.filter { amounts[$0] == nil }
+                if !missing.isEmpty && !future {
+                    DisclosureGroup(locale.text("未取得记录（%lld）", missing.count), isExpanded: $showMissing) {
+                        Text(locale.list(missing.map(\.name)))
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 3)
+                    }.font(.caption).foregroundStyle(.secondary).padding(.leading, 15)
                 }
             }
-            let missing = Agent.allCases.filter { amounts[$0] == nil && (store.clients[$0]?.installed == true || store.quota.readings[$0] != nil) }
-            if !missing.isEmpty && !future {
-                DisclosureGroup(locale.text("未取得记录（%lld）", missing.count), isExpanded: $showMissing) {
-                    Text(locale.list(missing.map(\.name)))
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 3)
-                }.font(.caption).foregroundStyle(.secondary).padding(.leading, 15)
+        }
+        let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+        return VStack(alignment: .leading, spacing: 12) {
+            layout {
+                summary.frame(width: compact ? nil : 150, alignment: .leading)
+                let agentWidth = compact ? cardWidth : cardWidth - 168 - (hasEvents && !wideEvents ? 168 : 0)
+                let columns = max(1, min(sorted.count, Int((agentWidth + 18) / 168)))
+                agentList(columns).frame(maxWidth: .infinity, alignment: .leading)
+                if hasEvents && !wideEvents { eventList.frame(width: compact ? nil : 150, alignment: .leading) }
             }
+            if wideEvents { eventList.frame(maxWidth: .infinity, alignment: .leading) }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func agentRow(_ agent: Agent, value: Int64, total: Int64) -> some View {
+        let color = Color(nsColor: agent.ink(dark: dark))
+        return VStack(alignment: .leading, spacing: 4) {
+            let identity = HStack(spacing: 5) {
+                AgentMark(agent: agent).foregroundStyle(color).frame(width: 14, height: 14)
+                Text(agent.name).font(.system(size: 12, weight: .semibold))
+            }
+            .accessibilityHidden(true)
+            let quantity = Text(UsageTokenFormat.compact(value, locale: locale))
+                .font(.callout).monospacedDigit()
+                .accessibilityLabel(locale.text("%@，%@", agent.name, UsageTokenFormat.full(value, locale: locale)))
+                .usageHoverHelp(UsageTokenFormat.full(value, locale: locale))
+            HStack {
+                identity
+                Spacer(minLength: 6)
+                quantity.lineLimit(1).minimumScaleFactor(0.8)
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.13))
+                    Capsule().fill(color).frame(width: max(2, proxy.size.width * CGFloat(value) / CGFloat(total)))
+                }
+            }
+            .frame(height: 4)
+            .accessibilityHidden(true)
+        }
     }
 
     private var dayHeading: String {
@@ -430,7 +518,11 @@ struct UsageCalendarPanel: View {
         .accessibilityHidden(true)
     }
 
-    private func select(_ date: Date) { selected = date; showMissing = false }
+    private func select(_ date: Date) {
+        if !range.includes(date) { range = UsageCalendarRange(anchoredOn: date) }
+        selected = date
+        showMissing = false
+    }
 }
 
 private struct CalendarDayEvents {
@@ -484,7 +576,7 @@ private struct UsageHoverHelp: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func usageHoverHelp(_ text: String) -> some View {
         modifier(UsageHoverHelp(text: text))
     }

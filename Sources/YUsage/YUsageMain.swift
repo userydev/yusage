@@ -58,6 +58,7 @@ struct YUsageMain {
                     agent: agent.name, source: result.reading?.source.label, issue: result.issue?.label,
                     capturedAt: result.reading?.capturedAt, groups: result.reading?.groups ?? [],
                     cards: result.credits?.availableCount,
+                    codexCreditBalance: result.reading?.codexCreditBalance,
                     login: result.login.map { $0 == .authenticated ? "已验证登录" : "已发现鉴权配置" }
                 ))
             }
@@ -81,6 +82,7 @@ private struct ProbeLine: Encodable {
     let capturedAt: Date?
     let groups: [QuotaGroup]
     let cards: Int?
+    let codexCreditBalance: CodexCreditBalance?
     let login: String?
 }
 
@@ -385,7 +387,8 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         let opacity = store.lastNotice?.id == animatedNotice ? resetAnimation?.opacity(at: .now) : nil
         item?.button?.image = MenuGlyphImage.make(glyphs, palette: store.settings.selectedMenuPalette,
-                                                 shape: store.settings.shape, now: now, dark: dark,
+                                                 shape: store.settings.shape, frame: store.settings.selectedMenuFrame,
+                                                 now: now, dark: dark,
                                                  motion: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                                                  resetOpacity: opacity ?? 1)
         if glyphs.isEmpty {

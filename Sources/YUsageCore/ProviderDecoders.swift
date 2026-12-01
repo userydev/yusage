@@ -48,7 +48,12 @@ enum ProviderDecoders {
                 }
             ))
         }
-        return report(agent: .codex, account: account, source: .codexAppServer, at: date, groups: groups, credits: credits)
+        let balance = result.rateLimitsByLimitId?["codex"]?.credits?.value ?? result.rateLimits?.credits?.value
+        let reading = groups.isEmpty && balance == nil ? nil : QuotaReading(
+            agent: .codex, account: account, source: .codexAppServer, capturedAt: date,
+            groups: groups, codexCreditBalance: balance
+        )
+        return ProbeReport(reading: reading, issue: groups.isEmpty ? .noWindows : nil, credits: credits)
     }
 
     static func antigravity(_ data: Data, at date: Date) throws -> ProbeReport {
@@ -171,12 +176,37 @@ private struct CodexReply: Decodable {
         let limitName: String?
         let primary: Window?
         let secondary: Window?
+        let credits: CreditSnapshot?
+
+        enum CodingKeys: String, CodingKey {
+            case limitId, limitName, primary, secondary, credits
+        }
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            limitId = try fields.decodeIfPresent(String.self, forKey: .limitId)
+            limitName = try fields.decodeIfPresent(String.self, forKey: .limitName)
+            primary = try fields.decodeIfPresent(Window.self, forKey: .primary)
+            secondary = try fields.decodeIfPresent(Window.self, forKey: .secondary)
+            credits = try? fields.decode(CreditSnapshot.self, forKey: .credits)
+        }
     }
 
     struct Window: Decodable {
         let usedPercent: Double
         let windowDurationMins: Int?
         let resetsAt: Double?
+    }
+
+    struct CreditSnapshot: Decodable {
+        let balance: String?
+        let unlimited: Bool
+
+        var value: CodexCreditBalance? {
+            if unlimited { return .unlimited }
+            guard let balance, let amount = Double(balance), amount.isFinite, amount >= 0 else { return nil }
+            return .amount(amount)
+        }
     }
 
     struct CreditSummary: Decodable {
