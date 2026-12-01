@@ -37,7 +37,8 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
             s.model = Self.models[index][Int(pow(random(), 2) * Double(Self.models[index].count))]
             s.project = index > 1 ? nil : Self.projects[Int(random() * Double(Self.projects.count))]
             if state == .skewedProjects, s.project != nil { s.project = slot == 0 ? "tiny" : "large" }
-            guard query.project == nil || query.project == (s.project ?? "") else { return nil }
+            s.projectKey = s.project.map { "example.test/sample/\($0)" }
+            guard query.project == nil || query.project == (s.projectKey ?? "") else { return nil }
             let title = Self.titles[Int(random() * Double(Self.titles.count))]
             s.title = s.kind == .subagent ? "查找调用点" : s.kind == .script ? "代码审查" : title
             let hour = Int(pow(random(), 0.75) * 24)
@@ -163,12 +164,13 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
                         if context > q.longContextThreshold { r.totals.overThreshold += part }
                     }
                     r.rhythm[weekday][c.component(.hour, from: s.start)] += s.amount
-                    let name = s.project ?? ""
-                    var p = projects[name] ?? UsageProjectShare()
+                    let key = s.projectKey ?? ""
+                    var p = projects[key] ?? UsageProjectShare()
+                    p.projectKey = s.projectKey
                     p.project = s.project; p.sessions += 1; p.amount += s.amount
                     p.byAgent[agent, default: UsageAmount()] += s.amount
-                    p.worktrees = ["web-app": 4, "yusage": 3, "api-server": 2][name] ?? (name.isEmpty ? 0 : 1)
-                    projects[name] = p
+                    p.worktrees = ["web-app": 4, "yusage": 3, "api-server": 2][s.project ?? ""] ?? (key.isEmpty ? 0 : 1)
+                    projects[key] = p
                 }
             }
             if active { r.totals.activeDays += 1 }

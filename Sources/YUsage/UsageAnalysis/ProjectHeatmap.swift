@@ -15,23 +15,23 @@ enum ProjectTileKey: Hashable { case project(String), other }
 struct ProjectGroup {
     let key: ProjectTileKey
     let share: UsageProjectShare
-    var otherNames: [String] = []
+    var otherProjects: [ProjectFilter] = []
     let level: Int
 
     static func make(_ projects: [UsageProjectShare], metric: UsageMetric) -> [Self] {
         let sorted = projects.filter { $0.amount.value(metric) > 0 }.sorted {
             let a = $0.amount.value(metric), b = $1.amount.value(metric)
-            return a == b ? ($0.project ?? "") < ($1.project ?? "") : a > b
+            return a == b ? ($0.projectKey ?? "") < ($1.projectKey ?? "") : a > b
         }
-        let named = sorted.filter { !($0.project ?? "").isEmpty }
+        let named = sorted.filter { !($0.projectKey ?? "").isEmpty }
         let top = named.prefix(10)
         let scale = UsageHeatScale(top.map { $0.amount.value(metric) })
-        var groups = top.map { Self(key: .project($0.project ?? ""), share: $0, level: scale.level($0.amount.value(metric))) }
+        var groups = top.map { Self(key: .project($0.projectKey ?? ""), share: $0, level: scale.level($0.amount.value(metric))) }
         let rest = named.dropFirst(10)
         if !rest.isEmpty {
-            groups.append(other(rest.map { Self(key: .project($0.project ?? ""), share: $0, level: 0) }))
+            groups.append(other(rest.map { Self(key: .project($0.projectKey ?? ""), share: $0, level: 0) }))
         }
-        if let missing = sorted.first(where: { ($0.project ?? "").isEmpty }) {
+        if let missing = sorted.first(where: { ($0.projectKey ?? "").isEmpty }) {
             groups.append(Self(key: .project(""), share: missing, level: 0))
         }
         return groups.sorted { $0.share.amount.value(metric) > $1.share.amount.value(metric) }
@@ -39,15 +39,18 @@ struct ProjectGroup {
 
     private static func other(_ groups: [Self]) -> Self {
         var combined = UsageProjectShare()
-        var names: [String] = []
+        var members: [ProjectFilter] = []
         for group in groups {
             let p = group.share
-            if let name = p.project { names.append(name) } else { names += group.otherNames }
+            switch group.key {
+            case .project: members.append(ProjectFilter(p))
+            case .other: members += group.otherProjects
+            }
             combined.sessions += p.sessions
             combined.amount += p.amount
             for (agent, amount) in p.byAgent { combined.byAgent[agent, default: UsageAmount()] += amount }
         }
-        return Self(key: .other, share: combined, otherNames: names, level: 0)
+        return Self(key: .other, share: combined, otherProjects: members, level: 0)
     }
 
     /// The two-point gutter leaves a minimum of 24 points for the hit target.
@@ -92,8 +95,8 @@ struct ProjectGroup {
 }
 
 private struct ProjectTile {
-    let key: ProjectTileKey
-    let otherNames: [String]
+    let group: ProjectGroup
+    var key: ProjectTileKey { group.key }
     let label: String
     let level: Int
     let amount: String
@@ -106,7 +109,8 @@ extension UsageDashboard {
     private func projectTiles(_ groups: [ProjectGroup]) -> [ProjectTile] {
         let shares = AnalysisFormat.shareLabels(groups.map { $0.share.amount.value(metric) })
         return groups.enumerated().map { i, group in
-            let key = group.key, p = group.share, names = group.otherNames
+            let key = group.key, p = group.share
+            let names = group.otherProjects.map { projectName($0.name) }
             let value = p.amount.value(metric)
             let label = names.isEmpty ? projectName(p.project) : locale.text("其他 %lld 个项目", names.count)
             let second = amount(value) + " · " + shares[i]
@@ -117,7 +121,7 @@ extension UsageDashboard {
             let mixText = mix.map { $0.0.name + " " + pct($0.1) }.joined(separator: " · ")
             let extra = key == .project("") ? locale.text("这些 Agent 的日志里没有项目目录") : locale.list(names)
             let tip = [label, second, locale.text("%lld 个会话", p.sessions), mixText, extra].filter { !$0.isEmpty }.joined(separator: "\n")
-            return ProjectTile(key: key, otherNames: names, label: label, level: group.level,
+            return ProjectTile(group: group, label: label, level: group.level,
                                amount: amount(value), share: shares[i], tip: tip, mix: mix)
         }
     }
@@ -128,7 +132,7 @@ extension UsageDashboard {
 
     func projects(_ report: DashboardReport, paired: Bool) -> some View {
         let groups = ProjectGroup.make(report.projects, metric: metric)
-        let selected = analysis.expandedSession.map { $0.project ?? "" }
+        let selected = analysis.expandedSession.map { $0.projectKey ?? "" }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 heading("项目", locale.text("块越大、颜色越浓用得越多；点开会话时标出它的项目"))
@@ -140,9 +144,7 @@ extension UsageDashboard {
                 GeometryReader { geometry in
                     let layout = ProjectGroup.layout(groups, metric: metric, size: geometry.size)
                     ProjectMap(tiles: projectTiles(layout.map(\.group)), boxes: layout.map(\.box), hovered: analysis.projectHover, selected: selected, filter: report.project,
-                           badge: locale.text("所选会话"), heatColor: projectColor, agentColor: color) { key in
-                        analysis.project = analysis.project == key ? nil : key
-                    }
+                           badge: locale.text("所选会话"), heatColor: projectColor, agentColor: color, applyFilter: analysis.toggleProject)
                 }
                 .frame(minHeight: paired ? 80 : 427, maxHeight: paired ? .infinity : 427)
             }
@@ -160,13 +162,13 @@ private struct ProjectMap: View {
     let badge: String
     let heatColor: (Int) -> Color
     let agentColor: (Agent) -> Color
-    let applyFilter: (String) -> Void
+    let applyFilter: (ProjectFilter) -> Void
 
     private func key(for project: String?) -> ProjectTileKey? {
         guard let project else { return nil }
         let key = ProjectTileKey.project(project)
         if tiles.contains(where: { $0.key == key }) { return key }
-        return tiles.first { $0.key == .other && $0.otherNames.contains(project) }?.key
+        return tiles.first { $0.key == .other && $0.group.otherProjects.contains { $0.key == project } }?.key
     }
 
     var body: some View {
@@ -184,18 +186,18 @@ private struct ProjectMap: View {
                         }
                     }
                 Group {
-                    if case .project(let key) = tile.key {
-                        DashboardButton { applyFilter(key) } label: { face }.buttonStyle(.plain)
+                    if case .project = tile.key {
+                        DashboardButton { applyFilter(ProjectFilter(tile.group.share)) } label: { face }.buttonStyle(.plain)
                     } else {
                         DashboardButton { showOther = true } label: { face }.buttonStyle(.plain)
                             .popover(isPresented: $showOther) {
                                 ScrollView {
                                     VStack(alignment: .leading, spacing: 6) {
-                                        ForEach(tile.otherNames, id: \.self) { name in
-                                            DashboardButton(name) { showOther = false; applyFilter(name) }.buttonStyle(.link)
+                                        ForEach(tile.group.otherProjects, id: \.key) { project in
+                                            DashboardButton(project.name ?? "") { showOther = false; applyFilter(project) }.buttonStyle(.link)
                                         }
                                     }.padding(10)
-                                }.frame(minWidth: 140, idealHeight: min(260, CGFloat(tile.otherNames.count) * 24 + 20))
+                                }.frame(minWidth: 140, idealHeight: min(260, CGFloat(tile.group.otherProjects.count) * 24 + 20))
                             }
                     }
                 }

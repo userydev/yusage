@@ -74,7 +74,7 @@ final class ProjectHover {
     func track(_ session: UsageSessionSummary, inside: Bool) {
         guard inside || row == session.id else { return }
         row = inside ? session.id : nil
-        let next = inside ? session.project ?? "" : nil
+        let next = inside ? session.projectKey ?? "" : nil
         if project != next { project = next }
     }
 }
