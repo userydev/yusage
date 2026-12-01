@@ -617,7 +617,7 @@ enum NewsNotification {
             return text
         }
         text.title = "YUsage"
-        text.body = item.localizedTitle(in: locale) + " · " + item.summary(in: locale, at: now)
+        text.body = item.localizedTitle(in: locale) + " · " + item.summary(in: locale, at: now, style: .full)
         if let quote = item.quote {
             text.body += "\n" + (item.author.map { locale.text("@%@：%@", $0, quote) } ?? quote)
         }

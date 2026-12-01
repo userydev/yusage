@@ -288,10 +288,10 @@ private struct NewsRow: View {
     }
 
     private var schedule: some View {
-        let stamp = Text(item.effectiveStamp(locale, at: now) ?? "").bold()
-        let zone = Text(item.sourceZoneStamp(locale, at: now) ?? "")
+        let stamp = item.effectiveResetStamp(locale, at: now, style: .full)
+        let time = Text(stamp?.local ?? "").bold() + Text(stamp?.pacific ?? "")
         let scope = Text(item.localizedScope(locale).map { " · " + $0 } ?? "")
-        let timing = stamp + zone + scope
+        let timing = time + scope
         return VStack(alignment: .leading, spacing: 2) {
             if item.isCalibrated {
                 let note = Text(locale.text("时间经 YUsage 精选校准"))
