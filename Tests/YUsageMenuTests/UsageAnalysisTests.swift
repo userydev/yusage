@@ -73,6 +73,108 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertFalse(tokens.contains { $0.key == .project("") })
     }
 
+    func testSmallProjectHitTargetsRetainAllAmountsAndNames() throws {
+        let values: [(String?, Double)] = [("large", 999_999), ("tiny", 2), (nil, 1), ("smaller", 1)]
+        let projects = values.map { name, value in
+            var p = UsageProjectShare()
+            p.project = name
+            p.amount.cost = value
+            p.byAgent[.codex] = p.amount
+            p.sessions = 1
+            return p
+        }
+        for size in [CGSize(width: 290, height: 80), CGSize(width: 380, height: 427)] {
+            let layout = ProjectGroup.layout(ProjectGroup.make(projects, metric: .cost), metric: .cost, size: size)
+            XCTAssertTrue(layout.allSatisfy { min($0.box.width, $0.box.height) - 2 >= 24 })
+            XCTAssertEqual(layout.map(\.group.key).count, 3)
+            let other = try XCTUnwrap(layout.first { $0.group.key == .other }?.group)
+            XCTAssertEqual(Set(other.otherNames), ["tiny", "smaller"])
+            XCTAssertEqual(other.share.sessions, 2)
+            XCTAssertEqual(other.share.byAgent[.codex]?.cost, 3)
+            XCTAssertTrue(layout.contains { $0.group.key == .project("") })
+        }
+    }
+
+    func testFilteredAgentAndModelRingsHaveTheSameDenominator() async throws {
+        let s = store()
+        s.agent = .codex
+        await s.waitForReport()
+        var r = try XCTUnwrap(s.report)
+        let codex = AgentRingBreakdown(r.agents, agent: .codex, model: nil, metric: .cost)
+        XCTAssertEqual(codex.visible.map(\.agent), [.codex])
+        XCTAssertTrue(codex.alternatives.contains { $0.agent == .claude })
+        let group = try XCTUnwrap(codex.visible.first)
+        XCTAssertEqual(group.amount.cost, r.totals.amount.cost, accuracy: 0.00001)
+        let model = try XCTUnwrap(group.models.first?.model)
+        s.agent = nil
+        s.model = model
+        await s.waitForReport()
+        r = try XCTUnwrap(s.report)
+        let filtered = AgentRingBreakdown(r.agents, agent: nil, model: model, metric: .cost)
+        XCTAssertTrue(filtered.alternatives.contains { $0.agent == .claude })
+        XCTAssertEqual(Set(filtered.visible.flatMap(\.models).map(\.model)), [model])
+        XCTAssertEqual(filtered.visible.reduce(0) { $0 + $1.amount.cost }, r.totals.amount.cost, accuracy: 0.00001)
+    }
+
+    func testStaleReportCannotDrillIntoPreviousSelection() async throws {
+        let s = store()
+        s.changeRange(.year)
+        await s.waitForReport()
+        let week = try XCTUnwrap(s.report?.buckets.first?.start)
+        s.changeRange(.thirty)
+        XCTAssertTrue(s.reportIsStale)
+        s.enterWeek(week)
+        XCTAssertNil(s.drill)
+        s.changeRange(.year)
+        XCTAssertFalse(s.reportIsStale)
+        s.agent = .claude
+        s.enterWeek(week)
+        XCTAssertTrue(s.reportIsStale)
+        XCTAssertNil(s.drill)
+        await s.waitForReport()
+        XCTAssertFalse(s.reportIsStale)
+        s.enterWeek(week)
+        XCTAssertEqual(s.drill, week)
+    }
+
+    func testRefreshAdvancesCurrentComparisonButSkipsHistoricalRange() async throws {
+        var time = now
+        let provider = QueryRecorder()
+        let s = UsageAnalysisStore(provider: provider, insights: UsageInsights.make, clock: { time })
+        let snapshot = DailyTokenSnapshot()
+        s.indexUpdated(snapshot)
+        await s.waitForReport()
+        time.addTimeInterval(180)
+        s.indexUpdated(snapshot, scanFinished: true)
+        await s.waitForReport()
+        var queries = await provider.queries
+        XCTAssertEqual(queries.count, 2)
+        XCTAssertEqual(queries.last?.previous?.end.timeIntervalSince(try XCTUnwrap(queries.first?.previous?.end)), 180)
+        s.page(1)
+        await s.waitForReport()
+        time.addTimeInterval(180)
+        s.indexUpdated(snapshot, scanFinished: true)
+        await s.waitForReport()
+        queries = await provider.queries
+        XCTAssertEqual(queries.count, 3)
+    }
+
+    func testFailedIndexPreservesPartialReportAndRecovers() async throws {
+        let s = store()
+        let snapshot = DailyTokenSnapshot()
+        s.indexUpdated(snapshot)
+        await s.waitForReport()
+        let amount = s.dashboard.amount
+        s.indexUpdated(snapshot, scanFinished: true, failed: true)
+        XCTAssertTrue(s.indexFailed)
+        XCTAssertEqual(s.dashboard.amount, amount)
+        await s.waitForReport()
+        XCTAssertGreaterThan(s.dashboard.amount.tokens, 0)
+        s.indexUpdated(snapshot, scanFinished: true)
+        await s.waitForReport()
+        XCTAssertFalse(s.indexFailed)
+    }
+
     func testProjectHoverIgnoresLateExitAndKeepsUnassignedDistinct() {
         var first = UsageSessionSummary()
         first.id = "first"
@@ -120,7 +222,7 @@ final class UsageAnalysisTests: XCTestCase {
         s.agent = .cursor
         s.refresh(debounce: false)
         await s.waitForReport()
-        XCTAssertEqual(s.report?.agents.map(\.agent), [.cursor])
+        XCTAssertEqual(s.report?.agents.filter { !$0.models.isEmpty }.map(\.agent), [.cursor])
         XCTAssertEqual(s.metric, .cost)
         XCTAssertEqual(s.effective, .tokens)
         s.project = "web-app"
@@ -153,6 +255,10 @@ final class UsageAnalysisTests: XCTestCase {
         await s.waitForDetail()
         XCTAssertEqual(s.detail?.summary.id, first.id)
         XCTAssertEqual(s.detail?.points.count, first.requests)
+        let loaded = s.detail
+        s.openSession(first.id)
+        XCTAssertEqual(s.detail, loaded)
+        await s.waitForDetail()
         s.closeSession()
         XCTAssertNil(s.expanded)
         XCTAssertNil(s.detail)
@@ -271,4 +377,16 @@ final class UsageAnalysisTests: XCTestCase {
         settings.longContextThreshold = 400_000
         XCTAssertEqual(try JSONDecoder().decode(UsageSettings.self,from: JSONEncoder().encode(settings)).longContextThreshold,400_000)
     }
+}
+
+private actor QueryRecorder: UsageAnalysisProviding {
+    private(set) var queries: [UsageAnalysisQuery] = []
+    func analysis(_ query: UsageAnalysisQuery) async throws -> UsageAnalysisReport {
+        queries.append(query)
+        var r = UsageAnalysisReport()
+        r.query = query
+        return r
+    }
+    func sessionDetail(id: String, threshold: Int) async throws -> UsageSessionDetail? { nil }
+    func quotaCycles() async throws -> [QuotaCycleRecord] { [] }
 }
