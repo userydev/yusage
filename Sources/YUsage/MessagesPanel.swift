@@ -15,7 +15,6 @@ struct MessagesPanel: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { tick in
             let now = fixedNow ?? tick.date
-            let messages = store.credit.messages(at: now)
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Text(locale.text("消息")).font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
@@ -35,9 +34,9 @@ struct MessagesPanel: View {
                 Divider()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        filters(messages)
+                        filters(store.credit.activity)
                         alerts(now)
-                        messageList(messages, now: now)
+                        messageList(store.credit.messages(at: now, unreadOnly: unreadOnly, agent: agent), now: now)
                     }
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -129,8 +128,7 @@ struct MessagesPanel: View {
             .padding(9).background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
     }
 
-    @ViewBuilder private func messageList(_ messages: [UsageNotice], now: Date) -> some View {
-        let scoped = messages.filter { (agent == nil || $0.agent == agent) && (!unreadOnly || store.credit.isUnread($0.id)) }
+    @ViewBuilder private func messageList(_ scoped: [UsageNotice], now: Date) -> some View {
         if scoped.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "tray").font(.largeTitle).foregroundStyle(.secondary)
@@ -246,7 +244,10 @@ private struct NewsRow: View {
         if item.retraction != nil { return ("已撤回", secondaryInk) }
         if elapsed { return ("已过预计时间", appearance == .dark ? .yellow : Color(red: 0.42, green: 0.32, blue: 0.02)) }
         if item.isPreview { return ("重置预告", appearance == .dark ? Color(red: 0.45, green: 0.74, blue: 1) : Color(red: 0.05, green: 0.32, blue: 0.65)) }
-        if item.category == .quotaReset { return ("全员重置", appearance == .dark ? .green : Color(red: 0.10, green: 0.46, blue: 0.25)) }
+        if item.category == .quotaReset {
+            let label = item.publication?.hasLimitedAudience == true ? "额度已重置" : "全员重置"
+            return (label, appearance == .dark ? .green : Color(red: 0.10, green: 0.46, blue: 0.25))
+        }
         return (item.category == .cardArrival ? "到账" : "重置卡", appearance == .dark ? .orange : Color(red: 0.62, green: 0.32, blue: 0.06))
     }
 

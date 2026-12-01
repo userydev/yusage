@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import UserNotifications
 import XCTest
 @testable import YUsageCore
@@ -50,6 +50,13 @@ enum NewsFixture {
         var items = Self.items
         var unread = [preview, reset]
         switch state {
+        case "msgs-partial", "pop-partial", "quota-partial":
+            items = [
+                post(preview, .tibo, .quotaReset, "2026-12-01T14:13", Self.items[0].sourceURL!.absoluteString,
+                     "We’ll reset quotas for Pro users tomorrow around 4pm PST.", scope: "Pro", preview: true),
+                post(reset, .geminiReset, .quotaReset, "2026-12-01T14:19", Self.items[1].sourceURL!.absoluteString,
+                     "We just reset Gemini quota for Ultra users.", scope: "Ultra", author: "_mohansolo")
+            ]
         case "mb-read", "pop-upcoming-read": unread = []
         case "pop-empty", "msgs-empty": items = []; unread = []
         case "pop-local-item", "mb-card-unread":
@@ -111,6 +118,76 @@ final class ResetNewsPresentationTests: XCTestCase {
         XCTAssertTrue(PopoverNews(ledger: read, now: NewsFixture.due).rows.isEmpty)
     }
 
+    func testPartialPlanTitlesAcrossMessagesAndNotifications() throws {
+        for item in try NewsFixture.ledger("msgs-partial").activity {
+            for (locale, prefix, short) in [
+                (AppLocale.simplifiedChinese, item.agent.name + " ", item.isPreview ? "计划重置部分用户额度" : "部分用户额度已重置"),
+                (.english, item.agent.name + ": ", item.isPreview ? "Quota reset planned for some plans" : "Quota reset for some plans")
+            ] {
+                XCTAssertEqual(item.localizedTitle(in: locale, includesAgent: false), short)
+                XCTAssertEqual(item.localizedTitle(in: locale), prefix + short)
+                XCTAssertTrue(NewsNotification.content(item, locale: locale, now: NewsFixture.now).body.hasPrefix(prefix + short + " · "))
+            }
+        }
+    }
+
+    func testAnimationFramesReuseMenuNewsUntilLedgerOrClockChanges() throws {
+        let files = NewsFixture.files()
+        defer { try? FileManager.default.removeItem(at: files.directory) }
+        try files.write(NewsFixture.ledger(), to: "credits.json")
+        let store = UsageStore(files: files)
+        let now = NewsFixture.now
+        let first = store.menuNews(at: now)
+        for frame in 1...30 {
+            XCTAssertTrue(first === store.menuNews(at: now.addingTimeInterval(Double(frame) / 15)))
+        }
+        XCTAssertFalse(first === store.menuNews(at: now.addingTimeInterval(60)))
+        store.markRead(id: NewsFixture.preview)
+        let refreshed = store.menuNews(at: now)
+        XCTAssertFalse(first === refreshed)
+        XCTAssertEqual(refreshed.news.alerts.map(\.id), [NewsFixture.reset])
+        XCTAssertNotEqual(first.tooltip, refreshed.tooltip)
+    }
+
+    func testHiddenAgentDotAnimatesIndependentlyOfStatusImage() {
+        let now = NewsFixture.now
+        let button = NSButton(frame: NSRect(x: 0, y: 0, width: 48, height: 22))
+        let image = NSImage(size: .init(width: 40, height: 22))
+        button.image = image
+        let dot = MenuNewsDot()
+        dot.update(button: button, arrival: now, now: now, motion: true, dark: false)
+        let began = dot.layer?.animation(forKey: "arrival")?.beginTime
+        XCTAssertNotNil(began)
+        dot.update(button: button, arrival: now, now: now.addingTimeInterval(1), motion: true, dark: true)
+        XCTAssertEqual(dot.layer?.animation(forKey: "arrival")?.beginTime, began)
+        XCTAssertTrue(button.image === image)
+        XCTAssertNil(dot.hitTest(.zero))
+        dot.update(button: button, arrival: now, now: now, motion: false, dark: false)
+        XCTAssertNil(dot.layer?.animation(forKey: "arrival"))
+        XCTAssertFalse(dot.isHidden)
+        dot.update(button: button, arrival: nil, now: now, motion: true, dark: false)
+        XCTAssertTrue(dot.isHidden)
+    }
+
+    func testExpiredUnreadIsClearedOnOfflineLaunch() throws {
+        let files = NewsFixture.files()
+        defer { try? FileManager.default.removeItem(at: files.directory) }
+        let old = Date.now.addingTimeInterval(-91 * 86400)
+        let notice = UsageNotice(id: "old", agent: .codex, kind: .arrival, title: "Old", body: "", observedAt: old)
+        var data = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(CreditLedger())) as? [String: Any])
+        data["activity"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode([notice]))
+        data["unread"] = [notice.id]
+        let ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONSerialization.data(withJSONObject: data))
+        try files.write(ledger, to: "credits.json")
+        var settings = UsageSettings()
+        settings.publicFeeds = false
+        try files.write(settings, to: "settings.json")
+        let store = UsageStore(files: files)
+        XCTAssertTrue(store.credit.unread.isEmpty)
+        let saved = try XCTUnwrap(files.read(CreditLedger.self, from: "credits.json"))
+        XCTAssertTrue(saved.activity.isEmpty && saved.unread.isEmpty)
+    }
+
     func testScopedReadAndPersistence() throws {
         let files = NewsFixture.files()
         defer { try? FileManager.default.removeItem(at: files.directory) }
@@ -155,9 +232,19 @@ final class ResetNewsPresentationTests: XCTestCase {
         var openedAgent: Agent?
         store.openMessages = { openedAgent = $0 }
         let post = NewsFixture.items[0]
-        store.openNotice(id: post.id, url: post.sourceURL, agent: .codex) { openedURL = $0 }
+        store.openNotice(id: post.id, agent: .codex) { openedURL = $0 }
         XCTAssertEqual(openedURL, post.sourceURL)
         XCTAssertNil(openedAgent)
+        openedURL = nil
+        for id in ["cx-retract", "merged-away"] {
+            store.openNotice(id: id, agent: .codex) { openedURL = $0 }
+            XCTAssertNil(openedURL)
+            XCTAssertEqual(openedAgent, .codex)
+        }
+        let stale = UsageNotice(id: post.id, agent: post.agent, kind: .announcement, title: "", body: "",
+                                observedAt: post.observedAt, sourceURL: URL(string: "https://openai.com/old"))
+        store.openNotice(id: stale.id, agent: stale.agent) { openedURL = $0 }
+        XCTAssertEqual(openedURL, post.sourceURL)
         store.openNotice(NewsFixture.items[4])
         XCTAssertEqual(openedAgent, .codex)
         XCTAssertEqual(UsageStore(files: files).credit.unread, [NewsFixture.reset, "ag-thanks", "cx-online"])
@@ -240,13 +327,29 @@ final class ResetNewsPresentationTests: XCTestCase {
         XCTAssertTrue(settings.publicSubscriptions.isEmpty)
     }
 
-    func testLegacySettingsLeavePublicFeedsOnAndAgentsUnmuted() throws {
+    func testLegacySettingsPreserveSelectedPublicNotifications() throws {
         let json = #"{"shape":"bead","mode":"rotate","pinned":["claude"],"group":[],"resets":["cursor"],"credits":["codex"],"paused":["grok"],"language":"en","longContextThreshold":128000}"#
         let settings = try JSONDecoder().decode(UsageSettings.self, from: Data(json.utf8))
         let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
         XCTAssertNil(saved["credits"])
         XCTAssertTrue(settings.readsPublicFeeds)
-        XCTAssertNil(settings.mutedPublicNotifications)
+        XCTAssertEqual(settings.mutedPublicNotifications, Set(Agent.allCases).subtracting([.codex]))
+        for (input, expected) in [(#"{"credits":[]}"#, Set<Agent>()), ("{}", []),
+                                  (#"{"credits":["codex"],"mutedPublicNotifications":[]}"#, []),
+                                  (#"{"credits":["claude"],"mutedPublicNotifications":["cursor"]}"#, [.cursor])] {
+            XCTAssertEqual(try JSONDecoder().decode(UsageSettings.self, from: Data(input.utf8)).mutedPublicNotifications, expected)
+        }
+        XCTAssertEqual(try JSONDecoder().decode(UsageSettings.self, from: JSONEncoder().encode(settings)).mutedPublicNotifications,
+                       Set(Agent.allCases).subtracting([.codex]))
+        let files = NewsFixture.files()
+        defer { try? FileManager.default.removeItem(at: files.directory) }
+        try FileManager.default.createDirectory(at: files.directory, withIntermediateDirectories: true)
+        let url = files.directory.appendingPathComponent("settings.json")
+        try Data(json.utf8).write(to: url)
+        XCTAssertEqual(UsageStore(files: files).settings.mutedPublicNotifications, Set(Agent.allCases).subtracting([.codex]))
+        let migrated = try JSONDecoder().decode(UsageSettings.self, from: Data(contentsOf: url))
+        XCTAssertFalse(migrated.migratedPublicNotifications)
+        XCTAssertEqual(migrated.mutedPublicNotifications, Set(Agent.allCases).subtracting([.codex]))
         XCTAssertEqual(settings.resets, [.cursor])
         XCTAssertEqual(settings.paused, [.grok])
         XCTAssertEqual(settings.selectedLanguage, .english)

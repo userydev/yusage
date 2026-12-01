@@ -86,7 +86,8 @@ struct MenuGlyph: Sendable {
 @MainActor
 enum MenuGlyphImage {
     static func make(_ glyphs: [MenuGlyph], palette style: MenuPalette, shape: PixelShape, frame: MenuFrameShape,
-                     now: Date, dark: Bool, motion: Bool, resetOpacity: Double = 1, hiddenArrival: Date? = nil) -> NSImage {
+                     now: Date, dark: Bool, motion: Bool, resetOpacity: Double = 1, hiddenArrival: Date? = nil,
+                     drawsDot: Bool = true) -> NSImage {
         let glyphWidth = glyphs.isEmpty ? 22 : glyphs.reduce(0) { $0 + $1.width } + CGFloat((glyphs.count - 1) * 5)
         let dotX = hiddenArrival.map { _ -> CGFloat in
             guard let last = glyphs.last, let period = last.periods.last else { return 18 + 2 }
@@ -118,7 +119,7 @@ enum MenuGlyphImage {
                 }
                 context.fillPath(using: .evenOdd)
             }
-            if let hiddenArrival, let dotX {
+            if drawsDot, let hiddenArrival, let dotX {
                 let age = now.timeIntervalSince(hiddenArrival)
                 let offset = motion && (0..<15).contains(age) ? -2.5 * pow(sin(.pi * age / 1.2), 2) : 0
                 context.setFillColor(alertColor(dark: dark, alpha: 1))
@@ -259,7 +260,7 @@ enum MenuGlyphImage {
         context.restoreGState()
     }
 
-    private nonisolated static func alertColor(dark: Bool, alpha: CGFloat) -> CGColor {
+    nonisolated static func alertColor(dark: Bool, alpha: CGFloat) -> CGColor {
         CGColor(srgbRed: dark ? 1 : 0.86, green: dark ? 0.30 : 0.06, blue: dark ? 0.32 : 0.12, alpha: alpha)
     }
 
@@ -297,5 +298,48 @@ enum MenuGlyphImage {
         context.setFillColor(color)
         context.fillPath(using: .evenOdd)
         context.restoreGState()
+    }
+}
+
+/// A separate layer lets the status image keep its cached quota drawing throughout a bounce.
+@MainActor
+final class MenuNewsDot: NSView {
+    private var centerOffset: NSLayoutConstraint?
+    private var animatedArrival: Date?
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func update(button: NSButton, arrival: Date?, now: Date, motion: Bool, dark: Bool) {
+        guard let arrival, let image = button.image else { stop(); isHidden = true; return }
+        if superview == nil {
+            translatesAutoresizingMaskIntoConstraints = false
+            wantsLayer = true
+            button.addSubview(self)
+            let center = centerXAnchor.constraint(equalTo: button.centerXAnchor)
+            centerOffset = center
+            NSLayoutConstraint.activate([center, centerYAnchor.constraint(equalTo: button.centerYAnchor),
+                                         widthAnchor.constraint(equalToConstant: 6), heightAnchor.constraint(equalToConstant: 6)])
+            layer?.cornerRadius = 3
+        }
+        centerOffset?.constant = image.size.width / 2 - 3
+        layer?.backgroundColor = MenuGlyphImage.alertColor(dark: dark, alpha: 1)
+        isHidden = false
+        let age = now.timeIntervalSince(arrival)
+        guard motion, (0..<15).contains(age) else { stop(); return }
+        guard animatedArrival != arrival else { return }
+        let bounce = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        let up = button.isFlipped ? -2.5 : 2.5
+        bounce.values = [0, up, 0]
+        bounce.timingFunctions = [.init(name: .easeInEaseOut), .init(name: .easeInEaseOut)]
+        bounce.duration = 1.2
+        bounce.repeatDuration = 15
+        bounce.beginTime = (layer?.convertTime(CACurrentMediaTime(), from: nil) ?? CACurrentMediaTime()) - age
+        animatedArrival = arrival
+        layer?.add(bounce, forKey: "arrival")
+    }
+
+    func stop() {
+        layer?.removeAnimation(forKey: "arrival")
+        animatedArrival = nil
     }
 }

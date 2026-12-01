@@ -7,15 +7,16 @@ struct PublicResetTime {
 
     static func parse(_ clause: String, published: Date, reported: Date? = nil) -> Self? {
         // A later use-by deadline must not hide a clock explicitly attached to the reset.
+        let clause = clause.lowercased()
         let deadline = clause.firstMatch(of: /\b(?:within|before|until|by)\b/)
-        let clause = String(clause[..<(deadline?.range.lowerBound ?? clause.endIndex)])
-        if let relative = clause.firstMatch(of: /\bin (\d{1,3}) (hours?|minutes?)\b/),
+        let phrase = String(clause[..<(deadline?.range.lowerBound ?? clause.endIndex)])
+        if let relative = phrase.firstMatch(of: /\bin (\d{1,3}) (hours?|minutes?)\b/),
            let count = Int(relative.1), count > 0 {
             return Self(date: published.addingTimeInterval(Double(count * (relative.2.hasPrefix("hour") ? 3600 : 60))))
         }
-        let clock = /(?:(today|tonight|tomorrow|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2})\s+)?(?:(around|at|~)\s*)?\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)(-ish)?\s+(pst|pdt|pt|est|edt|et|utc|gmt)\b(-ish)?/
-        guard let match = clause.firstMatch(of: clock) else {
-            guard deadline == nil, !clause.contains(/\d\s*[ap]m\s+[a-z]{2,4}\b/), clause.contains(/\b(?:tomorrow|today)\b|\bat \d{1,2}/),
+        let clock = /(?:(today|tonight|tomorrow|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2})\s*,?\s+)?(?:at\s+)?(?:(around|~)\s*)?\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)(-ish)?\s+(pst|pdt|pt|est|edt|et|utc|gmt)\b(-ish)?/
+        guard let match = phrase.firstMatch(of: clock) else {
+            guard deadline == nil, !phrase.contains(/\d\s*[ap]m\s+[a-z]{2,4}\b/), phrase.contains(/\b(?:tomorrow|today)\b|\bat \d{1,2}/),
                   let reported, reported >= published else { return nil }
             return Self(date: reported)
         }

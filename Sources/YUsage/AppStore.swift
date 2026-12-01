@@ -23,7 +23,8 @@ struct UsageSettings: Codable {
     var group: [Agent: String] = [:]
     var resets: Set<Agent> = []
     var publicFeeds: Bool?
-    var mutedPublicNotifications: Set<Agent>?
+    private(set) var migratedPublicNotifications = false
+    var mutedPublicNotifications: Set<Agent>? = []
     var readsPublicFeeds: Bool { publicFeeds != false }
     var publicSubscriptions: Set<Agent> {
         readsPublicFeeds ? Set(Agent.allCases).subtracting(paused ?? []) : []
@@ -50,8 +51,6 @@ struct UsageSettings: Codable {
     init() {}
 
     init(from decoder: Decoder) throws {
-        let legacy = try decoder.container(keyedBy: LegacyKey.self)
-        _ = try legacy.decodeIfPresent(Set<Agent>.self, forKey: .credits)
         let c = try decoder.container(keyedBy: CodingKeys.self)
         shape = try c.decodeIfPresent(PixelShape.self, forKey: .shape) ?? shape
         mode = try c.decodeIfPresent(MenuMode.self, forKey: .mode) ?? mode
@@ -60,6 +59,12 @@ struct UsageSettings: Codable {
         resets = try c.decodeIfPresent(Set<Agent>.self, forKey: .resets) ?? resets
         publicFeeds = try c.decodeIfPresent(Bool.self, forKey: .publicFeeds)
         mutedPublicNotifications = try c.decodeIfPresent(Set<Agent>.self, forKey: .mutedPublicNotifications)
+        if mutedPublicNotifications == nil {
+            migratedPublicNotifications = true
+            let legacy = try decoder.container(keyedBy: LegacyKey.self)
+            let enabled = try legacy.decodeIfPresent(Set<Agent>.self, forKey: .credits) ?? []
+            mutedPublicNotifications = enabled.isEmpty ? [] : Set(Agent.allCases).subtracting(enabled)
+        }
         paused = try c.decodeIfPresent(Set<Agent>.self, forKey: .paused)
         menuPalette = try c.decodeIfPresent(MenuPalette.self, forKey: .menuPalette)
         menuFrame = try c.decodeIfPresent(MenuFrameShape.self, forKey: .menuFrame)
@@ -81,6 +86,7 @@ struct RefreshQueue {
     struct Request {
         var agents: Set<Agent>
         var forceCredits: Bool
+        var onWake = false
         var manualAgents: Set<Agent> = []
 
         func shouldProbe(_ agent: Agent, monitoring: Bool) -> Bool {
@@ -92,18 +98,19 @@ struct RefreshQueue {
     private var pending: Request?
 
     /// The caller that starts the first round drains all queued requests.
-    mutating func begin(agents: Set<Agent>, forceCredits: Bool, manual: Bool = false) -> Bool {
+    mutating func begin(agents: Set<Agent>, forceCredits: Bool, manual: Bool = false, onWake: Bool = false) -> Bool {
         guard let active else {
-            self.active = Request(agents: agents, forceCredits: forceCredits, manualAgents: manual ? agents : [])
+            self.active = Request(agents: agents, forceCredits: forceCredits, onWake: onWake, manualAgents: manual ? agents : [])
             return true
         }
         if manual { self.active?.manualAgents.formUnion(agents.intersection(active.agents)) }
         let missing = agents.subtracting(active.agents)
         let needsForce = forceCredits && !active.forceCredits
-        if !missing.isEmpty || needsForce {
+        if !missing.isEmpty || needsForce || onWake {
             var next = pending ?? Request(agents: [], forceCredits: false)
             next.agents.formUnion(missing)
             if manual { next.manualAgents.formUnion(missing) }
+            next.onWake = next.onWake || onWake
             next.forceCredits = next.forceCredits || needsForce
             pending = next
         }
@@ -144,7 +151,18 @@ enum AccountStatus: Equatable {
 @MainActor
 final class UsageStore: ObservableObject {
     @Published private(set) var quota: QuotaLedger
-    @Published private(set) var credit: CreditLedger
+    @Published private(set) var credit: CreditLedger {
+        didSet { cachedMenuNews = nil }
+    }
+    private var cachedMenuNews: MenuNewsSnapshot?
+
+    func menuNews(at now: Date) -> MenuNewsSnapshot {
+        if let cachedMenuNews, cachedMenuNews.isCurrent(at: now, locale: locale) { return cachedMenuNews }
+        let snapshot = MenuNewsSnapshot(ledger: credit, now: now, locale: locale)
+        cachedMenuNews = snapshot
+        return snapshot
+    }
+
     @Published private(set) var settings: UsageSettings
     @Published private(set) var issues: [Agent: ProbeIssue] = [:]
     @Published private(set) var clients: [Agent: LocalAgentClient] = [:]
@@ -185,13 +203,18 @@ final class UsageStore: ObservableObject {
         quota = files.read(QuotaLedger.self, from: "quota.json") ?? QuotaLedger()
         credit = files.read(CreditLedger.self, from: "credits.json") ?? CreditLedger()
         settings = files.read(UsageSettings.self, from: "settings.json") ?? UsageSettings()
+        if settings.migratedPublicNotifications { saveSettings() }
+        if credit.hasExpiredUnread(at: .now) {
+            credit.trim(at: .now)
+            persist(credit, to: "credits.json")
+        }
         discoverClients()
     }
 
     func start() {
         guard polling == nil else { return }
-        notifications.configure(locale: locale) { [weak self] id, url, agent in
-            self?.openNotice(id: id, url: url, agent: agent)
+        notifications.configure(locale: locale) { [weak self] id, agent in
+            self?.openNotice(id: id, agent: agent)
         }
         let permission = Task { await refreshNotificationAuthorization() }
         polling = Task { [weak self] in
@@ -398,13 +421,14 @@ final class UsageStore: ObservableObject {
     }
 
     func openNotice(_ item: UsageNotice) {
-        openNotice(id: item.id, url: item.sourceURL, agent: item.agent)
+        openNotice(id: item.id, agent: item.agent)
     }
 
-    func openNotice(id: String, url: URL?, agent: Agent?, openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }) {
-        markRead(id: id)
-        if let url { openURL(url) }
-        else { openMessages?(agent ?? credit.activity.first { $0.id == id }?.agent) }
+    func openNotice(id: String, agent: Agent?, openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+        let current = credit.activity.first { $0.id == id }
+        if current != nil { markRead(id: id) }
+        if let current, current.retraction == nil, let url = current.sourceURL { openURL(url) }
+        else { openMessages?(current?.agent ?? agent) }
     }
 
     func receiptCount(for agent: Agent, at now: Date) -> Int? {
@@ -427,29 +451,36 @@ final class UsageStore: ObservableObject {
         return reading.isStale(at: now) ? locale.text("上次 %@", value) : value
     }
 
-    private func refreshCreditSources(force: Bool = false) async {
-        guard creditQueue.begin(agents: settings.publicSubscriptions, forceCredits: force) else { return }
+    func refreshAfterWake() async {
+        async let quotas: Void = refresh()
+        await refreshCreditSources(force: true, onWake: true)
+        await quotas
+    }
+
+    private func refreshCreditSources(force: Bool = false, onWake: Bool = false) async {
+        guard creditQueue.begin(agents: settings.publicSubscriptions, forceCredits: force, onWake: onWake) else { return }
         while let request = creditQueue.active {
-            await pollCreditSources(subscribed: request.agents, force: request.forceCredits)
+            await pollCreditSources(subscribed: request.agents, force: request.forceCredits, onWake: request.onWake)
             creditQueue.advance(currentSubscriptions: settings.publicSubscriptions)
         }
     }
 
-    private func pollCreditSources(subscribed: Set<Agent>, force: Bool) async {
+    private func pollCreditSources(subscribed: Set<Agent>, force: Bool, onWake: Bool) async {
         let announcements = files.announcements().filter { isMonitoring($0.agent) }
         if !announcements.isEmpty {
             let notices = credit.record(announcements, now: .now)
             persist(credit, to: "credits.json")
             await publish(notices)
         }
-        let publicReport = await publicCredits.poll(agents: subscribed, now: .now)
+        let publicReport = await publicCredits.poll(agents: subscribed, now: .now, onWake: onWake)
         let selected = settings.publicSubscriptions
         sourceStatuses = publicReport.statuses.filter { status in
             status.source.agent.map(selected.contains) ?? !selected.isEmpty
         }
         let leads = publicReport.leads.filter { selected.contains($0.agent) }
-        if !leads.isEmpty {
-            let result = credit.record(leads, now: .now)
+        let successful = publicReport.successfulSources.intersection(sourceStatuses.map(\.source))
+        if !leads.isEmpty || !successful.isEmpty || credit.hasExpiredUnread(at: .now) {
+            let result = credit.record(leads, now: .now, successfulSources: successful)
             persist(credit, to: "credits.json")
             notifications.withdraw(result.withdrawn)
             await publish(result.toNotify)
@@ -501,9 +532,9 @@ private final class SystemNotifications: NSObject, UNUserNotificationCenterDeleg
 
     private var center: UNUserNotificationCenter?
 
-    private var receive: ((String, URL?, Agent?) -> Void)?
+    private var receive: ((String, Agent?) -> Void)?
 
-    func configure(locale: AppLocale, receive: @escaping (String, URL?, Agent?) -> Void) {
+    func configure(locale: AppLocale, receive: @escaping (String, Agent?) -> Void) {
         self.receive = receive
         registerActions(locale: locale)
     }
@@ -528,6 +559,7 @@ private final class SystemNotifications: NSObject, UNUserNotificationCenterDeleg
 
     func withdraw(_ ids: [String]) {
         guard !ids.isEmpty else { return }
+        notificationCenter()?.removePendingNotificationRequests(withIdentifiers: ids)
         notificationCenter()?.removeDeliveredNotifications(withIdentifiers: ids)
     }
 
@@ -555,9 +587,8 @@ private final class SystemNotifications: NSObject, UNUserNotificationCenterDeleg
         guard [UNNotificationDefaultActionIdentifier, NewsNotification.openAction].contains(response.actionIdentifier) else { return }
         let data = response.notification.request.content.userInfo
         guard let id = data["noticeID"] as? String else { return }
-        let url = (data["sourceURL"] as? String).flatMap(URL.init(string:))
         let agent = (data["agent"] as? String).flatMap(Agent.init(rawValue:))
-        await MainActor.run { receive?(id, url, agent) }
+        await MainActor.run { receive?(id, agent) }
     }
 
     nonisolated func userNotificationCenter(

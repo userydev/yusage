@@ -531,6 +531,8 @@
 "查看 %@ 消息" = "View %@ messages";
 "%lld 条未读 ›" = "%lld unread ›";
 "查看消息 ›" = "View messages ›";
+"部分用户额度已重置" = "Quota reset for some plans";
+"计划重置部分用户额度" = "Quota reset planned for some plans";
 "计划全员重置" = "Global reset planned";
 "全员额度已重置" = "Quota reset for all users";
 "昨天" = "Yesterday";

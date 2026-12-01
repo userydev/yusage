@@ -15,6 +15,7 @@ public struct PublicFeedReport: Sendable {
     public let issues: [PublicResetSource: String]
     public var failed: Set<PublicResetSource> { Set(issues.keys) }
     public let statuses: [PublicSourceStatus]
+    public let successfulSources: Set<PublicResetSource>
     public let allFailed: Bool
     public let latest: [PublicResetSource: PublicCreditLead]
 
@@ -23,9 +24,11 @@ public struct PublicFeedReport: Sendable {
         let curated = leads.filter { $0.source == .curated && $0.agent == agent }
         let withdrawn = curated.filter { $0.retraction != nil }
         let candidates = latest.values.filter { $0.agent == agent } + curated.filter { $0.retraction == nil }
-        return candidates.filter { post in !withdrawn.contains { $0.samePost(as: post) } }.reduce(nil) { best, candidate in
+        return candidates.filter { post in !withdrawn.contains { post.urls.contains($0.sourceURL) } }.reduce(nil) { best, candidate in
             guard let best else { return candidate }
-            if candidate.samePost(as: best) { return candidate.merged(with: best) }
+            let mirror = candidate.isOriginalLink ? best : candidate
+            let originals = Set((leads + Array(latest.values)).filter { mirror.resemblesMirror(of: $0) }.map(\.sourceURL))
+            if candidate.samePost(as: best) || (candidate.resemblesMirror(of: best) && originals.count == 1) { return candidate.merged(with: best) }
             return candidate.publishedAt > best.publishedAt ? candidate : best
         }
     }
@@ -77,7 +80,7 @@ public actor PublicResetPolling {
 
     init(fetch: @escaping Fetch) { self.fetch = fetch }
 
-    public func poll(agents: Set<Agent> = Set(Agent.allCases), now: Date) async -> PublicFeedReport {
+    public func poll(agents: Set<Agent> = Set(Agent.allCases), now: Date, onWake: Bool = false) async -> PublicFeedReport {
         let enabled = PublicResetSource.polled.filter { source in
             source.agent.map(agents.contains) ?? !agents.isEmpty
         }
@@ -85,7 +88,7 @@ public actor PublicResetPolling {
         await withTaskGroup(of: (PublicResetSource, State).self) { group in
             for source in enabled {
                 let state = states[source] ?? State()
-                guard now >= state.next, inFlight.insert(source).inserted else { continue }
+                guard now >= state.next || (onWake && state.failures == 0), inFlight.insert(source).inserted else { continue }
                 requested.insert(source)
                 group.addTask { [fetch] in
                     (source, await Self.check(source: source, state: state, now: now, fetch: fetch))
@@ -105,6 +108,7 @@ public actor PublicResetPolling {
         let issues = states.filter { enabled.contains($0.key) }.compactMapValues(\.issue)
         let statuses = enabled.map { PublicSourceStatus(source: $0, lastSuccess: states[$0]?.lastSuccess, lastFailure: states[$0]?.lastFailure) }
         return PublicFeedReport(leads: leads, issues: issues, statuses: statuses,
+                                successfulSources: requested.subtracting(issues.keys),
                                 allFailed: !requested.isEmpty && requested.allSatisfy { issues[$0] != nil }, latest: latest)
     }
 

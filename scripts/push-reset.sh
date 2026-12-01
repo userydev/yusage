@@ -9,28 +9,42 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/yusage-feed.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 cd "$repo"
+anonymous_email() {
+    [[ "$1" =~ ^[^@[:space:]]+@users\.noreply\.github\.com$ ]]
+}
+check_identity() {
+    local key ident pattern='^[^<>]*<([^<>]+)> [0-9]+ [+-][0-9]{4}$'
+    for key in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+        ident=$(git var "$key")
+        if ! [[ "$ident" =~ $pattern ]] || ! anonymous_email "${BASH_REMATCH[1]}"; then
+            echo "拒绝发布：$key 未使用 GitHub 匿名邮箱" >&2
+            return 1
+        fi
+    done
+}
+check_identity
 email=$(git config user.email || true)
 name=$(git config user.name || true)
-if [[ "$email" != *@users.noreply.github.com ]]; then
-    echo '请先在仓库里设置 GitHub 匿名邮箱：git config user.email <id>+<user>@users.noreply.github.com' >&2
-    exit 1
-fi
 git clone --quiet --no-checkout -- "$(git remote get-url origin)" "$tmp/feed"
 cd "$tmp/feed"
-git config user.email "$email"
-git config user.name "${name:-ydev}"
+if [[ -n "$email" ]]; then git config user.email "$email"; fi
+if [[ -n "$name" ]]; then git config user.name "$name"; fi
+check_identity
+new_feed=0
 if git show-ref --verify --quiet refs/remotes/origin/feed; then
     git switch --quiet -C feed origin/feed
 else
     git switch --quiet --orphan feed
-    echo '# YUsage 精选重置消息' > README.md
-    echo '{"schemaVersion":1,"items":[]}' > resets.json
+    new_feed=1
 fi
-python3 - "$@" <<'PY'
+NEW_FEED="$new_feed" python3 - "$@" <<'PY'
 import argparse
 import datetime as dt
 import hashlib
 import json
+import os
+import stat
+import tempfile
 from pathlib import Path
 import re
 
@@ -71,10 +85,34 @@ for arg, field in [("scope", "scope"), ("note", "note"), ("retract", "retracted"
     if values:
         item[field] = values
 path = Path("resets.json")
-feed = json.loads(path.read_text())
+root = Path.cwd().resolve()
+readme = Path("README.md")
+new_feed = os.environ["NEW_FEED"] == "1"
+def verify(path):
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        if new_feed or path == readme:
+            return
+        p.error(f"{path} 必须是克隆内的普通文件")
+    if not stat.S_ISREG(mode) or path.resolve().parent != root:
+        p.error(f"{path} 必须是克隆内的普通文件")
+
+def replace(path, contents):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as out:
+        out.write(contents)
+    os.replace(out.name, path)
+
+for target in (path, readme):
+    verify(target)
+if new_feed:
+    replace(readme, "# YUsage 精选重置消息\n")
+    feed = {"schemaVersion": 1, "items": []}
+else:
+    feed = json.loads(path.read_text(encoding="utf-8"))
 feed["items"] = [old for old in feed["items"] if not isinstance(old, dict) or old.get("id") != key] + [item]
 feed["updatedAt"] = iso(dt.datetime.now(dt.timezone.utc))
-path.write_text(json.dumps(feed, indent=2, ensure_ascii=False) + "\n")
+replace(path, json.dumps(feed, indent=2, ensure_ascii=False) + "\n")
 Path("../item-id").write_text(key)
 if a.dry_run:
     Path("../dry-run").touch()
@@ -84,6 +122,13 @@ PY
 if [[ ! -e ../dry-run ]]; then
     git add -- resets.json
     if [[ -f README.md ]]; then git add -- README.md; fi
+    check_identity
     git commit -m "Feed: $(cat ../item-id)"
+    identities=$(git log -1 --format='%ae %ce')
+    read -r author committer extra <<< "$identities"
+    if [[ -n "$extra" ]] || ! anonymous_email "$author" || ! anonymous_email "$committer"; then
+        echo '拒绝推送：提交中的作者或提交者未使用 GitHub 匿名邮箱' >&2
+        exit 1
+    fi
     git push origin HEAD:refs/heads/feed
 fi

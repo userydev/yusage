@@ -22,6 +22,27 @@ struct MenuNews {
     }
 }
 
+final class MenuNewsSnapshot {
+    let news: MenuNews
+    let tooltip: String?
+    private let minute: Int
+    private let locale: AppLocale
+    private let nextEffective: Date?
+
+    init(ledger: CreditLedger, now: Date, locale: AppLocale) {
+        let unread = ledger.messages(at: now).filter { ledger.isUnread($0.id) }
+        news = MenuNews(alerts: unread.filter { $0.isInAlertWindow(at: now) })
+        tooltip = MenuNews.tooltip(unread, locale: locale)
+        minute = Int(now.timeIntervalSince1970 / 60)
+        self.locale = locale
+        nextEffective = news.alerts.filter(\.isPreview).compactMap(\.effectiveAt).min()
+    }
+
+    func isCurrent(at date: Date, locale: AppLocale) -> Bool {
+        self.locale == locale && Int(date.timeIntervalSince1970 / 60) == minute && nextEffective.map { date < $0 } != false
+    }
+}
+
 struct PopoverNews {
     let candidates: [UsageNotice]
     let unreadCount: Int

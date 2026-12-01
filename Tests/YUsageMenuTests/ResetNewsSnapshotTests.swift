@@ -11,6 +11,19 @@ private final class NewsSnapshotWindow: NSWindow {
 @MainActor
 final class ResetNewsSnapshotTests: XCTestCase {
     func testDesignStates() throws {
+        try renderStates([
+            "mb-pinned-unread", "mb-rotate-unread", "mb-card-unread", "mb-events-unread", "mb-read", "mb-reduced-motion",
+            "pop-unread", "pop-many", "pop-upcoming-read", "pop-local-item", "pop-empty",
+            "msgs-unread", "msgs-filter-codex", "msgs-filter-empty", "msgs-unread-only", "msgs-due", "msgs-retracted",
+            "msgs-empty", "msgs-notify-off", "msgs-notify-denied", "msgs-sources-failing", "msgs-offline", "msgs-narrow", "quota-banner"
+        ])
+    }
+
+    func testPartialPlanTitles() throws {
+        try renderStates(["msgs-partial", "pop-partial", "quota-partial"])
+    }
+
+    private func renderStates(_ states: [String]) throws {
         guard let path = ProcessInfo.processInfo.environment["YUSAGE_SNAPSHOT_DIR"], !path.isEmpty else {
             throw XCTSkip("Set YUSAGE_SNAPSHOT_DIR to render reset messages.")
         }
@@ -19,12 +32,6 @@ final class ResetNewsSnapshotTests: XCTestCase {
         let oldZone = NSTimeZone.default
         NSTimeZone.default = try XCTUnwrap(TimeZone(identifier: "Asia/Shanghai"))
         defer { NSTimeZone.default = oldZone }
-        let states = [
-            "mb-pinned-unread", "mb-rotate-unread", "mb-card-unread", "mb-events-unread", "mb-read", "mb-reduced-motion",
-            "pop-unread", "pop-many", "pop-upcoming-read", "pop-local-item", "pop-empty",
-            "msgs-unread", "msgs-filter-codex", "msgs-filter-empty", "msgs-unread-only", "msgs-due", "msgs-retracted",
-            "msgs-empty", "msgs-notify-off", "msgs-notify-denied", "msgs-sources-failing", "msgs-offline", "msgs-narrow", "quota-banner"
-        ]
         for name in states {
             let now = name == "msgs-due" ? NewsFixture.due : NewsFixture.now
             let files = NewsFixture.files()
@@ -80,7 +87,7 @@ final class ResetNewsSnapshotTests: XCTestCase {
                         } else {
                             let navigation = WorkspaceNavigation()
                             let agent: Agent? = name == "msgs-filter-codex" ? .codex : name == "msgs-filter-empty" ? .claude : nil
-                            navigation.select(name == "quota-banner" ? .overview : .messages(agent))
+                            navigation.select(name.hasPrefix("quota-") ? .overview : .messages(agent))
                             navigation.showsSources = name == "msgs-sources-failing"
                             navigation.unreadOnly = name == "msgs-unread-only"
                             let page = WorkspacePanel(store: store, navigation: navigation, fixedNow: now)
