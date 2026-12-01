@@ -97,7 +97,7 @@ final class ResetTimeDisplayTests: XCTestCase {
         let saved = try JSONDecoder().decode(PublicCreditLead.self, from: JSONEncoder().encode(lead))
         XCTAssertEqual(saved.deliveryAt, ISO8601DateFormatter().date(from: "2026-12-02T00:00:00Z"))
         XCTAssertEqual(try parse("Global reset tomorrow at 16:00").deliveryAt, saved.deliveryAt)
-        XCTAssertEqual(try parse("Global reset at 9am").deliveryAt, ISO8601DateFormatter().date(from: "2026-11-30T17:00:00Z"))
+        XCTAssertEqual(try parse("Global reset at 9am").deliveryAt, ISO8601DateFormatter().date(from: "2026-12-01T17:00:00Z"))
         XCTAssertEqual(saved.approximate, true)
         XCTAssertEqual(saved.timeZoneInferred, true)
         let item = saved.notice(id: "test", observedAt: now)

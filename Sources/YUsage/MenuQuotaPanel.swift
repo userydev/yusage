@@ -103,7 +103,7 @@ struct MenuQuotaPanel: View {
                                 Text(item.localizedTitle(in: locale)).fontWeight(.medium).lineLimit(1)
                             }
                             Text(item.summary(in: locale, at: now)).font(.caption).foregroundStyle(.secondary)
-                                .lineLimit(item.category == .quotaReset ? 1 : nil)
+                                .lineLimit(2)
                         }
                         Spacer(minLength: 2)
                         Text(locale.text(item.sourceURL == nil ? "查看 ›" : "原帖 ↗")).foregroundStyle(Color.accentColor).fixedSize()
