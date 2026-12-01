@@ -39,24 +39,24 @@ struct UsageDashboard: View {
 
     @ViewBuilder private var sections: some View {
         DashboardSection { header }
-        if analysis.indexFailed {
+        if let issue = analysis.indexIssue {
             AnalysisFlow {
-                note(locale.text("未能读完本机日志，数据可能不完整。"))
+                note(issue.message(locale))
                 link(locale.text("重试"), retryIndex)
             }
         }
-        if let error = analysis.error, !analysis.indexFailed {
+        if let error = analysis.error, analysis.indexIssue == nil {
             Text(locale.text("用量读取失败")).help(error)
             DashboardButton(locale.text("重试")) { analysis.refresh(debounce: false) }
         } else if analysis.dashboard.loaded {
             DashboardStack(fullPage: fullPage, spacing: 12) { reportSections }
                 .modifier(ReportAvailability(analysis: analysis))
-        } else if !analysis.indexFailed { note(locale.text("正在读取本机记录…")) }
+        } else if analysis.indexIssue == nil { note(locale.text("正在读取本机记录…")) }
     }
 
     @ViewBuilder private var reportSections: some View {
         let r = analysis.dashboard
-        let indexing = !analysis.indexFailed && !r.indexing.isEmpty
+        let indexing = analysis.indexIssue == nil && !r.indexing.isEmpty
         if indexing {
             HStack(spacing: 7) {
                 indexingIndicator.task {
@@ -68,7 +68,7 @@ struct UsageDashboard: View {
                 note(locale.text("正在读取本机日志，%@ 读完后数字会更新", locale.list(Agent.allCases.filter(r.indexing.contains).map(\.name))))
             }
         }
-        if r.amount.tokens == 0 && !indexing && !analysis.indexFailed {
+        if r.amount.tokens == 0 && !indexing && analysis.indexIssue == nil {
             if r.agent != nil || r.model != nil || r.project != nil {
                 AnalysisFlow {
                     note(locale.text("所选的 Agent、模型和项目在这段时间没有共同的用量。"))
@@ -200,10 +200,18 @@ struct UsageDashboard: View {
     func sessionContext(_ session: UsageSessionSummary, _ value: Double) -> String {
         session.contextRequests > 0 ? context(value) : "—"
     }
-    func causeShares(_ amounts: [UsageCause: UsageAmount]) -> [UsageCause: String] {
-        let keys = UsageCause.allCases
-        let shares = AnalysisFormat.shareLabels(keys.map { amounts[$0]?.value(metric) ?? 0 })
-        return Dictionary(uniqueKeysWithValues: zip(keys, shares))
+    @ViewBuilder func coverageNote(_ r: DashboardReport) -> some View {
+        let total = r.amount.value(metric)
+        let classified = r.causes.classifiedTotal(for: metric)
+        if total > 0 && classified < total * 0.5 {
+            note(locale.text("只有 %@ 的用量有明细，占比按这部分算。", pct(classified, total)))
+        }
+    }
+    static func causeShares(_ amounts: [UsageCause: UsageAmount], metric: UsageMetric) -> [UsageCause: String] {
+        let classified = amounts.classifiedTotal(for: metric)
+        return Dictionary(uniqueKeysWithValues: UsageCause.allCases.map { cause in
+            (cause, AnalysisFormat.percent(amounts[cause]?.value(metric) ?? 0, classified))
+        })
     }
     func amount(_ value: Double, as m: UsageMetric? = nil) -> String { AnalysisFormat.amount(value, metric: m ?? metric, locale: locale) }
     func pct(_ part: Double, _ total: Double = 1) -> String { AnalysisFormat.percent(part, total) }

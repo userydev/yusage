@@ -1,8 +1,14 @@
 import Foundation
 
+package extension Dictionary where Key == UsageCause, Value == UsageAmount {
+    func classifiedTotal(for metric: UsageMetric) -> Double {
+        UsageCause.allCases.reduce(0) { $0 + (self[$1]?.value(metric) ?? 0) }
+    }
+}
+
 public enum UsageInsights {
     public static func make(report: UsageAnalysisReport, metric: UsageMetric, cycles: [QuotaCycleRecord], now: Date) -> [UsageInsight] {
-        let total = report.totals.amount.value(metric)
+        let total = report.causes.classifiedTotal(for: metric)
         var cards: [UsageInsight] = []
         if total > 0 {
             let long = report.causes[.longContext] ?? UsageAmount()
@@ -29,11 +35,11 @@ public enum UsageInsights {
                                                        sessions: report.sessions.filter { $0.cacheRebuilds > 0 }.count),
                                    weight: amount.value(metric)))
             }
-            if let longest = report.sessions.filter({ $0.kind == .main }).max(by: {
-                $0.activeDuration < $1.activeDuration
-            }), longest.activeDuration >= 8 * 3600 {
-                cards.append(.init(kind: .longestSession(longest), weight: longest.amount.value(metric) * 0.6))
-            }
+        }
+        if report.totals.amount.value(metric) > 0, let longest = report.sessions.filter({ $0.kind == .main }).max(by: {
+            $0.activeDuration < $1.activeDuration
+        }), longest.activeDuration >= 8 * 3600 {
+            cards.append(.init(kind: .longestSession(longest), weight: longest.amount.value(metric) * 0.6))
         }
         cards.sort { $0.weight > $1.weight }
         if report.query.model == nil, report.query.project == nil, let quota = quotaCard(cycles, agent: report.query.agent, now: now) {

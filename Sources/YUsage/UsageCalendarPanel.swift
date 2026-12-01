@@ -51,7 +51,9 @@ struct UsageCalendarPanel: View {
                     }
                 }
                 .onReceive(tokens.$snapshot) { snapshot in
-                    if tokens.failed || tokens.hasInitialIndex || snapshot.revision > 0 || !snapshot.days.isEmpty {
+                    if tokens.loading {
+                        analysis.indexProgress(snapshot)
+                    } else if tokens.failed || tokens.hasInitialIndex || snapshot.revision > 0 || !snapshot.days.isEmpty {
                         analysis.indexUpdated(snapshot, failed: tokens.failed)
                     }
                 }
@@ -574,7 +576,7 @@ private struct CalendarHeader: View {
                 Text(locale.text("正在汇总本机记录")).font(.caption).foregroundStyle(.secondary)
                     .help(locale.text("%lld / %lld 个来源文件", tokens.snapshot.indexed, tokens.snapshot.fileCount))
             } else if tokens.failed || tokens.snapshot.unreadable > 0 {
-                Text(locale.text(tokens.failed ? "用量读取失败" : "部分记录暂不可读"))
+                Text(tokens.failed ? locale.text("用量读取失败") : IndexReadIssue.unreadable(tokens.snapshot.unreadable).message(locale))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Button { tokens.refresh() } label: {
