@@ -3,7 +3,7 @@ import YUsageCore
 
 /// Deterministic sample records for dashboard tests and screenshots.
 actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
-    enum State { case normal, indexing, fewDays, noQuota, empty, failed }
+    enum State { case normal, indexing, fewDays, noQuota, empty, failed, skewedProjects }
     let state: State
     private let fixedNow: Date?
     private var now: Date { fixedNow ?? .now }
@@ -21,7 +21,6 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
 
     private func sessions(day: Date, index: Int, query: UsageAnalysisQuery) -> [UsageSessionSummary] {
         let agent = Self.agents[index]
-        guard query.agent == nil || query.agent == agent else { return [] }
         let ordinal = Int(day.timeIntervalSince1970 / 86_400)
         let variation = Int((sin(Double(ordinal * (index+1))) * 1.9).rounded())
         let count = max(1, [7, 6, 3, 1, 1][index] + (index < 3 ? variation : 0))
@@ -37,7 +36,8 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
             s.kind = agent == .claude && slot == 1 ? .subagent : agent == .codex && slot < 3 ? .script : .main
             s.model = Self.models[index][Int(pow(random(), 2) * Double(Self.models[index].count))]
             s.project = index > 1 ? nil : Self.projects[Int(random() * Double(Self.projects.count))]
-            guard query.model == nil || query.model == s.model, query.project == nil || query.project == (s.project ?? "") else { return nil }
+            if state == .skewedProjects, s.project != nil { s.project = slot == 0 ? "tiny" : "large" }
+            guard query.project == nil || query.project == (s.project ?? "") else { return nil }
             let title = Self.titles[Int(random() * Double(Self.titles.count))]
             s.title = s.kind == .subagent ? "查找调用点" : s.kind == .script ? "代码审查" : title
             let hour = Int(pow(random(), 0.75) * 24)
@@ -69,6 +69,7 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
             s.amount.tokens = Int64(s.averageContext * Double(s.requests))
             // Grok reports one aggregated usage record per turn.
             if agent == .grok { s.amount.tokens = Int64(s.requests) * 22_000 }
+            if state == .skewedProjects, s.project == "tiny" { s.amount.tokens = 1 }
             s.amount.pricedTokens = agent == .cursor ? 0 : s.amount.tokens
             s.amount.cost = Double(s.amount.pricedTokens) * [0.27, 0.71, 0.51, 0, 0.82][index] / 1e6
             let long = Double(s.contextSketch.filter { $0 > query.longContextThreshold }.reduce(0, +)) / Double(sum)
@@ -108,7 +109,7 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
         let c = q.calendar, today = c.startOfDay(for: now)
         var agents: [Agent: UsageAgentShare] = [:], projects: [String: UsageProjectShare] = [:]
         var buckets: [Date: UsageBucket] = [:], weightedContext = 0.0
-        for (i, agent) in Self.agents.enumerated() where q.agent == nil || q.agent == agent {
+        for (i, agent) in Self.agents.enumerated() {
             r.earliestRecord[agent] = c.date(byAdding: .day, value: state == .fewDays ? -1 : -[286, 208, 48, 27, 77][i], to: today)
         }
         if state == .indexing { r.indexing = [.claude, .antigravity] }
@@ -124,6 +125,23 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
                 guard state != .empty, let first = r.earliestRecord[agent], day >= first,
                       !r.indexing.contains(agent) else { continue }
                 for s in sessions(day: day, index: i, query: q) where s.start >= interval.start && s.start < interval.end {
+                    let matchesAgent = q.agent == nil || q.agent == agent
+                    let model = s.model ?? ""
+                    let matchesModel = q.model == nil || q.model == model
+                    var a = agents[agent] ?? UsageAgentShare()
+                    a.agent = agent
+                    a.firstRecord = first
+                    if matchesModel { a.amount += s.amount }
+                    if matchesAgent {
+                        if let j = a.models.firstIndex(where: { $0.model == model }) { a.models[j].amount += s.amount }
+                        else {
+                            var m = UsageModelShare()
+                            m.model = model; m.agent = agent; m.amount = s.amount; m.priced = s.amount.pricedTokens > 0
+                            a.models.append(m)
+                        }
+                    }
+                    agents[agent] = a
+                    guard matchesAgent && matchesModel else { continue }
                     active = true
                     r.sessions.append(s)
                     r.totals.amount += s.amount
@@ -145,16 +163,6 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
                         if context > q.longContextThreshold { r.totals.overThreshold += part }
                     }
                     r.rhythm[weekday][c.component(.hour, from: s.start)] += s.amount
-                    var a = agents[agent] ?? UsageAgentShare()
-                    a.agent = agent; a.amount += s.amount; a.firstRecord = first
-                    let model = s.model ?? ""
-                    if let j = a.models.firstIndex(where: { $0.model == model }) { a.models[j].amount += s.amount }
-                    else {
-                        var m = UsageModelShare()
-                        m.model = model; m.agent = agent; m.amount = s.amount; m.priced = s.amount.pricedTokens > 0
-                        a.models.append(m)
-                    }
-                    agents[agent] = a
                     let name = s.project ?? ""
                     var p = projects[name] ?? UsageProjectShare()
                     p.project = s.project; p.sessions += 1; p.amount += s.amount

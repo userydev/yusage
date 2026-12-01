@@ -16,13 +16,14 @@ struct UsageDashboard: View {
     let setThreshold: (Int) -> Void
     let heatColor: (Int) -> Color
     let rowVisibility: (String, Bool) -> Void
+    var retryIndex: () -> Void = {}
     var snapshotDate: Date? = nil
     var fullPage = false
     @State private var indexChartsReady = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) var scheme
     var metric: UsageMetric { analysis.effective }
-    var limit: String { context(Double(analysis.threshold)) }
+    var limit: String { context(Double(analysis.dashboard.threshold)) }
     var metricName: String { locale.text(metric == .cost ? "费用" : "Token") }
     var selectionTint: Color { Color.accentColor.opacity(scheme == .dark ? 0.26 : 0.14) }
     var tint: Color { Color.secondary.opacity(scheme == .dark ? 0.12 : 0.075) }
@@ -38,34 +39,46 @@ struct UsageDashboard: View {
 
     @ViewBuilder private var sections: some View {
         DashboardSection { header }
-        if let error = analysis.error {
+        if analysis.indexFailed {
+            AnalysisFlow {
+                note(locale.text("未能读完本机日志，数据可能不完整。"))
+                link(locale.text("重试"), retryIndex)
+            }
+        }
+        if let error = analysis.error, !analysis.indexFailed {
             Text(locale.text("用量读取失败")).help(error)
-            Button(locale.text("重试")) { analysis.refresh(debounce: false) }
+            DashboardButton(locale.text("重试")) { analysis.refresh(debounce: false) }
         } else if analysis.dashboard.loaded {
-            let r = analysis.dashboard
-            if !r.indexing.isEmpty {
-                HStack(spacing: 7) {
-                    indexingIndicator.task {
-                        guard !fullPage, !indexChartsReady else { return }
-                        // Present progress and metrics before laying out the first chart row.
-                        do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
-                        indexChartsReady = true
-                    }
-                    note(locale.text("正在读取本机日志，%@ 读完后数字会更新", locale.list(Agent.allCases.filter(r.indexing.contains).map(\.name))))
+            DashboardStack(fullPage: fullPage, spacing: 12) { reportSections }
+                .modifier(ReportAvailability(analysis: analysis))
+        } else if !analysis.indexFailed { note(locale.text("正在读取本机记录…")) }
+    }
+
+    @ViewBuilder private var reportSections: some View {
+        let r = analysis.dashboard
+        let indexing = !analysis.indexFailed && !r.indexing.isEmpty
+        if indexing {
+            HStack(spacing: 7) {
+                indexingIndicator.task {
+                    guard !fullPage, !indexChartsReady else { return }
+                    // Present progress and metrics before laying out the first chart row.
+                    do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+                    indexChartsReady = true
                 }
+                note(locale.text("正在读取本机日志，%@ 读完后数字会更新", locale.list(Agent.allCases.filter(r.indexing.contains).map(\.name))))
             }
-            if r.amount.tokens == 0 && r.indexing.isEmpty {
-                if analysis.agent != nil || analysis.model != nil || analysis.project != nil {
-                    AnalysisFlow {
-                        note(locale.text("所选的 Agent、模型和项目在这段时间没有共同的用量。"))
-                        link(locale.text("清除筛选")) { analysis.clearFilters() }
-                    }
-                } else { note(locale.text("这段时间没有读到用量。")) }
-            }
-            DashboardSection { if let report = analysis.report { metrics(report) } }
-            card(.findings)
-            if fullPage || r.indexing.isEmpty || indexChartsReady { gridAndFooter }
-        } else { note(locale.text("正在读取本机记录…")) }
+        }
+        if r.amount.tokens == 0 && !indexing && !analysis.indexFailed {
+            if r.agent != nil || r.model != nil || r.project != nil {
+                AnalysisFlow {
+                    note(locale.text("所选的 Agent、模型和项目在这段时间没有共同的用量。"))
+                    link(locale.text("清除筛选")) { analysis.clearFilters() }
+                }
+            } else { note(locale.text("这段时间没有读到用量。")) }
+        }
+        DashboardSection { if let report = analysis.report { metrics(report) } }
+        card(.findings)
+        if fullPage || !indexing || indexChartsReady { gridAndFooter }
     }
 
     @ViewBuilder private var gridAndFooter: some View {
@@ -233,20 +246,20 @@ struct UsageDashboard: View {
     }
     func note(_ value: String) -> some View { Text(value).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
     func link(_ name: String, _ action: @escaping () -> Void) -> some View {
-        Button(name, action: action).buttonStyle(.link).font(.system(size: 11))
+        DashboardButton(name, action: action).buttonStyle(.link).font(.system(size: 11))
     }
     func step(_ icon: String, _ key: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: icon).frame(width: 16, height: 18) }
+        DashboardButton(action: action) { Image(systemName: icon).frame(width: 16, height: 18) }
             .buttonStyle(.plain).accessibilityLabel(locale.text(key))
     }
     func chip(_ label: String, highlighted: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Text(label + "  ×").font(.system(size: 11)).padding(.horizontal, 5).padding(.vertical, 2).background(highlighted ? selectionTint : tint, in: Capsule()) }
+        DashboardButton(action: action) { Text(label + "  ×").font(.system(size: 11)).padding(.horizontal, 5).padding(.vertical, 2).background(highlighted ? selectionTint : tint, in: Capsule()) }
             .buttonStyle(.plain).fixedSize().accessibilityLabel(locale.text("清除筛选") + " " + label)
     }
     func segments<T: Hashable>(_ items: [T], current: T, label: @escaping (T) -> String, action: @escaping (T) -> Void) -> some View {
         HStack(spacing: 0) {
             ForEach(items, id: \.self) { item in
-                Button { action(item) } label: {
+                DashboardButton { action(item) } label: {
                     Text(label(item)).font(.system(size: 11, weight: item == current ? .medium : .regular))
                         .padding(.horizontal, 7).padding(.vertical, 3)
                         .background {
@@ -320,6 +333,57 @@ struct DashboardStack<Content: View>: View {
     var body: some View {
         if fullPage { VStack(alignment: .leading, spacing: spacing, content: content) }
         else { LazyVStack(alignment: .leading, spacing: spacing, content: content) }
+    }
+}
+
+private struct UsageReportStoreKey: EnvironmentKey {
+    static let defaultValue: UsageAnalysisStore? = nil
+}
+private extension EnvironmentValues {
+    var usageReport: UsageAnalysisStore? {
+        get { self[UsageReportStoreKey.self] }
+        set { self[UsageReportStoreKey.self] = newValue }
+    }
+}
+
+/// Check again at activation so a previously focused button or menu item cannot
+/// act on a report that has since been superseded.
+struct DashboardButton<Label: View>: View {
+    @Environment(\.usageReport) private var report
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    init(action: @escaping () -> Void, @ViewBuilder label: @escaping () -> Label) {
+        self.action = action
+        self.label = label
+    }
+
+    init(_ title: String, action: @escaping () -> Void) where Label == Text {
+        self.init(action: action) { Text(title) }
+    }
+
+    var body: some View {
+        Button {
+            if report?.reportIsStale != true { action() }
+        } label: { label() }
+    }
+}
+
+private struct ReportAvailability: ViewModifier {
+    let analysis: UsageAnalysisStore
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let stale = analysis.reportIsStale
+        content.environment(\.usageReport, analysis)
+            .disabled(stale && NSApplication.shared.isFullKeyboardAccessEnabled)
+            .accessibilityHidden(stale)
+            .overlay {
+                DashboardPalette.canvas(dark: scheme == .dark)
+                    .opacity(stale ? 0.5 : 0)
+                    .allowsHitTesting(stale)
+                    .accessibilityHidden(true)
+            }
     }
 }
 
