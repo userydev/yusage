@@ -1,0 +1,313 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Gemini Reset Tracker — Antigravity quota resets</title>
+    <link>https://geminireset.com/</link>
+    <atom:link href="https://geminireset.com/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>Confirmed Gemini quota resets, reset promises and limit changes on Google Antigravity, with verbatim sources.</description>
+    <language>en</language>
+    <lastBuildDate>Tue, 01 Dec 2026 06:19:52 GMT</lastBuildDate>
+    <item>
+      <title>[Reset] Neon + Argon + Flash quota reset for everyone</title>
+      <link>https://geminireset.com/history/#e-2026-12-01</link>
+      <guid isPermaLink="false">geminireset:2026-12-01:2127648858826223888</guid>
+      <pubDate>Tue, 01 Dec 2026 06:19:52 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>Detected automatically (reset stated as done or in progress). Wording below is verbatim from the post; an editor has not reviewed this entry yet.
+
+“Resetting Gemini quota on AGY for all users 🚀
+
+Some of the models like Gemini 3.8 Flash and Argon are leaving AGY. This allows us to simplify the options we provide in the model selector and consolidate capacity around the models you love like Neon.
+
+Keep swarming with Neon 🐝” — @_mohansolo https://x.com/_mohansolo/status/2127648858826223888</description>
+    </item>
+    <item>
+      <title>[Reset] Thanksgiving reset for all Antigravity users</title>
+      <link>https://geminireset.com/resets/2026-11-26/</link>
+      <guid isPermaLink="false">geminireset:2026-11-26:2125851902009311306</guid>
+      <pubDate>Thu, 26 Nov 2026 07:19:24 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>Varun Mohan reset Gemini quota for all Antigravity users for Thanksgiving, thanking users and saying the team is working to keep up with fast growth.
+
+“Resetting Gemini quota for all Antigravity users for Thanksgiving!
+
+We’re very thankful for all of our users ❤️
+
+We’re growing very quickly and are working tirelessly to make sure you all have a great experience!” — @_mohansolo https://x.com/_mohansolo/status/2125851902009311306</description>
+    </item>
+    <item>
+      <title>[Limit change] Neon cache hit rate raised again, 28% more tasks per quota</title>
+      <link>https://geminireset.com/resets/2026-11-25-neon-cache/</link>
+      <guid isPermaLink="false">geminireset:2026-11-25-neon-cache:2125641696377712968</guid>
+      <pubDate>Wed, 25 Nov 2026 17:24:07 GMT</pubDate>
+      <category>Limit change</category>
+      <description>Varun Mohan said the Neon cache hit rate on Antigravity went up by another 4.5%, so about 28% more tasks fit within quota. He put the gain from caching and harness work over the last five days at close to 75% more Neon usage on the subscription. No reset in this post.
+
+“We&#39;ve increased the cache hit rate for Neon in Antigravity again by another 4.5%. This means you can complete 28% more tasks within quota.
+
+In the last 5 days, we&#39;ve effectively increased Neon usage on the subscription by close to 75% through caching and harness improvements!” — @_mohansolo https://x.com/_mohansolo/status/2125641696377712968</description>
+    </item>
+    <item>
+      <title>[Limit change] Neon harness update, 12% less quota per task</title>
+      <link>https://geminireset.com/resets/2026-11-24-neon-harness/</link>
+      <guid isPermaLink="false">geminireset:2026-11-24-neon-harness:2125337132021780867</guid>
+      <pubDate>Tue, 24 Nov 2026 21:13:53 GMT</pubDate>
+      <category>Limit change</category>
+      <description>Varun Mohan said the Antigravity harness in the new release makes Neon use 12% less quota per task and finish tasks 17% faster. No reset in this post.
+
+“We&#39;ve optimized the AGY harness even more in the new release.
+
+On Neon, it now consumes 12% less quota per task and finishes tasks 17% faster!
+
+We are relentlessly making Antigravity better, cheaper, and faster for our users.
+
+More to come today 👀” — @_mohansolo https://x.com/_mohansolo/status/2125337132021780867</description>
+    </item>
+    <item>
+      <title>[Limit change] Separate Argon quota removed on paid Pro</title>
+      <link>https://geminireset.com/resets/2026-11-23-argon-merge/</link>
+      <guid isPermaLink="false">geminireset:2026-11-23-argon-merge:2124971131312734707</guid>
+      <pubDate>Mon, 23 Nov 2026 20:59:32 GMT</pubDate>
+      <category>Limit change</category>
+      <description>Varun Mohan said the separate Argon bucket for paid Pro users is going away and its capacity is moving to the general Gemini bucket. Posted 43 minutes after the November 23 reset. No reset in this post.
+
+“One more thing…
+
+As part of this change, we’re also getting rid of the separate Argon bucket for paid Pro users. The capacity from that is moving to the general Gemini bucket, so you can also just use more Argon, Carbon, and (most importantly) Neon!” — @_mohansolo https://x.com/_mohansolo/status/2124971131312734707</description>
+    </item>
+    <item>
+      <title>[Reset] Gemini quotas reset as models are upgraded across tiers</title>
+      <link>https://geminireset.com/resets/2026-11-23/</link>
+      <guid isPermaLink="false">geminireset:2026-11-23:2124960419429458207</guid>
+      <pubDate>Mon, 23 Nov 2026 20:16:58 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>Everyone&#39;s Gemini quota on Antigravity was being reset alongside model upgrades across tiers. The post also announced access changes for Carbon and Hydrogen.
+
+“Resetting Gemini quotas for everyone on Antigravity because we’re upgrading models across tiers!
+
+Paid Pro users will now have access to Carbon and Hydrogen will be available to all users as promised!
+
+And as always, keep swarming with Neon 🚀” — @_mohansolo https://x.com/_mohansolo/status/2124960419429458207</description>
+    </item>
+    <item>
+      <title>[Reset] Promised reset delivered after the Neon cache fix</title>
+      <link>https://geminireset.com/resets/2026-11-21/</link>
+      <guid isPermaLink="false">geminireset:2026-11-21:2124070033534161407</guid>
+      <pubDate>Sat, 21 Nov 2026 09:18:53 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>Everyone&#39;s Gemini quota on Antigravity was reset. The caching changes increased how much work fits in a quota by 22%.
+
+“Reset everyone’s Gemini quota on Antigravity.
+
+The caching improvements have increased the amount you can get done in quota by 22%. Enjoy building with Neon over the weekend!” — @_mohansolo https://x.com/_mohansolo/status/2124070033534161407</description>
+    </item>
+    <item>
+      <title>[Promised] Neon cache fix rolling out, reset promised after</title>
+      <link>https://geminireset.com/resets/2026-11-20-promise/</link>
+      <guid isPermaLink="false">geminireset:2026-11-20-promise:2123848516581892181</guid>
+      <pubDate>Fri, 20 Nov 2026 18:38:40 GMT</pubDate>
+      <category>Reset promised</category>
+      <description>A cache change for Gemini 4 Neon was rolling out to raise what you get done per quota by at least 20%. Varun Mohan said a reset would follow, because the low cache hit rate had burned quota faster.
+
+“We’re rolling out a change to increase cache hit rate on Neon by around 4% on Antigravity by massive increasing the cache pool size. This will increase what you can get done in quota by at least 20%.
+
+Will issue a reset after it’s done since it burned quota faster!” — @_mohansolo https://x.com/_mohansolo/status/2123848516581892181</description>
+    </item>
+    <item>
+      <title>[Reset] First-birthday reset across all models</title>
+      <link>https://geminireset.com/resets/2026-11-17/</link>
+      <guid isPermaLink="false">geminireset:2026-11-17:2122836883877347836</guid>
+      <pubDate>Tue, 17 Nov 2026 23:38:48 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>For Antigravity&#39;s first birthday, quota was reset for everyone across all models.
+
+“One more thing…
+
+In honor of Antigravity turning 1, we’re resetting quota for everyone across all models!” — @_mohansolo https://x.com/_mohansolo/status/2122836883877347836</description>
+    </item>
+    <item>
+      <title>[Reset] Reset to mark a week of shipping</title>
+      <link>https://geminireset.com/resets/2026-11-13/</link>
+      <guid isPermaLink="false">geminireset:2026-11-13:2121380918355234957</guid>
+      <pubDate>Fri, 13 Nov 2026 23:13:18 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>To mark a week of releases (Carbon and Hydrogen models, swarms, remote agents and more), everyone&#39;s Gemini quota on Antigravity was reset.
+
+“To mark a week of relentless shipping, we’re resetting everyone’s Gemini quota on Antigravity!
+
+Go build something amazing with swarms 🚀” — @_mohansolo https://x.com/_mohansolo/status/2121380918355234957</description>
+    </item>
+    <item>
+      <title>[Reset] Gemini and Argon reset after a week of launches</title>
+      <link>https://geminireset.com/resets/2026-11-06/</link>
+      <guid isPermaLink="false">geminireset:2026-11-06:2118855362518675720</guid>
+      <pubDate>Fri, 06 Nov 2026 23:57:39 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>After a week of updates, everyone&#39;s Gemini and Argon quota on Antigravity was reset for the weekend.
+
+“Resetting everyone’s Gemini and Argon quota on Antigravity.
+
+Lots of updates this week so want to make sure everyone can build for the weekend. Lots more to come next week!” — @_mohansolo https://x.com/_mohansolo/status/2118855362518675720</description>
+    </item>
+    <item>
+      <title>[Reset] Argon and Gemini quotas reset for the weekend</title>
+      <link>https://geminireset.com/resets/2026-10-16/</link>
+      <guid isPermaLink="false">geminireset:2026-10-16:2111220356178751860</guid>
+      <pubDate>Fri, 16 Oct 2026 22:18:52 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>After a week of heavy Argon and Gemini usage, both model quotas were reset for everyone ahead of the weekend.
+
+“Lots of excitement for Argon and Gemini this week on Antigravity. 
+
+Resetting Argon and Gemini model quotas for everyone. Keep building through the weekend!” — @_mohansolo https://x.com/_mohansolo/status/2111220356178751860</description>
+    </item>
+    <item>
+      <title>[Limit change] Gemini 4 Argon gets its own weekly quota on Pro</title>
+      <link>https://geminireset.com/resets/2026-10-15-argon-quota/</link>
+      <guid isPermaLink="false">geminireset:2026-10-15-argon-quota:2110866446020710657</guid>
+      <pubDate>Thu, 15 Oct 2026 22:52:33 GMT</pubDate>
+      <category>Limit change</category>
+      <description>Gemini 4 Argon launched for paid Pro subscribers with a separate weekly quota, so it does not use up Flash quota. No reset.
+
+“Gemini 4 Argon is live in Antigravity for paid Pro subscribers. As part of Pro, you get a separate weekly quota so it doesn’t eat up your Flash quota. Excited to see Antigravity push the limits of our best model yet. Love to see what you build!” — @_mohansolo https://x.com/_mohansolo/status/2110866446020710657</description>
+    </item>
+    <item>
+      <title>[Reset] Promised reset delivered after the fix</title>
+      <link>https://geminireset.com/resets/2026-09-16/</link>
+      <guid isPermaLink="false">geminireset:2026-09-16:2100088051934601229</guid>
+      <pubDate>Wed, 16 Sep 2026 05:03:03 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>Eleven hours after the promise, Varun Mohan said the issue was fixed and quota resets had been rolled out for everyone.
+
+“Fixed, rolled out quota resets for everyone” — @_mohansolo https://x.com/_mohansolo/status/2100088051934601229</description>
+    </item>
+    <item>
+      <title>[Promised] Reset promised after Gemini 3.8 Flash errors</title>
+      <link>https://geminireset.com/resets/2026-09-15-promise/</link>
+      <guid isPermaLink="false">geminireset:2026-09-15-promise:2099922649380192426</guid>
+      <pubDate>Tue, 15 Sep 2026 18:05:48 GMT</pubDate>
+      <category>Reset promised</category>
+      <description>During high load and request errors for Gemini 3.8 Flash, Varun Mohan said rate limits would be reset once the problem was resolved.
+
+“We’re under high load for Gemini 3.8 Flash on Antigravity and seeing requests error out. We’re actively fixing and will be resetting rate limits as soon as this is resolved.” — @_mohansolo https://x.com/_mohansolo/status/2099922649380192426</description>
+    </item>
+    <item>
+      <title>[Reset] Gemini quotas reset during heavy Gemini 3.8 Flash demand</title>
+      <link>https://geminireset.com/resets/2026-09-03/</link>
+      <guid isPermaLink="false">geminireset:2026-09-03:2095568203799806235</guid>
+      <pubDate>Thu, 03 Sep 2026 17:42:48 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>With heavy Gemini 3.8 Flash usage, Gemini quotas on Antigravity were reset so people could keep building.
+
+“We’re resetting Gemini quotas on Antigravity.
+
+TPUs are melting with 3.8 Flash usage but we want you all to keep building!” — @_mohansolo https://x.com/_mohansolo/status/2095568203799806235</description>
+    </item>
+    <item>
+      <title>[Reset] Weekly quotas reset for the Gemini 3.6 Flash launch</title>
+      <link>https://geminireset.com/resets/2026-07-21/</link>
+      <guid isPermaLink="false">geminireset:2026-07-21:2079636156589994347</guid>
+      <pubDate>Tue, 21 Jul 2026 18:34:32 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>Gemini 3.6 Flash launched on Antigravity and everyone&#39;s weekly quotas were reset.
+
+“Gemini 3.6 Flash is out on Antigravity! We just reset everyone&#39;s weekly quotas, enjoy building.” — @_mohansolo https://x.com/_mohansolo/status/2079636156589994347</description>
+    </item>
+    <item>
+      <title>[Reset] Weekly reset after the Gemini 3.5 Flash looping fix</title>
+      <link>https://geminireset.com/resets/2026-06-19/</link>
+      <guid isPermaLink="false">geminireset:2026-06-19:2068054113104069058</guid>
+      <pubDate>Fri, 19 Jun 2026 19:31:37 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>After mitigating output text looping in Gemini 3.5 Flash, everyone&#39;s weekly Gemini quotas were reset so users could try the fixed model.
+
+“We’ve root caused and mitigated the high rates of output text looping in Gemini 3.5 Flash. The new model export is rolled out. We’ve reset everyone’s weekly Gemini quotas so that you can give it a try in Antigravity asap!” — @_mohansolo https://x.com/_mohansolo/status/2068054113104069058</description>
+    </item>
+    <item>
+      <title>[Reset] Weekly reset alongside the new quota dashboard</title>
+      <link>https://geminireset.com/resets/2026-06-11/</link>
+      <guid isPermaLink="false">geminireset:2026-06-11:2065159034869830019</guid>
+      <pubDate>Thu, 11 Jun 2026 19:47:37 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>Anshul Ramachandran announced a more detailed quota usage dashboard in Antigravity 2.0 settings and a reset of everyone&#39;s weekly Gemini quotas, marked as rolling out.
+
+“We’ve heard your feedback and are launching a clearer, more detailed model quota usage dashboard. This can be found in the settings pane in the latest Antigravity 2.0 release. We are also resetting everyone’s weekly Gemini quotas (rolling out) - keep building!
+
+This dashboard will also roll out to the IDE in its next release, but we didn’t want to wait on this given the amount of feedback we’ve received on this topic.” — @_anshulr https://x.com/_anshulr/status/2065159034869830019</description>
+    </item>
+    <item>
+      <title>[Reset] Rate limits reset with a new Gemini 3.5 Flash build</title>
+      <link>https://geminireset.com/resets/2026-06-02/</link>
+      <guid isPermaLink="false">geminireset:2026-06-02:2061960989143441735</guid>
+      <pubDate>Tue, 02 Jun 2026 23:59:43 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>A new version of Gemini 3.5 Flash rolled out in Antigravity, and Gemini rate limits were reset for all users so they could try it immediately.
+
+“We’ve rolled out a new version of Gemini 3.5 Flash in Antigravity that boasts much less and has higher endurance on harder tasks. Thanks for all of the feedback on the model. Keep it coming, we will act quickly across the stack to make the experience even better.
+
+We’ve also gone ahead and reset Gemini rate limits for all users so you can start running this new model immediately.” — @_mohansolo https://x.com/_mohansolo/status/2061960989143441735</description>
+    </item>
+    <item>
+      <title>[Reset] Reset with Gemini 3.5 Flash (Low), widened to all plans and all models</title>
+      <link>https://geminireset.com/resets/2026-05-25/</link>
+      <guid isPermaLink="false">geminireset:2026-05-25:2058740603563966758</guid>
+      <pubDate>Mon, 25 May 2026 02:43:04 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>Announced alongside Gemini 3.5 Flash (Low) for paid plans, then widened to all plans minutes later. The rollout was slow: about 17 hours later Varun Mohan said Gemini quota should now be reset for everyone, and that because of the delay all models were reset.
+
+“We heard concerns that Antigravity consumes many tokens for simple tasks now. So, we&#39;re adding Gemini 3.5 Flash (Low) as a way to optimize token usage for these tasks. In our internal testing, it generates around 45% fewer tokens than Gemini 3.5 Flash (Medium) and generally outperforms Gemini 3 Flash (High) on SWE tasks.
+
+We&#39;ve also gone ahead and reset Gemini quota across all paid plans to make sure you have all the tokens needed to build for the next week 🙂” — @_mohansolo https://x.com/_mohansolo/status/2058740603563966758</description>
+    </item>
+    <item>
+      <title>[Reset] Weekly Gemini quota reset again after IDE feedback</title>
+      <link>https://geminireset.com/resets/2026-05-22-b/</link>
+      <guid isPermaLink="false">geminireset:2026-05-22-b:2057910616153882949</guid>
+      <pubDate>Fri, 22 May 2026 19:44:59 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>After criticism about IDE support in Antigravity 2.0, Varun Mohan said everyone&#39;s weekly Gemini quota would be reset again. A follow-up four hours later said the reset had already been done.
+
+“Thanks for all of the Antigravity feedback over the last couple of days, especially around the IDE. Our intention was never to remove the IDE support for developers, and we should have been clearer with that in the product from the beginning.
+
+We’ve made it clearer in 2.0 on how to connect to the IDE, fixed issues with opening the IDE on Windows machines, provided instructions to restore IDE settings &amp; extensions, and more.
+
+New releases for the Antigravity IDE and Antigravity 2.0 have rolled out with these changes.
+
+We should have done better so we’re going to reset everyone’s Gemini quota for the week again.” — @_mohansolo https://x.com/_mohansolo/status/2057910616153882949</description>
+    </item>
+    <item>
+      <title>[Reset] Weekly Gemini quotas tripled again, paid plans reset</title>
+      <link>https://geminireset.com/resets/2026-05-22/</link>
+      <guid isPermaLink="false">geminireset:2026-05-22:2057656550286885284</guid>
+      <pubDate>Fri, 22 May 2026 02:55:25 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>One day after the first increase, weekly Gemini quotas were tripled again on all paid plans and Gemini quotas on paid plans were reset.
+
+“Yesterday, we 3x’d limits on Antigravity and are seeing you build so much more. One thing we heard was people are worried about hitting their weekly limits after a couple work sessions. To give you more runway, we’re 3x’ing the weekly Gemini quotas AGAIN on all paid plans.
+
+We’ve also gone ahead and reset Gemini quotas on all paid plans. Don’t stop building!” — @_mohansolo https://x.com/_mohansolo/status/2057656550286885284</description>
+    </item>
+    <item>
+      <title>[Reset] Rate limits tripled and weekly Gemini quota reset</title>
+      <link>https://geminireset.com/resets/2026-05-21/</link>
+      <guid isPermaLink="false">geminireset:2026-05-21:2057331857755422922</guid>
+      <pubDate>Thu, 21 May 2026 05:25:12 GMT</pubDate>
+      <category>Confirmed reset</category>
+      <description>Gemini rate limits were tripled on all paid Antigravity tiers and everyone&#39;s Gemini quota for the week was reset, after users hit limits quickly.
+
+“An update: we’re 3xing the rate limits for Gemini models across all paid tiers in Antigravity and resetting everyone’s Gemini quota for the week.
+
+We understand some people hit their rate limits quickly and wanted to respond fast. Lots more to come and enjoy building!” — @_mohansolo https://x.com/_mohansolo/status/2057331857755422922</description>
+    </item>
+    <item>
+      <title>[Limit change] Global quota limit raised after 9 hours of agent errors</title>
+      <link>https://geminireset.com/resets/2025-12-29-global-limit/</link>
+      <guid isPermaLink="false">geminireset:2025-12-29-global-limit:2005662114791444843</guid>
+      <pubDate>Mon, 29 Dec 2025 15:28:06 GMT</pubDate>
+      <category>Limit change</category>
+      <description>Varun Mohan said a global quota limit had caused elevated agent errors for about 9 hours and had been increased substantially. No quota reset was announced.
+
+“For the last 9 hours, Antigravity users saw an elevated rate of agent errors. This was because we triggered a global quota limit we thought was high which has now been increased substantially. Apologize for the inconvenience and glad to see usage increasing over the holidays!” — @_mohansolo https://x.com/_mohansolo/status/2005662114791444843</description>
+    </item>
+  </channel>
+</rss>

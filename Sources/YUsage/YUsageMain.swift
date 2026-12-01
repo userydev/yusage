@@ -7,14 +7,33 @@ import YUsageCore
 struct YUsageMain {
     @MainActor
     static func main() async {
+        if CommandLine.arguments.dropFirst().first == "--validate-feed" {
+            guard CommandLine.arguments.count == 3 else {
+                print("用法：YUsage --validate-feed <文件>")
+                exit(EXIT_FAILURE)
+            }
+            do {
+                let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: CommandLine.arguments[2]))
+                defer { try? file.close() }
+                let data = try file.read(upToCount: CuratedResetFeed.maxBytes + 1) ?? Data()
+                let result = try CuratedResetFeed.validate(data)
+                result.diagnostics.forEach { print($0) }
+                print("通过 \(result.leads.count)，跳过 \(result.diagnostics.count - result.leads.count)")
+                if !result.isValid { exit(EXIT_FAILURE) }
+            } catch {
+                print("拒收：\(error.localizedDescription)")
+                exit(EXIT_FAILURE)
+            }
+            return
+        }
         let root = ProcessInfo.processInfo.environment["YUSAGE_DATA_DIR"]
         let files = root.map { UsageFiles(directory: URL(fileURLWithPath: $0, isDirectory: true)) } ?? UsageFiles()
         if CommandLine.arguments.contains("--probe-public-feeds") {
-            let report = await PublicResetPolling().poll(agents: Set(PublicResetSource.allCases.map(\.agent)), now: .now)
-            for source in PublicResetSource.allCases {
+            let report = await PublicResetPolling().poll(now: .now)
+            for source in PublicResetSource.polled {
                 let newest = report.latest[source].map { "\($0.publishedAt.formatted(.iso8601)) \($0.sourceURL.absoluteString)" }
                 let status = report.issues[source].map { "读取失败（\($0)）" } ?? "读取成功"
-                print("\(source.agent.name) · \(source.label) · \(status) · \(newest ?? "暂无可核实帖子")")
+                print("\(source.agent?.name ?? "全部 Agent") · \(source.label) · \(status) · \(newest ?? "暂无可核实帖子")")
             }
             if !report.failed.isEmpty { exit(EXIT_FAILURE) }
             return

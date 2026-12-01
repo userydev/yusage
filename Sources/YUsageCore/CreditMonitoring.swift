@@ -126,7 +126,7 @@ public struct CreditAnnouncement: Codable, Identifiable, Sendable {
         self.eligibility = eligibility
     }
 
-    public var isSupported: Bool {
+    static func allows(_ sourceURL: URL, for agent: Agent) -> Bool {
         let hosts: [String] = switch agent {
         case .codex: ["openai.com", "help.openai.com", "learn.chatgpt.com", "developers.openai.com"]
         case .claude: ["anthropic.com", "www.anthropic.com", "claude.com", "support.claude.com", "code.claude.com"]
@@ -140,7 +140,10 @@ public struct CreditAnnouncement: Codable, Identifiable, Sendable {
         }
         return sourceURL.scheme == "https" && hosts.contains(sourceURL.host ?? "")
             && sourceURL.user == nil && sourceURL.password == nil && sourceURL.query == nil && sourceURL.port == nil
-            && !id.isEmpty && id.count <= 160 && !title.isEmpty && title.count <= 160
+    }
+
+    public var isSupported: Bool {
+        Self.allows(sourceURL, for: agent) && !id.isEmpty && id.count <= 160 && !title.isEmpty && title.count <= 160
             && !eligibility.isEmpty && eligibility.count <= 360
             && (closesAt.map { $0 >= opensAt } ?? true)
     }
@@ -159,6 +162,10 @@ public enum NoticeDetails: Codable, Sendable {
     case inventoryIncrease(quantity: Int)
     case announcement(title: String, opensAt: Date, eligibility: String)
 }
+
+public enum NoticeCategory: String, Codable, Sendable { case quotaReset, cardAnnouncement, cardArrival }
+public enum NoticeChannel: String, Codable, Sendable { case x, blueskyMirror, geminiReset, curated, account, localFile }
+public enum NoticeSchedule: Sendable, Equatable { case upcoming, elapsed }
 
 public struct UsageNotice: Codable, Identifiable, Sendable {
     public let id: String
@@ -185,10 +192,84 @@ public struct UsageNotice: Codable, Identifiable, Sendable {
     }
 }
 
+public extension UsageNotice {
+    var category: NoticeCategory? {
+        switch kind {
+        case .reset: nil
+        case .arrival: .cardArrival
+        case .announcement: publication?.category ?? .cardAnnouncement
+        }
+    }
+
+    var isPreview: Bool {
+        if let publication { return publication.isAnnouncement }
+        return kind == .announcement && effectiveAt != nil
+    }
+
+    var effectiveAt: Date? {
+        switch details {
+        case let .announcement(_, opensAt, _): opensAt
+        case let .scheduled(_, startsAt): startsAt
+        default: publication?.deliveryAt
+        }
+    }
+
+    var isApproximate: Bool { publication?.approximate ?? false }
+    var sourceTimeZone: TimeZone? { publication?.timeZone }
+    var publishedAt: Date? { publication?.publishedAt }
+    var author: String? { publication.flatMap { $0.author.isEmpty ? nil : $0.author } }
+    var channel: NoticeChannel? {
+        switch publication?.source {
+        case .curated: .curated
+        case .geminiReset: .geminiReset
+        case .tiboMirror: .blueskyMirror
+        case .tibo, .varun, .claudeDevs: .x
+        case .usageBar: sourceURL?.host == "bsky.app" ? .blueskyMirror : .x
+        case nil:
+            if case .announcement = details { .localFile }
+            else if kind == .arrival || sourceURL == nil && kind == .announcement { .account }
+            else { nil }
+        }
+    }
+
+    var quote: String? { publication?.quote }
+    var scope: String? {
+        if case let .announcement(_, _, eligibility) = details { return eligibility }
+        return publication?.scope
+    }
+    var note: String? {
+        if let publication { return publication.localizedNote?.displayText ?? publication.defaultNote }
+        return category == .cardAnnouncement ? "到账以账户库存为准" : nil
+    }
+    var isCalibrated: Bool { publication?.calibrated ?? false }
+    var retraction: String? { publication?.retraction }
+
+    func schedule(at now: Date) -> NoticeSchedule? {
+        guard isPreview, let effectiveAt else { return nil }
+        return now < effectiveAt ? .upcoming : .elapsed
+    }
+
+    func shouldNotify(at now: Date) -> Bool {
+        retraction == nil && (isRecent(at: now, hours: 24) || schedule(at: now) == .upcoming)
+    }
+
+    fileprivate func isRecent(at now: Date, hours: Double) -> Bool {
+        let age = now.timeIntervalSince(publishedAt ?? observedAt)
+        return age >= 0 && age <= hours * 3600
+    }
+}
+
+public struct PublicRecordResult: Sendable {
+    public let added: [UsageNotice]
+    public let toNotify: [UsageNotice]
+    public let withdrawn: [String]
+}
+
 public struct CreditLedger: Codable, Sendable {
     public private(set) var readings: [Agent: CreditReading] = [:]
     public private(set) var activity: [UsageNotice] = []
     public private(set) var unread: Set<String> = []
+    public private(set) var publicBaselineAt: Date?
     private var seenGrants: [String: Date] = [:]
     private var seenAnnouncements: [String: Date] = [:]
     private var pastExpirations: Set<CalendarCreditExpiration>?
@@ -262,7 +343,7 @@ public struct CreditLedger: Codable, Sendable {
                 body: "比上次多 \(count - oldCount) 张，账户尚未返回完整明细", observedAt: reading.capturedAt,
                 details: .inventoryIncrease(quantity: count - oldCount)))
         }
-        append(notices)
+        append(notices, now: reading.capturedAt)
         return notices
     }
 
@@ -280,61 +361,130 @@ public struct CreditLedger: Codable, Sendable {
             ))
         }
         seenAnnouncements = seenAnnouncements.filter { $0.value > now.addingTimeInterval(-90 * 86_400) }
-        append(notices)
+        append(notices, now: now)
         return notices
     }
 
-    public mutating func markRead(agent: Agent) {
-        for item in activity where item.agent == agent { unread.remove(item.id) }
+    public mutating func markRead(id: String) { unread.remove(id) }
+
+    public mutating func markRead(agent: Agent) { markAllRead(agent: agent) }
+
+    public mutating func markAllRead(agent: Agent?) {
+        guard let agent else { unread.removeAll(); return }
+        unread.subtract(activity.lazy.filter { $0.agent == agent }.map(\.id))
     }
 
-    public mutating func record(_ leads: [PublicCreditLead], now: Date) -> [UsageNotice] {
+    public func isUnread(_ id: String) -> Bool { unread.contains(id) }
+
+    private func matches(_ item: UsageNotice, lead: PublicCreditLead) -> Bool {
+        guard item.agent == lead.agent, item.kind == .announcement else { return false }
+        if let post = item.publication { return post.samePost(as: lead) }
+        // Old UsageBar entries were keyed by the relay's id and publication time.
+        guard item.id.hasPrefix("public-codex-"), let url = item.sourceURL else { return false }
+        return lead.urls.contains(url) || item.id == lead.oldNoticeID ||
+            (lead.isOriginalLink && url.host == "bsky.app" && seenAnnouncements[item.id] == lead.publishedAt)
+    }
+
+    public mutating func record(_ leads: [PublicCreditLead], now: Date) -> PublicRecordResult {
+        let first = publicBaselineAt == nil
+        if first && !leads.isEmpty { publicBaselineAt = now }
+        let cutoff = now.addingTimeInterval(-90 * 86_400)
+        seenAnnouncements = seenAnnouncements.filter { $0.value >= cutoff }
         var added: Set<String> = []
-        for lead in leads where lead.isTimely(at: now) {
-            let index = activity.firstIndex { item in
-                guard item.agent == lead.agent, item.kind == .announcement else { return false }
-                if let post = item.publication { return post.samePost(as: lead) }
-                // Earlier versions only stored the UsageBar URL and keyed its original publication date.
-                guard item.id.hasPrefix("public-codex-"), let url = item.sourceURL else { return false }
-                if url == lead.sourceURL || item.id == lead.oldNoticeID { return true }
-                return lead.isOriginalLink && url.host == "bsky.app" && seenAnnouncements[item.id] == lead.publishedAt
+        var withdrawn: [String] = []
+        // Apply corrections after all automatic copies, irrespective of HTTP completion order.
+        for lead in leads.filter({ $0.source != .curated }) + leads.filter({ $0.source == .curated }) {
+            guard lead.publishedAt <= now else { continue }
+            let matches = activity.filter { self.matches($0, lead: lead) }
+            let timely = lead.isTimely(at: now)
+            guard timely || lead.source == .curated && (!matches.isEmpty || lead.retraction != nil) else { continue }
+            let keys = lead.identityKeys
+            let known = keys.contains { seenAnnouncements[$0] != nil } || lead.hasSeenMirror(in: seenAnnouncements)
+            let retention = max(lead.deliveryAt ?? lead.publishedAt, lead.publishedAt)
+            if retention >= cutoff {
+                for key in keys { seenAnnouncements[key] = retention }
+                if let relay = lead.mirrorKey { seenAnnouncements[relay] = retention }
+                if let bucket = lead.signatureBucket { seenAnnouncements[bucket] = lead.publishedAt }
             }
-            let old = index.map { activity[$0] }
-            let retention = max(lead.publishedAt, lead.deliveryAt ?? .distantPast)
-            let known = seenAnnouncements[lead.noticeID] != nil
-                || lead.oldNoticeID.flatMap { seenAnnouncements[$0] } != nil
-                || lead.hasSeenMirror(in: seenAnnouncements)
-            seenAnnouncements[lead.noticeID] = retention
-            if let alias = lead.mirrorKey { seenAnnouncements[alias] = retention }
-            if let legacy = lead.oldNoticeID { seenAnnouncements[legacy] = retention }
-            if let index, let old {
-                let preferred = lead.merged(with: old.publication)
-                if preferred != old.publication {
+            if let old = matches.first {
+                var preferred = lead.merged(with: old.publication)
+                // A curated alias can join two entries that were previously unrelated.
+                for duplicate in matches.dropFirst() {
+                    preferred = preferred.merged(with: duplicate.publication)
+                    if lead.retraction != nil, duplicate.retraction == nil, !added.contains(duplicate.id) {
+                        withdrawn.append(duplicate.id)
+                    }
+                    if !isUnread(duplicate.id) { markRead(id: old.id) }
+                    activity.removeAll { $0.id == duplicate.id }
+                    unread.remove(duplicate.id)
+                    added.remove(duplicate.id)
+                }
+                if preferred.retraction != nil {
+                    // A withdrawal and its automatic copy may first arrive in the same poll.
+                    if added.remove(old.id) != nil {
+                        activity.removeAll { $0.id == old.id }
+                    } else if old.retraction == nil {
+                        withdrawn.append(old.id)
+                    }
+                    markRead(id: old.id)
+                }
+                if preferred != old.publication, let index = activity.firstIndex(where: { $0.id == old.id }) {
                     activity[index] = preferred.notice(id: old.id, observedAt: old.observedAt)
                 }
-            } else if !known {
+            } else if timely && !known && lead.retraction == nil {
                 let notice = lead.notice(id: lead.noticeID, observedAt: now)
                 activity.append(notice)
                 added.insert(notice.id)
+                unread.insert(notice.id)
             }
         }
-        let notices = activity.filter { added.contains($0.id) }.sorted {
-            ($0.publication?.publishedAt ?? $0.observedAt) > ($1.publication?.publishedAt ?? $1.observedAt)
+        trim(at: now)
+        let notices = activity.filter { added.contains($0.id) }
+        if first {
+            for notice in notices where !notice.isPreview && !notice.shouldNotify(at: now) { markRead(id: notice.id) }
         }
-        activity.removeAll { added.contains($0.id) }
-        append(notices)
-        seenAnnouncements = seenAnnouncements.filter { $0.value > now.addingTimeInterval(-90 * 86_400) }
-        return notices
+        return PublicRecordResult(added: notices, toNotify: notices.filter { isUnread($0.id) && $0.shouldNotify(at: now) },
+                                  withdrawn: withdrawn)
     }
 
-    public func hasUnread(agent: Agent) -> Bool {
-        activity.contains { $0.agent == agent && unread.contains($0.id) }
+    public func messages(at now: Date) -> [UsageNotice] {
+        let cutoff = now.addingTimeInterval(-90 * 86_400)
+        let rows = activity.filter { $0.category != nil && $0.messageDate(at: now) >= cutoff }
+        return Array(rows.sorted {
+            let a = $0.schedule(at: now) == .upcoming, b = $1.schedule(at: now) == .upcoming
+            if a != b { return a }
+            let lhs = $0.messageDate(at: now), rhs = $1.messageDate(at: now)
+            if lhs == rhs { return $0.id < $1.id }
+            return a ? lhs < rhs : lhs > rhs
+        }.prefix(200))
     }
 
-    private mutating func append(_ notices: [UsageNotice]) {
-        guard !notices.isEmpty else { return }
-        activity = Array((notices + activity).prefix(80))
+    public func alerting(at now: Date) -> [UsageNotice] {
+        messages(at: now).filter {
+            isUnread($0.id) && $0.retraction == nil && ($0.isRecent(at: now, hours: 72) || $0.schedule(at: now) == .upcoming)
+        }
+    }
+
+    public func hasUnread(agent: Agent) -> Bool { alerting(at: .now).contains { $0.agent == agent } }
+
+    private mutating func append(_ notices: [UsageNotice], now: Date) {
+        activity.insert(contentsOf: notices, at: 0)
         unread.formUnion(notices.map(\.id))
-        unread.formIntersection(activity.map(\.id))
+        trim(at: now)
+    }
+
+    private mutating func trim(at now: Date) {
+        let retained = Set(messages(at: now).map(\.id))
+        activity = activity.filter { retained.contains($0.id) }.sorted {
+            ($0.publishedAt ?? $0.observedAt) > ($1.publishedAt ?? $1.observedAt)
+        }
+        unread.formIntersection(retained)
+    }
+}
+
+private extension UsageNotice {
+    func messageDate(at now: Date) -> Date {
+        if let effectiveAt, isPreview || effectiveAt <= now { return effectiveAt }
+        return publishedAt ?? observedAt
     }
 }

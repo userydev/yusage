@@ -379,7 +379,7 @@ final class UsageStore: ObservableObject {
         for agent in subscribed { latestPublicPosts[agent] = publicReport.latestPost(for: agent) }
         let leads = publicReport.leads.filter { settings.credits.contains($0.agent) && isMonitoring($0.agent) }
         if !leads.isEmpty {
-            let notices = credit.record(leads, now: .now)
+            let notices = credit.record(leads, now: .now).toNotify
             persist(credit, to: "credits.json")
             await publish(notices)
         }
