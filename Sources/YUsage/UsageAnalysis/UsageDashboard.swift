@@ -174,7 +174,7 @@ struct UsageDashboard: View {
                 if analysis.drill != nil { link(locale.text("返回一年"), analysis.returnToYear) }
                 if let a = analysis.agent { chip(locale.text("只看 %@", a.name)) { analysis.agent = nil } }
                 if let m = analysis.model { chip(locale.text("模型 %@", modelName(m))) { analysis.model = nil } }
-                if let p = analysis.project { chip(locale.text("项目 %@", projectName(p))) { analysis.project = nil } }
+                if let p = analysis.project { chip(locale.text("项目 %@", projectName(p.name))) { analysis.project = nil } }
             }
         }
     }

@@ -50,6 +50,16 @@ struct AnalysisPeriod: Equatable {
     }
 }
 
+struct ProjectFilter {
+    let key: String
+    let name: String?
+
+    init(_ share: UsageProjectShare) {
+        key = share.projectKey ?? ""
+        name = share.project
+    }
+}
+
 private struct ReportSelection: Equatable {
     let range: AnalysisRange
     let display: DateInterval
@@ -121,7 +131,12 @@ final class UsageAnalysisStore {
     private var yearOffset = 0
     var agent: Agent? { didSet { filtersChanged() } }
     var model: String? { didSet { filtersChanged() } }
-    var project: String? { didSet { filtersChanged() } }
+    var project: ProjectFilter? {
+        didSet { if project?.key != oldValue?.key { filtersChanged() } }
+    }
+    func toggleProject(_ filter: ProjectFilter) {
+        project = project?.key == filter.key ? nil : filter
+    }
     var threshold: Int { didSet { if threshold != oldValue { filtersChanged() } } }
     var metric = UsageMetric.cost { didSet { visible = 8; updateEffective(); updateInsights() } }
     var cause: UsageCause?
@@ -242,7 +257,7 @@ final class UsageAnalysisStore {
         var q = UsageAnalysisQuery()
         let period = period
         let selection = ReportSelection(range: range, display: period.display, drill: drill, agent: agent, model: model,
-                                        project: project, threshold: threshold)
+                                        project: project?.key, threshold: threshold)
         let stale = displayedSelection != nil && displayedSelection != selection
         if reportIsStale != stale { reportIsStale = stale }
         q.interval = period.current
@@ -250,7 +265,7 @@ final class UsageAnalysisStore {
         q.unit = period.weekly ? .week : .day
         q.calendar = calendar
         q.agent = agent
-        q.project = project
+        q.project = project?.key
         q.model = model
         q.longContextThreshold = threshold
         pending = Task { [weak self, provider] in
@@ -274,6 +289,11 @@ final class UsageAnalysisStore {
                     self.sessionRankings = prepared.rankings
                     self.preparedInsights = self.cycles == cycles ? prepared.insights : [:]
                     if self.reportPeriod != period { self.reportPeriod = period }
+                    if let selected = self.project,
+                       let share = report.projects.first(where: { ($0.projectKey ?? "") == selected.key }),
+                       share.project != selected.name {
+                        self.project = ProjectFilter(share)
+                    }
                     self.report = report
                     self.updateEffective()
                     self.updateInsights()

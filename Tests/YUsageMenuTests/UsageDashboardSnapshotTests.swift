@@ -62,7 +62,9 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                 case "solo-codex": analysis.agent = .codex
                 case "solo-model": analysis.model = "gpt-6.2-sol"
                 case "unpriced": analysis.agent = .cursor
-                case "no-intersection": analysis.model = "gemini-4-neon-high"; analysis.project = "web-app"
+                case "no-intersection":
+                    analysis.model = "gemini-4-neon-high"
+                    analysis.project = ProjectFilter(try XCTUnwrap(year.projects.first { $0.projectKey == "example.test/sample/web-app" }))
                 default: break
                 }
                 analysis.refresh(debounce: false)
@@ -78,12 +80,12 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                     let ranked = analysis.ranked(report.sessions)
                     let session: UsageSessionSummary?
                     switch name {
-                    case "session-open-tiny": session = ranked.first { $0.project == "tiny" }
+                    case "session-open-tiny": session = ranked.first { $0.projectKey == "example.test/sample/tiny" }
                     case "session-open-other":
                         let groups = ProjectGroup.make(report.projects, metric: analysis.effective)
-                        let names = try XCTUnwrap(groups.first { $0.key == .other }).otherNames
-                        session = ranked.first { names.contains($0.project ?? "") }
-                    case "session-open-unassigned": session = ranked.first { ($0.project ?? "").isEmpty }
+                        let keys = try XCTUnwrap(groups.first { $0.key == .other }).otherProjects.map(\.key)
+                        session = ranked.first { keys.contains($0.projectKey ?? "") }
+                    case "session-open-unassigned": session = ranked.first { ($0.projectKey ?? "").isEmpty }
                     default: session = ranked.first
                     }
                     analysis.openSession(try XCTUnwrap(session).id)

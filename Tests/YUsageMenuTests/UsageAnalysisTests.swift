@@ -47,6 +47,7 @@ final class UsageAnalysisTests: XCTestCase {
         var projects = (1...12).map { i in
             var p = UsageProjectShare()
             p.project = "p\(i)"
+            p.projectKey = "org/p\(i)"
             p.amount.cost = Double(i)
             p.amount.tokens = Int64(13 - i)
             p.byAgent[.codex] = p.amount
@@ -61,15 +62,15 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(groups.first?.key, .project(""))
         XCTAssertEqual(groups.first?.level, 0)
         let other = try XCTUnwrap(groups.first { $0.key == .other })
-        XCTAssertEqual(other.otherNames, ["p2", "p1"])
+        XCTAssertEqual(other.otherProjects.map(\.name), ["p2", "p1"])
         XCTAssertEqual(other.share.amount.cost, 3)
         XCTAssertEqual(other.share.byAgent[.codex]?.cost, 3)
         XCTAssertEqual(other.share.sessions, 2)
         XCTAssertEqual(other.level, 0)
-        XCTAssertEqual(groups.first { $0.key == .project("p12") }?.level, 5)
-        XCTAssertEqual(groups.first { $0.key == .project("p3") }?.level, 1)
+        XCTAssertEqual(groups.first { $0.key == .project("org/p12") }?.level, 5)
+        XCTAssertEqual(groups.first { $0.key == .project("org/p3") }?.level, 1)
         let tokens = ProjectGroup.make(projects, metric: .tokens)
-        XCTAssertEqual(tokens.first { $0.key == .other }?.otherNames, ["p11", "p12"])
+        XCTAssertEqual(tokens.first { $0.key == .other }?.otherProjects.map(\.name), ["p11", "p12"])
         XCTAssertFalse(tokens.contains { $0.key == .project("") })
     }
 
@@ -78,6 +79,7 @@ final class UsageAnalysisTests: XCTestCase {
         let projects = values.map { name, value in
             var p = UsageProjectShare()
             p.project = name
+            p.projectKey = name.map { "org/\($0)" }
             p.amount.cost = value
             p.byAgent[.codex] = p.amount
             p.sessions = 1
@@ -88,7 +90,8 @@ final class UsageAnalysisTests: XCTestCase {
             XCTAssertTrue(layout.allSatisfy { min($0.box.width, $0.box.height) - 2 >= 24 })
             XCTAssertEqual(layout.map(\.group.key).count, 3)
             let other = try XCTUnwrap(layout.first { $0.group.key == .other }?.group)
-            XCTAssertEqual(Set(other.otherNames), ["tiny", "smaller"])
+            XCTAssertEqual(Set(other.otherProjects.map(\.name)), ["tiny", "smaller"])
+            XCTAssertEqual(Set(other.otherProjects.map(\.key)), ["org/tiny", "org/smaller"])
             XCTAssertEqual(other.share.sessions, 2)
             XCTAssertEqual(other.share.byAgent[.codex]?.cost, 3)
             XCTAssertTrue(layout.contains { $0.group.key == .project("") })
@@ -175,15 +178,76 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertFalse(s.indexFailed)
     }
 
+    private func sameNamedRepositoryStore() async throws -> UsageAnalysisStore {
+        let tmp = ProcessInfo.processInfo.environment["TMPDIR"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory
+        let home = tmp.appending(path: UUID().uuidString)
+        addTeardownBlock { try FileManager.default.removeItem(at: home) }
+        let logs = home.appending(path: ".claude/projects/sample")
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        for (owner, date) in [("recent", "2026-11-29"), ("older", "2026-11-10")] {
+            let repo = home.appending(path: "\(owner)/api")
+            let git = repo.appending(path: ".git")
+            try FileManager.default.createDirectory(at: git, withIntermediateDirectories: true)
+            let config = "[remote \"origin\"]\nurl = https://example.test/\(owner)/api.git\n"
+            try config.write(to: git.appending(path: "config"), atomically: true, encoding: .utf8)
+            let event = #"{"type":"assistant","timestamp":"\#(date)T12:00:00Z","cwd":"\#(repo.path)","message":{"id":"r-\#(owner)","usage":{"input_tokens":5,"output_tokens":0}}}"#
+            try event.write(to: logs.appending(path: "\(owner).jsonl"), atomically: true, encoding: .utf8)
+        }
+        let index = DailyTokenIndex(directory: home.appending(path: "index"), home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        let now = now
+        let store = UsageAnalysisStore(provider: UsageAnalysisService(index: index, files: UsageFiles(directory: home)),
+                                       insights: UsageInsights.make, clock: { now })
+        store.refresh(debounce: false)
+        await store.waitForReport()
+        XCTAssertNil(store.error)
+        XCTAssertEqual(Set(store.dashboard.projects.compactMap(\.projectKey)), ["example.test/recent/api", "example.test/older/api"])
+        return store
+    }
+
+    func testSameNamedProjectTilesFilterTheirOwnRemote() async throws {
+        let store = try await sameNamedRepositoryStore()
+        let groups = ProjectGroup.make(store.dashboard.projects, metric: .tokens)
+        for owner in ["older", "recent"] {
+            let key = "example.test/\(owner)/api"
+            let tile = try XCTUnwrap(groups.first { $0.key == .project(key) })
+            store.toggleProject(ProjectFilter(tile.share))
+            await store.waitForReport()
+            XCTAssertEqual(store.report?.query.project, key)
+            XCTAssertEqual(store.project?.name, "\(owner)/api")
+            XCTAssertEqual(store.report?.sessions.map { URL(fileURLWithPath: $0.id).lastPathComponent }, ["\(owner).jsonl"])
+        }
+    }
+
+    func testProjectFilterSurvivesRangeDependentDisplayName() async throws {
+        let store = try await sameNamedRepositoryStore()
+        let key = "example.test/recent/api"
+        let share = try XCTUnwrap(store.dashboard.projects.first { $0.projectKey == key })
+        store.toggleProject(ProjectFilter(share))
+        await store.waitForReport()
+        for (range, name) in [(AnalysisRange.seven, "api"), (.thirty, "recent/api")] {
+            store.changeRange(range)
+            await store.waitForReport()
+            XCTAssertEqual(store.project?.name, name)
+            XCTAssertEqual(store.report?.query.project, key)
+            XCTAssertEqual(store.report?.sessions.compactMap(\.projectKey), [key])
+        }
+        store.toggleProject(ProjectFilter(share))
+        await store.waitForReport()
+        XCTAssertNil(store.project)
+        XCTAssertEqual(store.report?.sessions.count, 2)
+    }
+
     func testProjectHoverIgnoresLateExitAndKeepsUnassignedDistinct() {
         var first = UsageSessionSummary()
         first.id = "first"
         first.project = "project"
+        first.projectKey = "org/project"
         var second = UsageSessionSummary()
         second.id = "second"
         let hover = ProjectHover()
         hover.track(first, inside: true)
-        XCTAssertEqual(hover.project, "project")
+        XCTAssertEqual(hover.project, "org/project")
         hover.track(second, inside: true)
         hover.track(first, inside: false)
         XCTAssertEqual(hover.project, "")
@@ -218,6 +282,9 @@ final class UsageAnalysisTests: XCTestCase {
     }
     func testFiltersAndUnpricedFallback() async throws {
         let s = store()
+        s.refresh(debounce: false)
+        await s.waitForReport()
+        let webApp = try XCTUnwrap(s.dashboard.projects.first { $0.projectKey == "example.test/sample/web-app" })
         s.agent = .claude
         s.agent = .cursor
         s.refresh(debounce: false)
@@ -225,7 +292,7 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(s.report?.agents.filter { !$0.models.isEmpty }.map(\.agent), [.cursor])
         XCTAssertEqual(s.metric, .cost)
         XCTAssertEqual(s.effective, .tokens)
-        s.project = "web-app"
+        s.toggleProject(ProjectFilter(webApp))
         s.model = "cursor-auto"
         await s.waitForReport()
         XCTAssertEqual(s.report?.totals.amount.tokens, 0)
