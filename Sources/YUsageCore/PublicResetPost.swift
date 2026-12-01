@@ -99,6 +99,7 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
     public internal(set) var quote: String?
     var approximate: Bool?
     var timeZone: TimeZone?
+    public internal(set) var timeZoneInferred: Bool?
     var aliases: [URL]?
     var curatedID: String?
     public internal(set) var localizedScope: [String: String]?
@@ -184,6 +185,7 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
             if best.deliveryAt == nil {
                 best.deliveryAt = other.deliveryAt
                 best.timeZone = other.timeZone
+                best.timeZoneInferred = other.timeZoneInferred
                 best.approximate = other.approximate
             }
             best.scope = best.scope ?? other.scope
@@ -234,7 +236,8 @@ extension PublicCreditLead {
                   mirrorSignature: try c.decodeIfPresent(String.self, forKey: .mirrorSignature), legacyID: try c.decodeIfPresent(String.self, forKey: .legacyID),
                   agent: agent, category: try c.decodeIfPresent(NoticeCategory.self, forKey: .category) ?? (agent == .antigravity ? .quotaReset : .cardAnnouncement),
                   quote: source == .curated ? quote.map(CuratedResetFeed.cleanText) : quote, approximate: try c.decodeIfPresent(Bool.self, forKey: .approximate),
-                  timeZone: try c.decodeIfPresent(TimeZone.self, forKey: .timeZone), aliases: try c.decodeIfPresent([URL].self, forKey: .aliases),
+                  timeZone: try c.decodeIfPresent(TimeZone.self, forKey: .timeZone), timeZoneInferred: try c.decodeIfPresent(Bool.self, forKey: .timeZoneInferred),
+                  aliases: try c.decodeIfPresent([URL].self, forKey: .aliases),
                   curatedID: try c.decodeIfPresent(String.self, forKey: .curatedID), localizedScope: try c.decodeIfPresent([String: String].self, forKey: .localizedScope),
                   localizedNote: try c.decodeIfPresent([String: String].self, forKey: .localizedNote),
                   localizedRetraction: try c.decodeIfPresent([String: String].self, forKey: .localizedRetraction), calibrated: try c.decodeIfPresent(Bool.self, forKey: .calibrated))
@@ -292,7 +295,7 @@ enum ResetPostParser {
                   let classification = classify(clause: clause, post: post, agent: agent, source: source)
             else { continue }
             let (category, stage, action) = classification
-            let time = stage == .announced ? PublicResetTime.parse(clause, published: published, reported: delivery) : nil
+            let time = stage == .announced ? PublicResetTime.parse(clause, published: published, reported: delivery, inferPacific: category == .quotaReset) : nil
             let scope = agent == .claude && category == .cardAnnouncement ? claudeCard(in: [clause])?.scope :
                 audience(clause: clause, post: post, plans: plans, agent: agent)
             let deadline = /\b(?:use|apply) it(?: any ?time)? (?:before|until|by) ([a-z]+ \d{1,2} at \d{1,2}(?::\d{2})?\s*[ap]m (?:pt|pst|pdt|utc))\b/.ignoresCase()
@@ -310,7 +313,7 @@ enum ResetPostParser {
             return PublicCreditLead(source: source, sourceURL: origin.url, author: origin.author, publishedAt: published,
                 stage: stage, scope: scope, deliveryAt: time?.date, timing: timing, mirrorSignature: signature,
                 legacyID: legacyID, agent: agent, category: category, quote: String(quote.prefix(200)),
-                approximate: time?.approximate, timeZone: time?.zone)
+                approximate: time?.approximate, timeZone: time?.zone, timeZoneInferred: time?.inferredZone == true ? true : nil)
         }
         return nil
     }
@@ -338,7 +341,8 @@ enum ResetPostParser {
         else { return nil }
         guard !clause.matches(#"\b(?:you can|how to|in settings|to reset your)\b"#) else { return nil }
         let subjectless = #"^(?:will|going to) (?:issue a reset|reset (?:the )?(?:gemini |antigravity )?(?:quotas?|usage|(?:rate )?limits?))\b"#
-        let implicitPromise = clause.matches(subjectless)
+        let shortSchedule = clause.matches(#"^reset at \d{1,2}(?::\d{2})?\s*[ap]m(?:\s+(?:pst|pdt|pt|est|edt|et|utc|gmt))?(?:\s+(?:today|tomorrow|tonight))?[.!]?$"#)
+        let implicitPromise = clause.matches(subjectless) || shortSchedule
         let official = clause.matches(#"\b(?:we|global|everyone's|for (?:everyone|all))\b"#) || implicitPromise
         guard official else { return nil }
         // Isolate the main assertion before looking for a completion attached to the reset.

@@ -565,3 +565,8 @@
 "太平洋时间" = "Pacific Time";
 "明天" = "Tomorrow";
 "%@约 %@" = "%@ at about %@";
+
+"（太平洋时间 %@）" = " (Pacific Time %@)";
+" · 太平洋 %@" = " · PT %@";
+"按太平洋时间推测" = "Assumed Pacific Time";
+"%@ · 还有 %@" = "%1$@ · %2$@ left";

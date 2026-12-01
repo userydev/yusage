@@ -4,8 +4,9 @@ struct PublicResetTime {
     let date: Date
     var approximate = false
     var zone: TimeZone?
+    var inferredZone = false
 
-    static func parse(_ clause: String, published: Date, reported: Date? = nil) -> Self? {
+    static func parse(_ clause: String, published: Date, reported: Date? = nil, inferPacific: Bool = true) -> Self? {
         // A later use-by deadline must not hide a clock explicitly attached to the reset.
         let clause = clause.lowercased()
         let deadline = clause.firstMatch(of: /\b(?:within|before|until|by)\b/)
@@ -14,13 +15,21 @@ struct PublicResetTime {
            let count = Int(relative.1), count > 0 {
             return Self(date: published.addingTimeInterval(Double(count * (relative.2.hasPrefix("hour") ? 3600 : 60))))
         }
-        let clock = /(?:(today|tonight|tomorrow|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2})\s*,?\s+)?(?:at\s+)?(?:(around|~)\s*)?\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)(-ish)?\s+(pst|pdt|pt|est|edt|et|utc|gmt)\b(-ish)?/
-        guard let match = phrase.firstMatch(of: clock) else {
-            guard deadline == nil, !phrase.contains(/\d\s*[ap]m\s+[a-z]{2,4}\b/), phrase.contains(/\b(?:tomorrow|today)\b|\bat \d{1,2}/),
+        let clock = /(?:(today|tonight|tomorrow|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2})\s*,?\s+)?(?:at\s+)?(?:(around|~)\s*)?\b(?=\d{1,2}(?::\d{2}|\s*[ap]m))(\d{1,2})(?::(\d{2}))?(?:\s*(am|pm))?(-ish)?\b(?:\s+(pst|pdt|pt|est|edt|et|utc|gmt)\b(-ish)?)?(?:\s+(today|tonight|tomorrow)\b)?/
+        let clocks = phrase.matches(of: clock)
+        let zoned = clocks.first { $0.7 != nil && (inferPacific || $0.5 != nil) }
+        guard let match = zoned ?? (inferPacific ? clocks.first : nil) else {
+            guard !inferPacific, deadline == nil, !phrase.contains(/\d\s*[ap]m\s+[a-z]{2,4}\b/), phrase.contains(/\b(?:tomorrow|today)\b|\bat \d{1,2}/),
                   let reported, reported >= published else { return nil }
             return Self(date: reported)
         }
-        let abbr = String(match.7)
+        let inferred = match.7 == nil
+        if inferred {
+            // Only infer from an unqualified clock, never from an unsupported zone or offset.
+            let tail = phrase[match.range.upperBound...].trimmingCharacters(in: .whitespaces)
+            guard tail.isEmpty || tail.prefixMatch(of: /[.!?,;]|(?:for|and|with|sharp)\b/) != nil else { return nil }
+        }
+        let abbr = match.7.map(String.init) ?? "pt"
         let region = ["pt", "pst", "pdt"].contains(abbr) ? "America/Los_Angeles" : "America/New_York"
         let namedZone = TimeZone(identifier: region)!
         let offsets = ["pst": -8, "pdt": -7, "est": -5, "edt": -4, "gmt": 0, "utc": 0]
@@ -29,7 +38,7 @@ struct PublicResetTime {
         cal.timeZone = zone
         let base = cal.startOfDay(for: published)
         var day = base
-        if let token = match.1 {
+        if let token = match.1 ?? (inferPacific ? match.9 : nil) {
             if token == "tomorrow" {
                 guard let next = cal.date(byAdding: .day, value: 1, to: base) else { return nil }
                 day = next
@@ -50,14 +59,21 @@ struct PublicResetTime {
                 day = explicit
             }
         }
-        guard let hour = Int(match.3), (1...12).contains(hour) else { return nil }
+        guard let hour = Int(match.3) else { return nil }
         let minutes = match.4.flatMap { Int($0) } ?? 0
-        let hours = hour % 12 + (match.5 == "pm" ? 12 : 0)
+        let hours: Int
+        if let meridiem = match.5 {
+            guard (1...12).contains(hour) else { return nil }
+            hours = hour % 12 + (meridiem == "pm" ? 12 : 0)
+        } else {
+            guard inferPacific, match.4 != nil, hour < 24 else { return nil }
+            hours = hour
+        }
         guard minutes < 60, let date = cal.date(bySettingHour: hours, minute: minutes, second: 0, of: day),
               cal.component(.hour, from: date) == hours else { return nil }
         // Compute explicit abbreviations at their fixed offset. Display the regional name only when it agrees.
         let regional = abbr != "utc" && abbr != "gmt" && namedZone.secondsFromGMT(for: date) == zone.secondsFromGMT(for: date)
-        return Self(date: date, approximate: match.2 == "around" || match.2 == "~" || match.6 != nil || match.8 != nil,
-                    zone: regional ? namedZone : zone)
+        return Self(date: date, approximate: inferred || match.2 == "around" || match.2 == "~" || match.6 != nil || match.8 != nil,
+                    zone: regional ? namedZone : zone, inferredZone: inferred)
     }
 }
