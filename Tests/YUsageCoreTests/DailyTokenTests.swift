@@ -437,3 +437,139 @@ extension DailyTokenTests {
         XCTAssertEqual(after.days["2024-05-05"]?[.codex], 18)
     }
 }
+
+extension DailyTokenTests {
+    func testKimiAppendNormalizesClockUnitsSkipsBadRecordsAndAdvancesCheckpoint() async throws {
+        let home = try folder(), directory = home.appending(path: "index")
+        let seconds = Int64(try XCTUnwrap(isoDate(stamp(10))).timeIntervalSince1970)
+        func row(_ id: String, _ timestamp: Int64) -> String {
+            #"{"timestamp":\#(timestamp),"message":{"type":"StatusUpdate","payload":{"message_id":"\#(id)","token_usage":{"output":7}}}}"# + "\n"
+        }
+        let log = try write(row("seconds", seconds), in: home, at: ".kimi/sessions/s/wire.jsonl")
+        let index = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        try append(row("milliseconds", (seconds + 900) * 1_000) + row("bad", .max)
+                   + row("microseconds", (seconds + 1800) * 1_000_000), to: log)
+        let imported = try await index.refresh { _ in }
+        XCTAssertEqual(imported.unreadable, 1)
+        XCTAssertEqual(imported.days, ["2024-05-10": [.kimi: 21]])
+        let repeated = try await index.refresh { _ in }
+        XCTAssertEqual(repeated.unreadable, 0)
+        XCTAssertEqual(repeated.days, imported.days)
+        let db = try SQL(directory.appending(path: "daily-tokens.sqlite"))
+        try db.run("SELECT count(*),min(first),max(last) FROM request_spans") {
+            XCTAssertEqual(sqlite3_column_int($0, 0), 3)
+            XCTAssertEqual(sqlite3_column_int64($0, 1), seconds)
+            XCTAssertEqual(sqlite3_column_int64($0, 2), seconds + 1800)
+        }
+        try db.run("SELECT offset,size FROM sources") { XCTAssertEqual(sqlite3_column_int64($0, 0), sqlite3_column_int64($0, 1)) }
+        for invalid in [Double.infinity, -.infinity, Double.greatestFiniteMagnitude, Double(seconds) * 1_000_000] {
+            XCTAssertThrowsError(try SQL.spanRange(at: invalid))
+        }
+    }
+
+    func testStoredInvalidClockIsRepairedWithoutSourceFile() async throws {
+        let home = try folder(), directory = home.appending(path: "index")
+        let file = try write(response("recover", day: 10, tokens: 11) + response("invalid", day: 11, tokens: 7),
+                             in: home, at: ".codex/sessions/rollout-v7.jsonl")
+        let index = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        let db = try SQL(directory.appending(path: "daily-tokens.sqlite"), write: true)
+        try db.run("UPDATE samples SET stamp=CASE WHEN key='recover' THEN stamp*1000000 ELSE 1e100 END")
+        try db.run("UPDATE requests SET stamp=(SELECT stamp FROM samples WHERE key=requests.key)")
+        try db.run("UPDATE sources SET end=1e100,metadata=json_set(metadata,'$.end',1e100)")
+        try db.run("PRAGMA user_version=7")
+        try FileManager.default.removeItem(at: file)
+        let repaired = try await index.refresh { _ in }
+        XCTAssertEqual(repaired.unreadable, 1)
+        XCTAssertEqual(repaired.days, ["2024-05-10": [.codex: 11]])
+        try db.run("SELECT end,request_end,json_extract(metadata,'$.end') FROM sources") {
+            let stamp = try XCTUnwrap(isoDate(self.stamp(10))).timeIntervalSince1970
+            for column: Int32 in 0...2 { XCTAssertEqual(sqlite3_column_double($0, column), stamp) }
+        }
+    }
+
+    func testLockedSourceKeepsPendingDetailsUntilRetry() async throws {
+        let home = try folder(), directory = home.appending(path: "index")
+        let file = try write("", in: home, at: ".local/share/opencode/opencode.db")
+        let source = try SQL(file, write: true)
+        try source.run("CREATE TABLE message(id TEXT,time_created INTEGER,data TEXT)")
+        let data = #"{"role":"assistant","modelID":"known","tokens":{"input":5,"output":2}}"#
+        try source.run("INSERT INTO message VALUES('original',unixepoch(?)*1000,?)", [.text(stamp(10)), .text(data)])
+        let index = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        let original = try await index.refresh { _ in }
+        let db = try SQL(directory.appending(path: "daily-tokens.sqlite"), write: true)
+        try db.run("UPDATE sources SET size=?", [.integer(TokenReread.details)])
+        try source.run("BEGIN EXCLUSIVE")
+        defer { try? source.run("ROLLBACK") }
+        try source.run("INSERT INTO message VALUES('appended',unixepoch(?)*1000000,?)", [.text(stamp(10)), .text(data)])
+        let locked = try await index.refresh { _ in }
+        XCTAssertEqual(locked.unreadable, 1)
+        XCTAssertEqual(locked.days, original.days)
+        try db.run("SELECT size,model,input,output,detailed FROM sources JOIN sample_details ON file_id=id") {
+            XCTAssertEqual(sqlite3_column_int64($0, 0), TokenReread.details)
+            XCTAssertEqual(SQL.text($0, 1), "known")
+            XCTAssertEqual(sqlite3_column_int($0, 2), 5)
+            XCTAssertEqual(sqlite3_column_int($0, 3), 2)
+            XCTAssertEqual(sqlite3_column_int($0, 4), 1)
+        }
+        try source.run("COMMIT")
+        let retry = try await index.refresh { _ in }
+        XCTAssertEqual(retry.unreadable, 0)
+        XCTAssertEqual(retry.days, ["2024-05-10": [.opencode: 14]])
+        try db.run("SELECT min(size),count(*),sum(detailed) FROM sources JOIN sample_details ON id=file_id") {
+            XCTAssertGreaterThan(sqlite3_column_int64($0, 0), 0)
+            XCTAssertEqual(sqlite3_column_int($0, 1), 2)
+            XCTAssertEqual(sqlite3_column_int($0, 2), 2)
+        }
+    }
+
+    func testPartialJSONTailPreservesDetailsUntilCorruptionIsConfirmed() async throws {
+        let home = try folder(), directory = home.appending(path: "index")
+        let record = #"{"type":"assistant","timestamp":"2024-05-10T12:00:00Z","message":{"id":"m","model":"known","usage":{"input_tokens":5,"output_tokens":2}}}"#
+        let url = try write(record, in: home, at: ".claude/projects/demo/session.jsonl")
+        let index = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        let original = try await index.refresh { _ in }
+        let db = try SQL(directory.appending(path: "daily-tokens.sqlite"), write: true)
+        try db.run("UPDATE sources SET size=?", [.integer(TokenReread.details)])
+        try Data("{broken".utf8).write(to: url)
+        let partial = try await index.refresh { _ in }
+        XCTAssertEqual(partial.unreadable, 1)
+        XCTAssertEqual(partial.days, original.days)
+        try db.run("SELECT count(*) FROM requests JOIN sources ON file_id=id WHERE size=? AND detailed AND model='known'",
+                   [.integer(TokenReread.details)]) { XCTAssertEqual(sqlite3_column_int($0, 0), 1) }
+        try append("\n", to: url)
+        let damaged = try await index.refresh { _ in }
+        XCTAssertEqual(damaged.unreadable, 1)
+        XCTAssertEqual(damaged.days, original.days)
+        try db.run("SELECT count(*) FROM requests JOIN sources ON file_id=id WHERE size=? AND detailed=0",
+                   [.integer(TokenReread.totals)]) { XCTAssertEqual(sqlite3_column_int($0, 0), 1) }
+    }
+
+    func testCancelledLogReadAndValidationKeepPendingDetails() async throws {
+        let home = try folder(), directory = home.appending(path: "index")
+        let line = #"{"type":"assistant","timestamp":"2024-05-10T12:00:00Z","message":{"id":"m","model":"known","usage":{"input_tokens":5,"output_tokens":2}}}"# + "\n"
+        let url = try write(line, in: home, at: ".claude/projects/demo/session.jsonl")
+        let file = try XCTUnwrap(TokenFile.inspect(url, input: .claude, database: false))
+        let index = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        let db = try SQL(directory.appending(path: "daily-tokens.sqlite"), write: true)
+        try db.run("UPDATE sources SET size=?", [.integer(TokenReread.details)])
+        try await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            let parser = TokenLogParser(file: file, legacyTotal: 0)
+            XCTAssertThrowsError(try parser.read(file, startingAt: 0)) { XCTAssertTrue($0 is CancellationError) }
+            XCTAssertThrowsError(try TokenLogParser.validJSONLines(file)) { XCTAssertTrue($0 is CancellationError) }
+        }.value
+        let pass = Task {
+            try await index.refresh { _ in withUnsafeCurrentTask { $0?.cancel() } }
+        }
+        do { _ = try await pass.value; XCTFail("Refresh should throw on cancellation") }
+        catch is CancellationError {}
+        try db.run("SELECT count(*) FROM sources JOIN requests ON file_id=id WHERE size=? AND detailed AND model='known'",
+                   [.integer(TokenReread.details)]) { XCTAssertEqual(sqlite3_column_int($0, 0), 1) }
+        let retry = try await index.refresh { _ in }
+        XCTAssertEqual(retry.unreadable, 0)
+        try db.run("SELECT count(*) FROM sources WHERE size>=0") { XCTAssertEqual(sqlite3_column_int($0, 0), 1) }
+    }
+}

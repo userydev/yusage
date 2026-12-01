@@ -46,9 +46,11 @@ public struct QuotaCycleSummary: Equatable, Sendable {
         // Its start and highest reading can therefore be in different entries for the same reset.
         var windows: [QuotaCycleRecord] = []
         for c in entries.sorted(by: { $0.end < $1.end }) {
-            if var last = windows.last, c.end.timeIntervalSince(last.end) <= 120 {
+            if var last = windows.last, c.end.timeIntervalSince(last.end) <= 120,
+               !(last.hasProviderStart == true && c.hasProviderStart == true && last.start != c.start) {
                 last.end = c.end
-                last.start = [last.start, c.start].compactMap { $0 }.min()
+                if c.hasProviderStart == true { last.start = c.start; last.hasProviderStart = true }
+                else if last.hasProviderStart != true { last.start = [last.start, c.start].compactMap { $0 }.min() }
                 last.reachedLimitAt = [last.reachedLimitAt, c.reachedLimitAt].compactMap { $0 }.min()
                 last.peakUsedPercent = max(last.peakUsedPercent, c.peakUsedPercent)
                 last.current = last.current || c.current

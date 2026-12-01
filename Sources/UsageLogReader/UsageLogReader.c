@@ -1,5 +1,7 @@
 #include "UsageLogReader.h"
 #include <zstd.h>
+#include <zstd_errors.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +34,7 @@ struct Lines {
     uint8_t *pending;
     size_t used, capacity;
     int skipping;
+    YUReadStatus failure;
     int64_t offset, complete;
     YULogFormat format;
     void *context;
@@ -42,15 +45,23 @@ struct Lines {
     int64_t last_offset;
 };
 
+static int dispatch(struct Lines *s, const uint8_t *line, size_t len) {
+    if (s->boundaries_only || !relevant(s->format, line, len)) return 1;
+    int status = s->callback(s->context, line, len);
+    if (status > 0) return 1;
+    s->failure = status < 0 ? YUReadCancelled : YUReadCorrupt;
+    return 0;
+}
+
 // Decode envelope times only at file boundaries. Even a final attachment, tool result
 // or completion event can extend the session beyond the last billable request.
 static int visit(struct Lines *s, const uint8_t *line, size_t len) {
     if ((s->format == YUCodexLog || s->format == YUClaudeLog) && contains(line, len, "\"timestamp\"")) {
         if (s->boundaries_only || !s->last_size) {
             int status = s->boundary(s->context, line, len);
-            if (status < 0) return 0;
+            if (status < 0) { s->failure = YUReadCancelled; return 0; }
             if (s->boundaries_only) return 1;
-            if (!status) return !relevant(s->format, line, len) || s->callback(s->context, line, len);
+            if (!status) return dispatch(s, line, len);
         }
         if (s->compressed) {
             if (len > s->last_capacity) {
@@ -65,7 +76,7 @@ static int visit(struct Lines *s, const uint8_t *line, size_t len) {
         }
         s->last_size = len;
     }
-    return s->boundaries_only || !relevant(s->format, line, len) || s->callback(s->context, line, len);
+    return dispatch(s, line, len);
 }
 
 static int accept(struct Lines *s, const uint8_t *bytes, size_t count) {
@@ -104,13 +115,13 @@ static int accept(struct Lines *s, const uint8_t *bytes, size_t count) {
     return 1;
 }
 
-static int read_pass(const char *path, int compressed, int64_t start, YULogFormat format,
+static YUReadStatus read_pass(const char *path, int compressed, int64_t start, YULogFormat format,
                   void *context, YUUsageLine on_line, YUUsageLine on_boundary, int64_t *consumed, int boundaries_only) {
     FILE *f = fopen(path, "rb");
-    if (!f) return 0;
+    if (!f) return errno == ENOENT || errno == ENOTDIR ? YUReadMissing : YUReadUnavailable;
     uint8_t *input = malloc(CHUNK), *output = compressed ? malloc(CHUNK) : NULL;
     ZSTD_DCtx *decoder = compressed ? ZSTD_createDCtx() : NULL;
-    struct Lines lines = {.offset = start, .complete = start, .format = format, .context = context, .callback = on_line, .boundary = on_boundary, .compressed = compressed, .boundaries_only = boundaries_only};
+    struct Lines lines = {.failure = YUReadUnavailable, .offset = start, .complete = start, .format = format, .context = context, .callback = on_line, .boundary = on_boundary, .compressed = compressed, .boundaries_only = boundaries_only};
     int ok = input && (!compressed || (output && decoder && start == 0)) && fseeko(f, start, SEEK_SET) == 0;
     size_t read, frameRemaining = 0;
     while (ok && (read = fread(input, 1, CHUNK, f)) != 0) {
@@ -120,12 +131,23 @@ static int read_pass(const char *path, int compressed, int64_t start, YULogForma
         do {
             ZSTD_outBuffer out = {output, CHUNK, 0};
             frameRemaining = ZSTD_decompressStream(decoder, &out, &in);
-            ok = !ZSTD_isError(frameRemaining) && accept(&lines, output, out.pos);
+            if (ZSTD_isError(frameRemaining)) {
+                ZSTD_ErrorCode code = ZSTD_getErrorCode(frameRemaining);
+                if (code == ZSTD_error_prefix_unknown || code == ZSTD_error_corruption_detected ||
+                    code == ZSTD_error_checksum_wrong || code == ZSTD_error_literals_headerWrong) lines.failure = YUReadCorrupt;
+                ok = 0;
+            } else { ok = accept(&lines, output, out.pos); }
             outputFull = out.pos == out.size && frameRemaining != 0;
         } while (ok && (in.pos < in.size || outputFull));
     }
+    if (ok && !ferror(f) && frameRemaining != 0) lines.failure = YUReadCorrupt;
     ok = ok && !ferror(f) && frameRemaining == 0;
-    if (ok && !lines.skipping && lines.used) ok = visit(&lines, lines.pending, lines.used);
+    if (ok && !lines.skipping && lines.used) {
+        ok = visit(&lines, lines.pending, lines.used);
+        // An open JSONL writer may not have finished the final record yet.
+        if (!ok && format == YUValidateJSONLines && lines.failure == YUReadCorrupt && !compressed)
+            lines.failure = YUReadUnavailable;
+    }
     if (ok && lines.last_size && !compressed) {
         lines.last = malloc(lines.last_size);
         ok = lines.last && fseeko(f, lines.last_offset, SEEK_SET) == 0 &&
@@ -134,6 +156,7 @@ static int read_pass(const char *path, int compressed, int64_t start, YULogForma
     int retry = 0;
     if (ok && lines.last_size) {
         int status = on_boundary(context, lines.last, lines.last_size);
+        if (status < 0) lines.failure = YUReadCancelled;
         ok = status >= 0;
         retry = status == 0;
     }
@@ -148,10 +171,10 @@ static int read_pass(const char *path, int compressed, int64_t start, YULogForma
         int64_t ignored;
         return read_pass(path, compressed, start, format, context, on_line, on_boundary, &ignored, 1);
     }
-    return ok;
+    return ok ? YUReadOK : lines.failure;
 }
 
-int yu_read_usage(const char *path, int compressed, int64_t start, YULogFormat format,
+YUReadStatus yu_read_usage(const char *path, int compressed, int64_t start, YULogFormat format,
                   void *context, YUUsageLine on_line, YUUsageLine on_boundary, int64_t *consumed) {
     return read_pass(path, compressed, start, format, context, on_line, on_boundary, consumed, 0);
 }
