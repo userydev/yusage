@@ -25,8 +25,8 @@ struct UsageCalendarPanel: View {
         self.snapshotWidth = snapshotWidth
         self.fixedNow = fixedNow
         self.fixtureAgents = fixtureAgents
-        _analysis = StateObject(wrappedValue: analysis ?? UsageAnalysisStore(provider: makeUsageAnalysisProvider(),
-            insights: UsageAnalysisFixtureProvider.insights, threshold: store.settings.longContextThreshold))
+        _analysis = StateObject(wrappedValue: analysis ?? UsageAnalysisStore(provider: tokens.makeUsageAnalysisProvider(),
+            insights: UsageInsights.make(report:metric:cycles:now:), threshold: store.settings.longContextThreshold))
         _selected = State(initialValue: fixedNow ?? .now)
         _range = State(initialValue: UsageCalendarRange(anchoredOn: fixedNow ?? .now))
     }
@@ -324,6 +324,37 @@ struct UsageCalendarPanel: View {
         .font(.caption).foregroundStyle(.secondary)
     }
 
+    private struct ResetGroup: Hashable {
+        let agent: Agent
+        let period: QuotaPeriod
+        let group: String?
+
+        init(_ reset: CalendarReset) {
+            agent = reset.agent
+            period = reset.period
+            group = reset.group
+        }
+    }
+
+    private func resetDetails(_ group: ResetGroup, records: [CalendarReset]) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            AgentMark(agent: group.agent).foregroundStyle(Color(nsColor: group.agent.ink(dark: dark)))
+                .frame(width: 14, height: 14)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(group.agent.name + " · " + locale.period(group.period)).font(.system(size: 12, weight: .medium))
+                if let name = group.group { Text(locale.group(name)).font(.caption).foregroundStyle(.secondary) }
+                ForEach([CalendarReset.Status.confirmed, .awaiting, .scheduled], id: \.self) { status in
+                    let times = records.filter { $0.status == status }.map { PanelDate.clock.string(from: $0.time) }
+                    if !times.isEmpty {
+                        let key = status == .confirmed ? "已确认 %@" : status == .scheduled ? "预计 %@" : "待确认 %@"
+                        Text(locale.text(key, locale.list(times))).font(.caption).monospacedDigit()
+                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
     private func dayDetails(_ events: CalendarDayEvents, cardWidth: CGFloat, now: Date) -> some View {
         let compact = cardWidth < 600
         let key = range.key(selected)
@@ -345,19 +376,24 @@ struct UsageCalendarPanel: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
+        let resets = Dictionary(grouping: events.resets, by: ResetGroup.init)
+        // The ledger returns chronological events. Keep the order of first appearance.
+        var seen = Set<ResetGroup>()
+        let groups = events.resets.map(ResetGroup.init).filter { seen.insert($0).inserted }
+        let eventWidth: CGFloat = events.resets.count > 2 ? 194 : 150
+        let eventColumns = compact && groups.count > 1 ? max(1, Int((cardWidth + 16) / 202)) : 1
         let eventList = VStack(alignment: .leading, spacing: 5) {
             if !events.resets.isEmpty {
                 Text(locale.text("额度重置")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ForEach(events.resets, id: \.self) { reset in
-                    HStack(alignment: .top, spacing: 6) {
-                        AgentMark(agent: reset.agent).foregroundStyle(Color(nsColor: reset.agent.ink(dark: dark)))
-                            .frame(width: 14, height: 14)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(reset.agent.name + " · " + locale.period(reset.period)).font(.system(size: 12, weight: .medium))
-                            if let group = reset.group { Text(locale.group(group)).font(.caption).foregroundStyle(.secondary) }
-                            let status = reset.status == .confirmed ? "已确认 %@" : reset.status == .scheduled ? "预计 %@" : "待确认 %@"
-                            Text(locale.text(status, PanelDate.clock.string(from: reset.time)))
-                                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
+                    ForEach(0..<((groups.count + eventColumns - 1) / eventColumns), id: \.self) { row in
+                        GridRow {
+                            ForEach(0..<eventColumns, id: \.self) { column in
+                                let i = row * eventColumns + column
+                                if groups.indices.contains(i) {
+                                    resetDetails(groups[i], records: resets[groups[i]] ?? [])
+                                }
+                            }
                         }
                     }
                 }
@@ -410,10 +446,10 @@ struct UsageCalendarPanel: View {
         let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
         return layout {
             summary.frame(width: compact ? nil : 150, alignment: .leading)
-            let agentWidth = compact ? cardWidth : cardWidth - 168 - (hasEvents ? 168 : 0)
+            let agentWidth = compact ? cardWidth : cardWidth - 168 - (hasEvents ? eventWidth + 18 : 0)
             let columns = max(1, min(sorted.count, Int((agentWidth + 18) / 168)))
             agentList(columns).frame(maxWidth: .infinity, alignment: .leading)
-            if hasEvents { eventList.frame(width: compact ? nil : 150, alignment: .leading) }
+            if hasEvents { eventList.frame(width: compact ? nil : eventWidth, alignment: .leading) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 

@@ -9,18 +9,34 @@ enum AnalysisFormat {
         return "$" + value.formatted(.number.precision(.fractionLength(digits)).locale(locale.foundation))
     }
     static func percent(_ value: Double, _ total: Double) -> String {
-        String(Int((total > 0 ? 100 * value / total : 0).rounded())) + "%"
+        let share = total > 0 ? 100 * value / total : 0
+        if share > 0 && share < 0.5 { return "<1%" }
+        return String(Int(share.rounded())) + "%"
     }
     static func precisePercent(_ value: Double, _ total: Double, locale: AppLocale) -> String {
         let share = total > 0 ? 100 * value / total : 0
         return share.formatted(.number.precision(.fractionLength(1)).locale(locale.foundation)) + "%"
     }
     static func duration(_ seconds: TimeInterval, locale: AppLocale) -> String {
+        if seconds == 0 { return locale.text("%lld 分钟", 0) }
         if seconds < 3600 { return locale.text("%lld 分钟", max(1, Int((seconds / 60).rounded()))) }
         let days = seconds >= 86_400
         let n = (seconds / (days ? 86_400 : 3600)).formatted(.number.precision(.fractionLength(0...1)).locale(locale.foundation))
+        if n == "1" { return locale.text(days ? "1 天" : "1 小时") }
         return locale.text(days ? "%@ 天" : "%@ 小时", n)
     }
+    static func tokenHelp(_ description: String, missingDetails: Int, locale: AppLocale) -> String {
+        guard missingDetails > 0 else { return description }
+        return description + "\n" + locale.text("%lld 次请求没有分项明细，按未缓存输入算", missingDetails)
+    }
+
+    static func sessionDuration(_ session: UsageSessionSummary, locale: AppLocale) -> String {
+        let active = duration(session.activeDuration, locale: locale)
+        let elapsed = session.end.timeIntervalSince(session.start)
+        guard elapsed > 86_400 else { return active }
+        return locale.text("%@（跨 %lld 天）", active, Int(ceil(elapsed / 86_400)))
+    }
+
     static func comparison(_ r: UsageAnalysisReport, current: Double, prior: Double?, cost: Bool, label: String, locale: AppLocale) -> String {
         guard let previous = r.query.previous else { return "" }
         if !r.indexing.isEmpty { return locale.text("读完后显示对比") }
@@ -49,6 +65,7 @@ extension UsageDashboard {
                             t.amount.tokens == 0 ? locale.text("缓存读取 —") : locale.text("缓存读取占 %@", AnalysisFormat.precisePercent(Double(t.tokenTypes.cacheRead.tokens), Double(t.amount.tokens), locale: locale)),
                             t.longContextSessions > 0 ? locale.text("%lld 个上下文超过 %@", t.longContextSessions, limit) : locale.text("没有超过 %@ 的会话", limit),
                             locale.text("每次请求平均带的上下文")]
+        let tokenHelp = AnalysisFormat.tokenHelp(explanations[1], missingDetails: t.requestsWithoutDetails, locale: locale)
         let cols = narrow ? 2 : 4
         return Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 12) {
             ForEach(0..<(4/cols), id: \.self) { row in
@@ -76,7 +93,7 @@ extension UsageDashboard {
                         .padding(.leading, col == 0 ? 0 : 12).padding(.trailing, col == cols-1 ? 0 : 12)
                         .frame(width: width/CGFloat(cols), alignment: .leading)
                         .overlay(alignment: .leading) { if col != 0 { Rectangle().fill(.separator).frame(width: 1) } }
-                        .help(i == 0 ? locale.text("没有标价的模型不计入") : i == 3 ? locale.text("每次请求发给模型的上下文长度，按请求次数平均") : explanations[i])
+                        .help(i == 0 ? locale.text("没有标价的模型不计入") : i == 3 ? locale.text("每次请求发给模型的上下文长度，按请求次数平均") : i == 1 ? tokenHelp : explanations[i])
                     }
                 }
             }
@@ -108,29 +125,30 @@ extension UsageDashboard {
         let perform: () -> Void
         func estimate(_ a: UsageAmount) -> String { locale.text(metric == .cost ? "折算约 %@" : "%@ Token", amount(a.value(metric))) }
         switch insight.kind {
-        case let .longContext(share, a, n):
+        case let .longContext(share, a, _):
             title = locale.text(metric == .cost ? "%@ 的费用来自上下文超过 %@ 的请求" : "%@ 的 Token 来自上下文超过 %@ 的请求", pct(share), limit)
             body = locale.text("上下文越长，每次请求要重读的内容越多，越往后越贵。涨到 %@ 左右时让 agent 压缩上下文（Claude Code、Codex 里是 /compact），或者把进度写进文档后开新会话。", limit)
-            foot = estimate(a); action = locale.text("看 %lld 个会话 ›", n); perform = { jump(.longContext) }
+            foot = estimate(a); action = locale.text("看 %lld 个会话 ›", analysis.sessionCount(for: .longContext)); perform = { jump(.longContext) }
             icon = "exclamationmark.triangle"; ink = shade(.longContext)
         case let .contextUnderControl(share):
             title = locale.text("上下文控制得不错")
             body = locale.text(metric == .cost ? "只有 %@ 的费用来自上下文超过 %@ 的请求。" : "只有 %@ 的 Token 来自上下文超过 %@ 的请求。", pct(share), limit)
             foot = ""; action = ""; perform = {}; icon = "checkmark.circle"; ink = .green
-        case let .subagents(share, a, n, median, short):
+        case let .subagents(share, a, _, median, short):
             title = locale.text("子代理占 %@", pct(share))
             body = locale.text("每个子代理开局就要读约 %@ 上下文（本机中位数）。几次请求就结束的小活不值得单开；主会话已经很长时，交给子代理反而更省。", context(Double(median)))
             foot = short > 0 ? locale.text("其中 %lld 个不到 15 次请求就结束", short) : estimate(a)
-            action = locale.text("看 %lld 个子代理 ›", n); perform = { jump(.subagent) }
+            action = locale.text("看 %lld 个子代理 ›", analysis.sessionCount(for: .subagent)); perform = { jump(.subagent) }
             icon = "arrow.triangle.branch"; ink = shade(.subagent)
-        case let .cacheRebuilds(n, share, a, sessions):
+        case let .cacheRebuilds(n, share, a, _):
             title = locale.text(metric == .cost ? "缓存重建 %lld 次，占费用 %@" : "缓存重建 %lld 次，占 Token %@", n, pct(share))
             body = locale.text("停下一阵再接着用（Claude Code 默认 5 分钟），缓存就过期了，整段上下文要重新写入；中途换模型也一样。要离开较久，先把进度写下来，回来开新会话。")
-            foot = estimate(a); action = locale.text("看 %lld 个会话 ›", sessions); perform = { jump(.cacheRebuild) }
+            foot = estimate(a); action = locale.text("看 %lld 个会话 ›", analysis.sessionCount(for: .cacheRebuild)); perform = { jump(.cacheRebuild) }
             icon = "arrow.clockwise"; ink = shade(.cacheRebuild)
         case let .longestSession(s):
-            title = locale.text("最长的会话开了 %@", duration(s.end.timeIntervalSince(s.start)))
-            body = locale.text("「%@」%@ 开始，%lld 次请求，平均上下文 %@。换了任务就开新会话，上下文从头算。", sessionTitle(s), stamp(s.start), s.requests, context(s.averageContext))
+            let active = duration(s.activeDuration)
+            title = locale.text("用时最长的会话：累计 %@", active)
+            body = locale.text("「%@」从 %@ 开始，累计用了 %@（不算停下超过 30 分钟的时间），%lld 次请求，平均上下文 %@。换了任务就开新会话，上下文从头算。", sessionTitle(s), stamp(s.start), active, s.requests, context(s.averageContext))
             foot = estimate(s.amount); action = locale.text("打开这个会话 ›")
             perform = { analysis.openSession(s.id); scroll(.row(s.id)) }; icon = "clock"; ink = .accentColor
         case let .quotaTight(agent, period, n, hits, wait, spare, peak):

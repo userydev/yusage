@@ -255,7 +255,7 @@
 "7 天" = "7 days";
 "Agent 和模型" = "Agents and models";
 "codex exec 发起的脚本任务，" = "Script started by codex exec. ";
-"「%@」%@ 开始，%lld 次请求，平均上下文 %@。换了任务就开新会话，上下文从头算。" = "“%@” started %@, with %lld requests averaging %@ context. Start a new session when you switch tasks to reset the context.";
+"「%@」从 %@ 开始，累计用了 %@（不算停下超过 30 分钟的时间），%lld 次请求，平均上下文 %@。换了任务就开新会话，上下文从头算。" = "“%@” started %@ and was active for %@, excluding gaps longer than 30 minutes. Its %lld requests averaged %@ context. Start a new session when you switch tasks to reset the context.";
 "一年" = "Year";
 "上一周" = "last week";
 "上一段" = "Previous period";
@@ -297,7 +297,7 @@
 "前 7 天" = "prior 7 days";
 "占本会话 %@" = "%@ of session";
 "压缩" = "Compaction";
-"压缩 %lld 次" = "%lld compactions";
+"压缩 %lld 次" = "Compactions: %lld";
 "反映各家额度消耗的相对轻重，不是实际账单" = "Relative quota consumption at API prices, not an actual bill";
 "发现与建议" = "Findings and suggestions";
 "发请求时上下文已超过 %@" = "Context already exceeded %@ at request time";
@@ -353,7 +353,7 @@
 "暂时无法读取会话日志" = "Session log unavailable";
 "最忙 %@%lld–%lld 点" = "Busiest %@%lld:00–%lld:00";
 "最近 8 个周期，虚线是上限，红色是用满" = "Last 8 cycles. Dashes mark the limit, red means full.";
-"最长的会话开了 %@" = "The longest session ran for %@";
+"用时最长的会话：累计 %@" = "Longest session by active time: %@";
 "未关联项目" = "Unassigned";
 "未缓存输入" = "Uncached input";
 "本周期进行中" = "Current cycle";
@@ -364,7 +364,7 @@
 "横轴会话时长，纵轴平均上下文，圆越大 Token 越多" = "Duration on x, average context on y. Larger bubbles mean more tokens.";
 "横轴会话时长，纵轴平均上下文，圆越大折算费用越高" = "Duration on x, average context on y. Larger bubbles mean higher estimated cost.";
 "横轴按请求顺序：%@ – %@" = "Request order: %@ – %@";
-"正在积累每个额度周期的用量记录。" = "Collecting quota cycle usage.";
+"从今天开始记录每个额度周期最高用到多少、有没有用满。" = "Starting today, YUsage records peak usage and limit hits for each quota cycle.";
 "正在读取会话日志…" = "Reading session log…";
 "正在读取本机日志，%@ 读完后数字会更新" = "Reading local logs. Figures will update when %@ finish indexing.";
 "正在读取本机日志，读完后再给建议，现在的数字还不全。" = "Reading local logs. Suggestions will appear once indexing finishes.";
@@ -455,3 +455,7 @@
 "点一类筛选下面的会话" = "Select a cause to filter the sessions below";
 "%lld 点" = "%lld:00";
 "缓存读取 —" = "Cache reads —";
+"%@（跨 %lld 天）" = "%@ (spanning %lld days)";
+"%lld 次请求没有分项明细，按未缓存输入算" = "Requests without a breakdown are counted as uncached input (%lld).";
+"实际用时 %@" = "Active for %@";
+"未记录模型" = "Model not recorded";

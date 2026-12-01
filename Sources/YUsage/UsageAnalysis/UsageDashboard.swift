@@ -103,7 +103,7 @@ struct UsageDashboard: View {
                 if self.metric == .cost { note(locale.text("费用按 API 标价折算")).help(locale.text("反映各家额度消耗的相对轻重，不是实际账单")) }
                 if analysis.drill != nil { link(locale.text("返回一年"), analysis.returnToYear) }
                 if let a = analysis.agent { chip(locale.text("只看 %@", a.name)) { analysis.agent = nil } }
-                if let m = analysis.model { chip(locale.text("模型 %@", m)) { analysis.model = nil } }
+                if let m = analysis.model { chip(locale.text("模型 %@", modelName(m))) { analysis.model = nil } }
                 if let p = analysis.project { chip(locale.text("项目 %@", projectName(p))) { analysis.project = nil } }
             }
         }
@@ -130,8 +130,16 @@ struct UsageDashboard: View {
     func amount(_ value: Double, as m: UsageMetric? = nil) -> String { AnalysisFormat.amount(value, metric: m ?? metric, locale: locale) }
     func pct(_ part: Double, _ total: Double = 1) -> String { AnalysisFormat.percent(part, total) }
     func duration(_ s: TimeInterval) -> String { AnalysisFormat.duration(s, locale: locale) }
+    func modelName(_ model: String?) -> String {
+        guard let name = model?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+            return locale.text("未记录模型")
+        }
+        return name
+    }
     func projectName(_ p: String?) -> String { (p ?? "").isEmpty ? locale.text("未关联项目") : p! }
-    func sessionTitle(_ s: UsageSessionSummary) -> String { s.title ?? (projectName(s.project) + " · " + stamp(s.start)) }
+    func sessionTitle(_ s: UsageSessionSummary) -> String {
+        s.dashboardTitle ?? (projectName(s.project) + " · " + stamp(s.start))
+    }
     func color(_ agent: Agent) -> Color { Color(nsColor: agent.ink(dark: scheme == .dark)) }
     func mark(_ agent: Agent) -> some View { AgentMark(agent: agent).foregroundStyle(color(agent)).frame(width: 13, height: 13) }
     func shade(_ cause: UsageCause) -> Color {
@@ -215,3 +223,9 @@ struct AnalysisFlow: Layout {
     }
 }
 
+extension UsageSessionSummary {
+    var dashboardTitle: String? {
+        guard let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
+        return title
+    }
+}

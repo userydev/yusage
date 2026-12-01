@@ -1,7 +1,7 @@
 import Foundation
 import YUsageCore
 
-/// Synthetic records for the dashboard until the index-backed provider is integrated.
+/// Deterministic sample records for dashboard tests and screenshots.
 actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
     enum State { case normal, indexing, fewDays, noQuota, empty, failed }
     let state: State
@@ -58,6 +58,7 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
             s.requests = featured ? 365 : max(3, Int(pow(random(), 2) * (s.kind == .script ? 100 : s.kind == .subagent ? 250 : 370)))
             let seconds = featured ? 100_800.0 : Double(s.requests) * (s.kind == .main ? 30 + 650 * pow(random(), 3) : 5 + 24 * random())
             s.end = min(now, s.start.addingTimeInterval(seconds))
+            s.activeDuration = s.end.timeIntervalSince(s.start)
             s.compactions = compacts
             s.cacheRebuilds = s.kind == .main ? Int(seconds / 12_000) : 0
             s.subagentsSpawned = agent == .claude && s.kind == .main ? Int(Double(s.requests) / 165) : 0
@@ -241,40 +242,7 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
         }
         return result
     }
-    nonisolated static func insights(_ r: UsageAnalysisReport, _ metric: UsageMetric, _ cycles: [QuotaCycleRecord], _ now: Date) -> [UsageInsight] {
-        let total = r.totals.amount.value(metric)
-        guard total > 0, r.indexing.isEmpty else { return [] }
-        var cards: [UsageInsight] = []
-        for c in [UsageCause.longContext, .cacheRebuild, .subagent] {
-            let amount = r.causes[c] ?? UsageAmount(), v = amount.value(metric), share = v / total
-            let rows = r.sessions.filter { ($0.byCause[c]?.value(metric) ?? 0) > 0 }
-            let kind: UsageInsight.Kind
-            switch c {
-            case .longContext: kind = share >= 0.15 ? .longContext(share: share, amount: amount, sessions: rows.count) : .contextUnderControl(share: share)
-            case .cacheRebuild:
-                let count = rows.reduce(0) { $0 + $1.cacheRebuilds }
-                guard count >= 3 else { continue }
-                kind = .cacheRebuilds(count: count, share: share, amount: amount, sessions: rows.count)
-            case .subagent:
-                guard share >= 0.05 else { continue }
-                let openings = rows.compactMap { $0.contextSketch.first }.sorted()
-                kind = .subagents(share: share, amount: amount, count: rows.count, medianOpeningContext: openings[openings.count/2], shortCount: rows.filter { $0.requests < 15 }.count)
-            case .normal: continue
-            }
-            cards.append(.init(kind: kind, weight: c == .subagent ? v / 2 : v))
-        }
-        if let longest = r.sessions.filter({ $0.kind == .main }).max(by: { $0.end.timeIntervalSince($0.start) < $1.end.timeIntervalSince($1.start) }),
-           longest.end.timeIntervalSince(longest.start) >= 72000 {
-            cards.append(.init(kind: .longestSession(longest), weight: longest.amount.value(metric) * 0.6))
-        }
-        cards.sort { $0.weight > $1.weight }
-        if r.query.model == nil, r.query.project == nil, r.query.agent == nil || r.query.agent == .claude,
-           cycles.contains(where: { $0.agent == .claude && $0.reachedLimitAt != nil }) {
-            cards = Array(cards.prefix(3))
-            cards.append(.init(kind: .quotaTight(agent: .claude, period: .week, cycles: 4, limitHits: 2, averageWait: 39600, spareAgent: .codex, sparePeak: 74), weight: 0))
-        }
-        return Array(cards.prefix(4))
-    }
+
 }
 
 private extension UsageAmount {

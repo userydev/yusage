@@ -172,13 +172,22 @@ final class UsageAnalysisStore: ObservableObject {
         }
     }
     func closeSession() { detailTask?.cancel(); expanded = nil; detail = nil; detailUnavailable = false }
-    func value(_ s: UsageSessionSummary) -> Double { (cause.map { s.byCause[$0] ?? UsageAmount() } ?? s.amount).value(effective) }
+    private func value(_ s: UsageSessionSummary, cause: UsageCause?) -> Double {
+        if let cause { return s.byCause[cause]?.value(effective) ?? 0 }
+        return s.amount.value(effective)
+    }
+    func value(_ s: UsageSessionSummary) -> Double { value(s, cause: cause) }
+
+    func sessionCount(for cause: UsageCause) -> Int {
+        report?.sessions.reduce(0) { $0 + (value($1, cause: cause) > 0 ? 1 : 0) } ?? 0
+    }
+
     func ranked(_ rows: [UsageSessionSummary]) -> [UsageSessionSummary] {
         func score(_ s: UsageSessionSummary) -> Double {
             switch order {
             case .value: return value(s)
             case .context: return s.averageContext
-            case .duration: return s.end.timeIntervalSince(s.start)
+            case .duration: return s.activeDuration
             }
         }
         return rows.filter { value($0) > 0 }.sorted {
@@ -186,9 +195,4 @@ final class UsageAnalysisStore: ObservableObject {
             return a == b ? $0.id < $1.id : a > b
         }
     }
-}
-
-func makeUsageAnalysisProvider() -> any UsageAnalysisProviding {
-    // TODO(integration): UsageAnalysisService(index:files:)
-    UsageAnalysisFixtureProvider()
 }

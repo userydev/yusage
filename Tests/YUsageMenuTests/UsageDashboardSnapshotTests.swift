@@ -36,7 +36,7 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                 default: .normal
                 }
                 let provider = UsageAnalysisFixtureProvider(state: mode, now: now)
-                let analysis = UsageAnalysisStore(provider: provider, insights: UsageAnalysisFixtureProvider.insights, clock: { now })
+                let analysis = UsageAnalysisStore(provider: provider, insights: UsageInsights.make(report:metric:cycles:now:), clock: { now })
                 let range = UsageCalendarRange(anchoredOn: now)
                 var query = UsageAnalysisQuery()
                 query.interval = DateInterval(start: range.monthStarts.first!, end: now)
@@ -73,36 +73,95 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                 }
                 let state = dark ? "default" : name
                 let file = "\(state)-\(Int(width))-\(dark ? "dark" : "light")-\(en ? "en" : "zh").png"
-                let page = UsageCalendarPanel(store: store, tokens: tokens, analysis: analysis, snapshotWidth: width,
-                                              fixedNow: now, fixtureAgents: [.codex,.claude,.antigravity,.cursor,.grok])
-                    .environment(\.locale, store.locale.foundation)
-                    .environment(\.colorScheme, dark ? .dark : .light)
-                    .environment(\.displayScale, 2)
-                    .accentColor(.blue)
-                    .frame(width: width).fixedSize(horizontal: false, vertical: true)
-                try autoreleasepool {
-                    // Menus and link buttons are AppKit-backed. Capture the hosting view
-                    // so the screenshots include the same native controls as the window.
-                    let host = NSHostingView(rootView: page)
-                    host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                    let height = ceil(host.fittingSize.height)
-                    let bounds = NSRect(x: 0, y: 0, width: width, height: height)
-                    let window = SnapshotWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
-                    window.appearance = host.appearance
-                    window.contentView = host
-                    host.frame = bounds
-                    host.layoutSubtreeIfNeeded()
-                    host.displayIfNeeded()
-                    let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width*2),
-                        pixelsHigh: Int(height*2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-                    bitmap.size = bounds.size
-                    host.cacheDisplay(in: bounds, to: bitmap)
-                    XCTAssertGreaterThan(height, mode == .failed ? 200 : 500)
-                    let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-                    try data.write(to: output.appendingPathComponent(file))
-                }
+                try render(store: store, tokens: tokens, analysis: analysis, now: now, width: width, dark: dark,
+                           fixtureAgents: [.codex,.claude,.antigravity,.cursor,.grok], file: output.appendingPathComponent(file))
             }
+        }
+    }
+
+    func testRealFullPageSnapshots() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["YUSAGE_REAL_SNAPSHOT"] == "1", let path = env["YUSAGE_SNAPSHOT_DIR"], !path.isEmpty else {
+            throw XCTSkip("Set YUSAGE_REAL_SNAPSHOT=1 and YUSAGE_SNAPSHOT_DIR to render local log data.")
+        }
+        let output = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let tmp = env["TMPDIR"].map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory
+        let directory = tmp.appendingPathComponent("YUsage-RealSnapshot-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = UsageFiles(directory: directory), live = UsageFiles()
+        // Use actual quota and reset-card records. All index and settings writes stay in the temporary directory.
+        if let quota = live.read(QuotaLedger.self, from: "quota.json") { try files.write(quota, to: "quota.json") }
+        if let credit = live.read(CreditLedger.self, from: "credits.json") { try files.write(credit, to: "credits.json") }
+        let store = UsageStore(files: files), tokens = store.tokenCalendar
+        await tokens.refresh()?.value
+        XCTAssertFalse(tokens.failed)
+        XCTAssertGreaterThan(tokens.snapshot.indexed, 0)
+        let now = Date.now
+        let provider = tokens.makeUsageAnalysisProvider()
+        let variants: [(name: String, width: CGFloat, dark: Bool, language: AppLanguage)] = [
+            ("default", 850, false, .simplifiedChinese), ("default", 640, true, .simplifiedChinese),
+            ("session-open", 850, false, .simplifiedChinese), ("cause-long", 850, false, .simplifiedChinese),
+            ("year", 850, false, .simplifiedChinese), ("tokens", 850, false, .simplifiedChinese),
+            ("default", 850, false, .english)
+        ]
+        for v in variants {
+            store.setLanguage(v.language)
+            let analysis = UsageAnalysisStore(provider: provider, insights: UsageInsights.make(report:metric:cycles:now:), clock: { now })
+            switch v.name {
+            case "year": analysis.changeRange(.year)
+            case "tokens": analysis.metric = .tokens
+            case "cause-long": analysis.selectCause(.longContext)
+            default: break
+            }
+            analysis.refresh(debounce: false)
+            await analysis.waitForReport()
+            let report = try XCTUnwrap(analysis.report)
+            XCTAssertGreaterThan(report.totals.requests, 0)
+            if v.name == "session-open" {
+                let first = try XCTUnwrap(analysis.ranked(report.sessions).first)
+                XCTAssertEqual(first.amount.cost, report.sessions.map(\.amount.cost).max())
+                analysis.openSession(first.id)
+                await analysis.waitForDetail()
+                XCTAssertNotNil(analysis.detail)
+            }
+            let file = "real-\(v.name)-\(Int(v.width))-\(v.dark ? "dark" : "light")-\(v.language == .english ? "en" : "zh").png"
+            try render(store: store, tokens: tokens, analysis: analysis, now: now, width: v.width, dark: v.dark,
+                       fixtureAgents: nil, file: output.appendingPathComponent(file))
+        }
+    }
+
+    private func render(store: UsageStore, tokens: TokenCalendarStore, analysis: UsageAnalysisStore, now: Date,
+                        width: CGFloat, dark: Bool, fixtureAgents: [Agent]?, file: URL) throws {
+        let page = UsageCalendarPanel(store: store, tokens: tokens, analysis: analysis, snapshotWidth: width,
+                                      fixedNow: now, fixtureAgents: fixtureAgents)
+            .environment(\.locale, store.locale.foundation)
+            .environment(\.colorScheme, dark ? .dark : .light)
+            .environment(\.displayScale, 2)
+            .accentColor(.blue)
+            .frame(width: width).fixedSize(horizontal: false, vertical: true)
+        try autoreleasepool {
+            // Menus and link buttons are AppKit-backed. Capture the hosting view
+            // so the screenshots include the same native controls as the window.
+            let host = NSHostingView(rootView: page)
+            host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let height = ceil(host.fittingSize.height)
+            let bounds = NSRect(x: 0, y: 0, width: width, height: height)
+            let window = SnapshotWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+            window.appearance = host.appearance
+            window.contentView = host
+            host.frame = bounds
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+            let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width*2),
+                pixelsHigh: Int(height*2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            bitmap.size = bounds.size
+            host.cacheDisplay(in: bounds, to: bitmap)
+            XCTAssertGreaterThan(height, analysis.error != nil ? 200 : 500)
+            let data = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            try data.write(to: file)
         }
     }
 

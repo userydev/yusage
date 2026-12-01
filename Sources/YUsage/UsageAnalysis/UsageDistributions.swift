@@ -7,14 +7,14 @@ extension UsageDashboard {
         let total = r.totals.amount.value(metric)
         let inner = sorted.map { a in
             RingSlice(id: a.agent.rawValue, value: a.amount.value(metric), color: color(a.agent),
-                      hint: a.agent.name + " · " + amount(a.amount.value(metric)) + "\n" + locale.list(a.models.map(\.model)),
+                      hint: a.agent.name + " · " + amount(a.amount.value(metric)) + "\n" + locale.list(a.models.map { modelName($0.model) }),
                       select: { analysis.agent = analysis.agent == a.agent ? nil : a.agent })
         }
         func models(_ a: UsageAgentShare) -> [RingSlice] {
             a.models.filter { $0.amount.value(metric) > 0 }.sorted { $0.amount.value(metric) > $1.amount.value(metric) }
                 .enumerated().map { i, m in
                     RingSlice(id: a.agent.rawValue + "/" + m.model, value: m.amount.value(metric), color: color(a.agent).opacity([1,0.62,0.4,0.26][min(i,3)]),
-                              hint: m.model + " · " + amount(m.amount.value(metric)) + " · " + pct(m.amount.value(metric),total),
+                              hint: modelName(m.model) + " · " + amount(m.amount.value(metric)) + " · " + pct(m.amount.value(metric),total),
                               select: { analysis.model = analysis.model == m.model ? nil : m.model })
                 }
         }
@@ -36,7 +36,7 @@ extension UsageDashboard {
                                 Button(action: m.select) {
                                     HStack(spacing: 4) {
                                         swatch(m.color)
-                                        Text(String(m.id.dropFirst(a.agent.rawValue.count+1))).lineLimit(1).minimumScaleFactor(0.8)
+                                        Text(modelName(String(m.id.dropFirst(a.agent.rawValue.count+1)))).lineLimit(1).minimumScaleFactor(0.8)
                                         Spacer(minLength: 1); Text(pct(m.value, total))
                                     }.font(.system(size: 11)).contentShape(Rectangle())
                                 }.buttonStyle(.plain).padding(.leading, 7).help(m.hint)
@@ -170,12 +170,12 @@ extension UsageDashboard {
         let records = analysis.cycles.filter { analysis.agent == nil || analysis.agent == $0.agent }
         let periods = records.filter { $0.period != .fiveHours }
         let enough = Agent.allCases.contains { a in periods.filter { $0.agent == a && !$0.current }.count >= 2 }
-        let start = records.compactMap(\.start).min()
+        let start = analysis.cycles.compactMap(\.start).min() ?? analysis.cycles.map(\.end).min()
         return VStack(alignment: .leading, spacing: 9) {
             heading("额度周期", enough ? locale.text("最近 8 个周期，虚线是上限，红色是用满") : "")
             if let error = analysis.cycleError { note(locale.text("额度读取失败")).help(error) }
             else if !enough {
-                note(start.map { locale.text("从 %@ 开始记录每个额度周期最高用到多少、有没有用满。", day($0)) } ?? locale.text("正在积累每个额度周期的用量记录。"))
+                note(start.map { locale.text("从 %@ 开始记录每个额度周期最高用到多少、有没有用满。", day($0)) } ?? locale.text("从今天开始记录每个额度周期最高用到多少、有没有用满。"))
                 note(locale.text("满两个完整周期后，这里会显示每个 Agent 的额度是偏紧、合适还是富余。"))
             } else {
                 ForEach(Agent.allCases) { a in

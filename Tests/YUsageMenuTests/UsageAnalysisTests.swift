@@ -7,7 +7,7 @@ final class UsageAnalysisTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_796_065_440)
     private func store() -> UsageAnalysisStore {
         let now = now
-        return UsageAnalysisStore(provider: UsageAnalysisFixtureProvider(now: now), insights: UsageAnalysisFixtureProvider.insights, clock: { now })
+        return UsageAnalysisStore(provider: UsageAnalysisFixtureProvider(now: now), insights: UsageInsights.make(report:metric:cycles:now:), clock: { now })
     }
     func testPagingAndDrillingRetainYearPage() async throws {
         let s = store(), end = s.period.display.end
@@ -62,6 +62,7 @@ final class UsageAnalysisTests: XCTestCase {
         s.selectCause(.longContext)
         XCTAssertEqual(s.cause, .longContext)
         let ranked = s.ranked(report.sessions)
+        XCTAssertEqual(s.sessionCount(for: .longContext), ranked.count)
         XCTAssertEqual(ranked.map(s.value), ranked.map(s.value).sorted(by: >))
         s.toggleCause(.longContext)
         XCTAssertNil(s.cause)
@@ -79,7 +80,7 @@ final class UsageAnalysisTests: XCTestCase {
     func testFixtureCauseMixAndDetailEvents() async throws {
         let date = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 11, minute: 4))!
         let s = UsageAnalysisStore(provider: UsageAnalysisFixtureProvider(now: date),
-                                   insights: UsageAnalysisFixtureProvider.insights, clock: { date })
+                                   insights: UsageInsights.make(report:metric:cycles:now:), clock: { date })
         s.refresh(debounce: false)
         await s.waitForReport()
         let r = try XCTUnwrap(s.report)
@@ -95,6 +96,33 @@ final class UsageAnalysisTests: XCTestCase {
         let detail = try XCTUnwrap(s.detail)
         XCTAssertTrue(detail.points.contains { $0.compaction })
         XCTAssertTrue(detail.points.contains { $0.cacheRebuild })
+    }
+
+    func testActiveTimeSortingAndElapsedDayAnnotation() {
+        var intermittent = UsageSessionSummary()
+        intermittent.id = "intermittent"
+        intermittent.start = now
+        intermittent.end = now.addingTimeInterval(86_401)
+        intermittent.activeDuration = 9 * 60
+        intermittent.amount.cost = 1
+        var continuous = intermittent
+        continuous.id = "continuous"
+        continuous.end = now.addingTimeInterval(3_600)
+        continuous.activeDuration = 3_600
+        let s = store()
+        s.order = .duration
+        XCTAssertEqual(s.ranked([intermittent, continuous]).map(\.id), ["continuous", "intermittent"])
+        XCTAssertEqual(AnalysisFormat.sessionDuration(intermittent, locale: .simplifiedChinese), "9 分钟（跨 2 天）")
+        XCTAssertEqual(AnalysisFormat.sessionDuration(intermittent, locale: .english), "9 min (spanning 2 days)")
+        intermittent.end = now.addingTimeInterval(86_400)
+        intermittent.activeDuration = 0
+        XCTAssertEqual(AnalysisFormat.sessionDuration(intermittent, locale: .simplifiedChinese), "0 分钟")
+    }
+
+    func testTokenHintIncludesOnlyReportedMissingBreakdowns() {
+        XCTAssertEqual(AnalysisFormat.tokenHelp("缓存读取占 72%", missingDetails: 0, locale: .simplifiedChinese), "缓存读取占 72%")
+        XCTAssertEqual(AnalysisFormat.tokenHelp("缓存读取占 72%", missingDetails: 3, locale: .simplifiedChinese),
+                       "缓存读取占 72%\n3 次请求没有分项明细，按未缓存输入算")
     }
 
     func testComparisonStates() {
@@ -124,12 +152,15 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(comparison(), "")
     }
     func testNumberDurationAndLegacyThreshold() throws {
+        XCTAssertEqual(AnalysisFormat.percent(1, 4_000), "<1%")
+        XCTAssertEqual(AnalysisFormat.percent(0, 4_000), "0%")
         XCTAssertEqual(AnalysisFormat.amount(0.071,metric: .cost,locale: .english), "$0.07")
         XCTAssertEqual(AnalysisFormat.amount(1234.6,metric: .cost,locale: .english), "$1,235")
         XCTAssertEqual(AnalysisFormat.amount(200000,metric: .tokens,locale: .simplifiedChinese), "20万")
         XCTAssertEqual(AnalysisFormat.amount(200000,metric: .tokens,locale: .english), "200K")
         XCTAssertEqual(AnalysisFormat.duration(89,locale: .simplifiedChinese), "1 分钟")
         XCTAssertEqual(AnalysisFormat.duration(5400,locale: .simplifiedChinese), "1.5 小时")
+        XCTAssertEqual(AnalysisFormat.duration(86_400, locale: .english), "1 day")
         XCTAssertEqual(AnalysisFormat.duration(172800,locale: .english), "2 days")
         var settings = try JSONDecoder().decode(UsageSettings.self, from: Data(#"{"shape":"bead","mode":"rotate","pinned":["codex"],"group":[],"resets":[],"credits":[]}"#.utf8))
         XCTAssertEqual(settings.longContextThreshold, 200_000)

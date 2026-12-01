@@ -56,10 +56,10 @@ extension UsageDashboard {
         let threshold = Double(analysis.threshold), xmax = log10(8640.0)
         let ticks = [1,10,60,360,1440,8640]
         let xLabels = ["1 分钟","10 分钟","1 小时","6 小时","1 天","6 天"]
-        func x(_ s: UsageSessionSummary) -> Double { log10(min(8640, max(1, s.end.timeIntervalSince(s.start)/60))) }
+        func x(_ s: UsageSessionSummary) -> Double { log10(min(8640, max(1, s.activeDuration/60))) }
         func radius(_ s: UsageSessionSummary) -> CGFloat { max(2.5, 13.5 * sqrt(s.amount.value(metric)/maxValue)) }
         func tip(_ s: UsageSessionSummary) -> String {
-            [sessionTitle(s), s.agent.name + " · " + projectName(s.project), amount(s.amount.value(metric)) + " · " + duration(s.end.timeIntervalSince(s.start)),
+            [sessionTitle(s), s.agent.name + " · " + projectName(s.project), amount(s.amount.value(metric)) + " · " + duration(s.activeDuration),
              locale.text("%lld 次请求", s.requests), locale.text("平均 / 峰值上下文") + "  " + context(s.averageContext) + " / " + context(Double(s.peakContext))].joined(separator: "\n")
         }
         return Chart {
@@ -157,8 +157,12 @@ extension UsageDashboard {
                 HStack(spacing: narrow ? 5 : 9) {
                     mark(s.agent)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(sessionTitle(s)).fontWeight(.semibold).lineLimit(1).help(sessionTitle(s))
-                        note(projectName(s.project) + " · " + stamp(s.start) + " · " + duration(s.end.timeIntervalSince(s.start)))
+                        Text(sessionTitle(s)).fontWeight(.semibold).lineLimit(2).help(sessionTitle(s))
+                        if s.dashboardTitle == nil {
+                            note(locale.text("实际用时 %@", duration(s.activeDuration)))
+                        } else {
+                            note(projectName(s.project) + " · " + stamp(s.start) + " · " + duration(s.activeDuration))
+                        }
                         AnalysisFlow(spacing: 5) { ForEach(tags(s), id: \.0) { label, color in
                             HStack(spacing: 3) { Circle().fill(color).frame(width: 5, height: 5); Text(label).font(.system(size: 10)) }
                         } }
@@ -198,8 +202,8 @@ extension UsageDashboard {
     }
     private func detail(_ d: UsageSessionDetail) -> some View {
         let s = d.summary
-        let facts = [(locale.text("时长"), duration(s.end.timeIntervalSince(s.start))), (locale.text("请求"), s.requests.formatted()),
-                     (locale.text("平均 / 峰值上下文"), context(s.averageContext) + " / " + context(Double(s.peakContext))), (locale.text("模型"), s.model ?? "—")]
+        let facts = [(locale.text("时长"), AnalysisFormat.sessionDuration(s, locale: locale)), (locale.text("请求"), s.requests.formatted()),
+                     (locale.text("平均 / 峰值上下文"), context(s.averageContext) + " / " + context(Double(s.peakContext))), (locale.text("模型"), modelName(s.model))]
         return VStack(alignment: .leading, spacing: 8) {
             ContextCurve(points: d.points, threshold: analysis.threshold, ink: color(s.agent), hot: shade(.longContext), rebuild: shade(.cacheRebuild), locale: locale, small: false)
                 .frame(height: 150)
