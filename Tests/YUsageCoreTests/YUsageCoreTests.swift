@@ -498,7 +498,7 @@ final class YUsageCoreTests: XCTestCase {
         let later = credits([old, new], at: start.addingTimeInterval(60))
         let events = ledger.record(later)
         XCTAssertEqual(events.map(\.kind), [.arrival])
-        XCTAssertTrue(ledger.hasUnread(agent: .codex))
+        XCTAssertEqual(ledger.alerting(at: later.capturedAt).map(\.id), events.map(\.id))
         ledger.markRead(agent: .codex)
         XCTAssertFalse(ledger.hasUnread(agent: .codex))
         XCTAssertTrue(ledger.record(later).isEmpty)
@@ -537,9 +537,9 @@ final class YUsageCoreTests: XCTestCase {
           """.utf8)
         let leads = try PublicResetSource.usageBar.decode(feed).filter { $0.isTimely(at: start) }
         XCTAssertEqual(leads.count, 1)
-        XCTAssertEqual(ledger.record(leads, now: start).map(\.kind), [.announcement])
-        XCTAssertTrue(ledger.record(leads, now: start).isEmpty)
-        XCTAssertTrue(try PublicResetSource.usageBar.decode(feed).filter { $0.isTimely(at: start.addingTimeInterval(86_400)) }.isEmpty)
+        XCTAssertEqual(ledger.record(leads, now: start).added.map(\.kind), [.announcement])
+        XCTAssertTrue(ledger.record(leads, now: start).added.isEmpty)
+        XCTAssertTrue(try PublicResetSource.usageBar.decode(feed).filter { $0.isTimely(at: start.addingTimeInterval(72 * 3600 + 1)) }.isEmpty)
     }
 
     func testFrontmostDesktopAgentTakesPrecedenceOverEveryMenuMode() {

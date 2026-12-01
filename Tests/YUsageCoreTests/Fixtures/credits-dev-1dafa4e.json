@@ -1,0 +1,98 @@
+{
+  "activity" : [
+    {
+      "agent" : "codex",
+      "body" : "比上次多 1 张，账户尚未返回完整明细",
+      "details" : {
+        "inventoryIncrease" : {
+          "quantity" : 1
+        }
+      },
+      "id" : "inventory-26c01a7b17fd956e3cd79ab63261f98744aea5516a4a81b7472a144bda3a09af",
+      "kind" : "arrival",
+      "observedAt" : 817372801,
+      "title" : "Codex 可用重置卡增加"
+    },
+    {
+      "agent" : "claude",
+      "body" : "Sample · Nov 26, 2026 at 01:00 起 · Pro",
+      "details" : {
+        "announcement" : {
+          "eligibility" : "Pro",
+          "opensAt" : 817376400,
+          "title" : "Sample"
+        }
+      },
+      "id" : "offer-61c8473547571b3a1eadb25845394d45a11f1760c334b42997bf655de184f49f",
+      "kind" : "announcement",
+      "observedAt" : 817372800,
+      "sourceURL" : "https://claude.com/news",
+      "title" : "Claude Code 发放预告"
+    },
+    {
+      "agent" : "antigravity",
+      "body" : "@_mohansolo（FxTwitter） · 全部用户 · Gemini · 个人额度以 /quota 为准",
+      "id" : "public-antigravity-1a3a3b4bbd5c86af508b78ccc2e45c2ed34aa71b3076956f560477e585b10605",
+      "kind" : "announcement",
+      "observedAt" : 817372800,
+      "publication" : {
+        "author" : "_mohansolo",
+        "publishedAt" : 817370364,
+        "scope" : "全部用户 · Gemini",
+        "source" : "varun",
+        "sourceURL" : "https://x.com/_mohansolo/status/2125851902009311306",
+        "stage" : "rollout"
+      },
+      "sourceURL" : "https://x.com/_mohansolo/status/2125851902009311306",
+      "title" : "Antigravity 额外额度重置公告"
+    },
+    {
+      "agent" : "codex",
+      "body" : "@thsottiaux（UsageBar） · 适用范围未说明 · 个人到账以账户库存为准",
+      "id" : "public-codex-16b1d651de6e2cbc0d2ee9dbed68badd3ce4662140bb050363eadb162c83b9c8",
+      "kind" : "announcement",
+      "observedAt" : 817372800,
+      "publication" : {
+        "author" : "thsottiaux",
+        "legacyID" : "tibo-bsky-3n375r2gkfo2j",
+        "mirrorSignature" : "banked reset is online",
+        "publishedAt" : 817370776,
+        "source" : "usageBar",
+        "sourceURL" : "https://bsky.app/profile/thsottiaux-bot.eurosky.social/post/3n375r2gkfo2j",
+        "stage" : "rollout"
+      },
+      "sourceURL" : "https://bsky.app/profile/thsottiaux-bot.eurosky.social/post/3n375r2gkfo2j",
+      "title" : "Codex 重置卡发放公告"
+    }
+  ],
+  "readings" : [
+    "codex",
+    {
+      "account" : "example",
+      "agent" : "codex",
+      "capturedAt" : 817372801,
+      "source" : "fixture",
+      "value" : {
+        "inventory" : {
+          "count" : 1
+        }
+      }
+    }
+  ],
+  "seenAnnouncements" : {
+    "offer-61c8473547571b3a1eadb25845394d45a11f1760c334b42997bf655de184f49f" : 817376400,
+    "public-antigravity-1a3a3b4bbd5c86af508b78ccc2e45c2ed34aa71b3076956f560477e585b10605" : 817370364,
+    "public-codex-16b1d651de6e2cbc0d2ee9dbed68badd3ce4662140bb050363eadb162c83b9c8" : 817370776,
+    "public-codex-fc5612129011796a81767d5ec30185c908ce560a2a4cbf81167fea092402f044" : 817370776,
+    "relay-baa8eab37e12a1e3bbe4ec16d1e4c1be33a53cd4cefbd5ce060b1ea2b32cbe73" : 817370776
+  },
+  "seenGrants" : {
+
+  },
+  "unread" : [
+    "public-antigravity-1a3a3b4bbd5c86af508b78ccc2e45c2ed34aa71b3076956f560477e585b10605",
+    "public-codex-16b1d651de6e2cbc0d2ee9dbed68badd3ce4662140bb050363eadb162c83b9c8",
+    "inventory-26c01a7b17fd956e3cd79ab63261f98744aea5516a4a81b7472a144bda3a09af",
+    "offer-61c8473547571b3a1eadb25845394d45a11f1760c334b42997bf655de184f49f"
+  ]
+}

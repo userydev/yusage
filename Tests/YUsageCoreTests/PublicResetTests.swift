@@ -26,10 +26,10 @@ final class PublicResetTests: XCTestCase {
         XCTAssertEqual(post.sourceURL.absoluteString, "https://x.com/ClaudeDevs/status/2120275296637321476")
 
         var ledger = CreditLedger()
-        let notices = ledger.record(first.leads, now: now)
+        let notices = ledger.record(first.leads, now: now).added
         XCTAssertEqual(notices.map(\.kind), [.announcement])
         XCTAssertEqual(notices.map(\.title), ["Claude Code 重置卡发放公告"])
-        XCTAssertTrue(ledger.hasUnread(agent: .claude))
+        XCTAssertEqual(ledger.alerting(at: now).map(\.id), notices.map(\.id))
         XCTAssertNil(ledger.readings[.claude])
         ledger.markRead(agent: .claude)
         ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONEncoder().encode(ledger))
@@ -38,13 +38,13 @@ final class PublicResetTests: XCTestCase {
         _ = await polling.poll(agents: [.claude], now: between)
         let requests = await transport.requests
         let request = try XCTUnwrap(requests[.claudeDevs]?.first)
-        XCTAssertEqual(requests.keys.count, 1)
+        XCTAssertEqual(Set(requests.keys), [.claudeDevs, .curated])
         XCTAssertEqual(requests[.claudeDevs]?.count, 1)
         XCTAssertEqual(request.url?.path, "/2/profile/ClaudeDevs/statuses")
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         let again = now.addingTimeInterval(600)
         let second = await polling.poll(agents: [.claude], now: again)
-        XCTAssertTrue(ledger.record(second.leads, now: again).isEmpty)
+        XCTAssertTrue(ledger.record(second.leads, now: again).added.isEmpty)
         XCTAssertEqual(ledger.activity.map(\.id), notices.map(\.id))
         XCTAssertFalse(ledger.hasUnread(agent: .claude))
 
@@ -104,19 +104,19 @@ final class PublicResetTests: XCTestCase {
         let original = try PublicResetSource.tibo.decode(fixture("tibo.json"))
         let mirror = try PublicResetSource.tiboMirror.decode(fixture("tibo-mirror.json"))
         let tracker = try PublicResetSource.usageBar.decode(fixture("usagebar.json"))
-        XCTAssertFalse(tracker.contains { $0.sourceURL.lastPathComponent == "3mwucixfmoo2h" }) // October's scheduled global quota reset.
+        XCTAssertTrue(tracker.contains { $0.sourceURL.lastPathComponent == "3mwucixfmoo2h" }) // October's scheduled global quota reset.
         let now = try time("2026-11-26T07:30:00Z")
         for (first, next) in [(mirror, original), (original, mirror)] {
             var ledger = CreditLedger()
-            XCTAssertEqual(ledger.record(first, now: now).count, 2)
+            XCTAssertEqual(ledger.record(first, now: now).added.count, 3)
             let firstIDs = ledger.activity.map(\.id)
             ledger.markRead(agent: .codex)
             ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONEncoder().encode(ledger))
-            XCTAssertTrue(ledger.record(tracker + next, now: now).isEmpty)
+            XCTAssertTrue(ledger.record(tracker + next, now: now).added.isEmpty)
             XCTAssertEqual(ledger.activity.map(\.id), firstIDs)
-            XCTAssertEqual(ledger.activity.map(\.sourceURL?.host), ["x.com", "x.com"])
-            XCTAssertEqual(ledger.activity.map(\.publication?.stage), [.rollout, .announced])
-            XCTAssertEqual(ledger.activity.last?.publication?.publishedAt, try time("2026-11-26T02:50:10Z"))
+            XCTAssertEqual(ledger.activity.map(\.sourceURL?.host), ["x.com", "x.com", "x.com"])
+            XCTAssertEqual(ledger.activity.map(\.publication?.stage), [.rollout, .announced, .rollout])
+            XCTAssertEqual(ledger.activity.first(where: { $0.isPreview })?.publishedAt, try time("2026-11-26T02:50:10Z"))
             XCTAssertTrue(ledger.unread.isEmpty)
             XCTAssertNil(ledger.readings[.codex])
         }
@@ -135,7 +135,7 @@ final class PublicResetTests: XCTestCase {
         var ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONSerialization.data(withJSONObject: json))
 
         let original = try XCTUnwrap(PublicResetSource.tibo.decode(fixture("tibo.json")).first { $0.stage == .rollout && $0.scope == nil })
-        XCTAssertTrue(ledger.record([original, lead], now: now).isEmpty)
+        XCTAssertTrue(ledger.record([original, lead], now: now).added.isEmpty)
         XCTAssertEqual(ledger.activity.map(\.id), [id])
         XCTAssertEqual(ledger.activity.first?.sourceURL, original.sourceURL)
         XCTAssertTrue(ledger.unread.isEmpty)
@@ -147,8 +147,14 @@ final class PublicResetTests: XCTestCase {
         let otherURL = URL(string: "https://x.com/thsottiaux/status/2125853628250599731")!
         let other = try XCTUnwrap(ResetPostParser.parse(source: .tibo, url: otherURL, text: "Banked reset is online", published: post.publishedAt))
         var ledger = CreditLedger()
-        XCTAssertEqual(ledger.record([post, copy, other], now: post.publishedAt).count, 2)
-        XCTAssertEqual(Set(ledger.activity.compactMap(\.sourceURL)), [post.sourceURL, otherURL])
+        _ = ledger.record([post, other], now: post.publishedAt)
+        ledger.markRead(id: post.noticeID)
+        XCTAssertTrue(ledger.record([copy], now: post.publishedAt).withdrawn.isEmpty)
+        XCTAssertEqual(Set(ledger.activity.compactMap(\.sourceURL)), [post.sourceURL, otherURL, copy.sourceURL])
+        XCTAssertFalse(ledger.isUnread(post.noticeID))
+        XCTAssertTrue(ledger.isUnread(other.noticeID))
+        var batch = CreditLedger()
+        XCTAssertEqual(batch.record([copy, post, other], now: post.publishedAt).added.count, 3)
     }
 
     func testAntigravityPromiseAndRolloutDeferToSeparateAccountReadings() throws {
@@ -160,14 +166,18 @@ final class PublicResetTests: XCTestCase {
         let upgrade = try XCTUnwrap(posts.first { $0.sourceURL.lastPathComponent == "2124960419429458207" })
         XCTAssertEqual(upgrade.scope, "全部用户 · Gemini") // Pro only qualifies Carbon access.
         let promise = try XCTUnwrap(posts.first { $0.stage == .announced })
+        let rssPromise = try XCTUnwrap(rss.first { $0.sourceURL == promise.sourceURL })
+        XCTAssertEqual(rssPromise.stage, .announced)
+        XCTAssertEqual(promise.quote, "Will issue a reset after it’s done since it burned quota faster!")
+        XCTAssertEqual(rssPromise.quote, promise.quote)
         XCTAssertEqual(promise.timing, "更新完成后，时刻未公布")
         XCTAssertNil(promise.scope)
         XCTAssertNil(promise.deliveryAt)
         var ledger = CreditLedger()
-        XCTAssertEqual(ledger.record(rss + posts, now: promise.publishedAt).map(\.kind), [.announcement])
+        XCTAssertEqual(ledger.record(rss + posts, now: promise.publishedAt).added.map(\.kind), [.announcement])
         let rollout = try XCTUnwrap(posts.first { $0.sourceURL.lastPathComponent == "2124070033534161407" })
         XCTAssertEqual(rollout.publishedAt.timeIntervalSince(promise.publishedAt), 14 * 3_600 + 40 * 60 + 13)
-        let next = ledger.record(posts + rss, now: rollout.publishedAt)
+        let next = ledger.record(posts + rss, now: rollout.publishedAt).added
         XCTAssertEqual(next.map(\.agent), [.antigravity])
         XCTAssertEqual(next.first?.publication?.scope, "全部用户 · Gemini")
         XCTAssertEqual(next.first?.kind, .announcement)
@@ -183,7 +193,7 @@ final class PublicResetTests: XCTestCase {
         XCTAssertEqual(ledger.activity.count, 2)
         let thanksgiving = try XCTUnwrap(posts.first { $0.sourceURL.lastPathComponent == "2125851902009311306" })
         XCTAssertEqual(thanksgiving.scope, "全部用户 · Gemini")
-        XCTAssertEqual(ledger.record(posts + rss, now: thanksgiving.publishedAt).map(\.kind), [.announcement])
+        XCTAssertEqual(ledger.record(posts + rss, now: thanksgiving.publishedAt).added.map(\.kind), [.announcement, .announcement])
     }
 
     func testPublicCardNewsAndAnAccountGrantProduceSeparateRecords() throws {
@@ -195,7 +205,7 @@ final class PublicResetTests: XCTestCase {
         }
         var ledger = CreditLedger()
         XCTAssertTrue(ledger.record(inventory([], start)).isEmpty)
-        XCTAssertEqual(ledger.record([post], now: post.publishedAt).map(\.kind), [.announcement])
+        XCTAssertEqual(ledger.record([post], now: post.publishedAt).added.map(\.kind), [.announcement])
         XCTAssertEqual(ledger.readings[.codex]?.availableCount, 0)
         let grant = CreditGrant(id: "sample-new-grant", title: "可用重置卡", grantedAt: post.publishedAt.addingTimeInterval(60), expiresAt: nil)
         let reading = inventory([grant], grant.grantedAt)
@@ -225,18 +235,19 @@ final class PublicResetTests: XCTestCase {
             XCTAssertNil(ResetPostParser.parse(source: .usageBar, url: url, text: text, published: published))
         }
         let event = try XCTUnwrap(ResetPostParser.parse(source: .usageBar, url: url,
-            text: "A banked reset is coming for Pro at 10am PT.", published: published, delivery: delivery))
+            text: "A banked reset is coming for Pro tomorrow.", published: published, delivery: delivery))
         XCTAssertEqual(event.scope, "Pro")
         XCTAssertEqual(event.deliveryAt, delivery)
         XCTAssertFalse(event.isTimely(at: published.addingTimeInterval(-1)))
         XCTAssertTrue(event.isTimely(at: published.addingTimeInterval(86_400)))
-        XCTAssertFalse(event.isTimely(at: delivery))
+        XCTAssertTrue(event.isTimely(at: delivery))
+        XCTAssertFalse(event.isTimely(at: delivery.addingTimeInterval(86_401)))
         let elapsed = try XCTUnwrap(ResetPostParser.parse(source: .usageBar, url: url,
             text: "A banked reset will land in 2 hours.", published: published))
-        XCTAssertFalse(elapsed.isTimely(at: published.addingTimeInterval(7_201)))
+        XCTAssertTrue(elapsed.isTimely(at: published.addingTimeInterval(7_201)))
         let older = try XCTUnwrap(ResetPostParser.parse(source: .usageBar, url: url,
             text: "A banked reset is coming.", published: published))
-        XCTAssertFalse(older.isTimely(at: published.addingTimeInterval(12 * 3_600 + 1)))
+        XCTAssertFalse(older.isTimely(at: published.addingTimeInterval(72 * 3_600 + 1)))
         let relative = try XCTUnwrap(ResetPostParser.parse(source: .usageBar, url: url,
             text: "A banked reset will go live in 24 hours for Plus.", published: published))
         XCTAssertEqual(relative.stage, .announced)
@@ -258,7 +269,7 @@ final class PublicResetTests: XCTestCase {
         let transport = MockPublicFeeds([
             .tibo: [.http(429, headers: ["Retry-After": "1200"]), .http(200, fixture: try fixture("tibo.json"))],
             .tiboMirror: [.http(200, fixture: try fixture("tibo-mirror.json"), headers: ["ETag": "mirror-1"]), .http(304)],
-            .usageBar: [.http(200, fixture: try fixture("usagebar.json"))]
+            .curated: [.http(200, fixture: MockPublicFeeds.emptyFeed)]
         ])
         let polling = PublicResetPolling { request in try await transport.fetch(request) }
         let empty = await polling.poll(agents: [], now: now)
@@ -271,7 +282,7 @@ final class PublicResetTests: XCTestCase {
         _ = await polling.poll(agents: [.codex], now: now.addingTimeInterval(900))
         let requests = await transport.requests
         XCTAssertEqual(requests[.tibo]?.count, 1)
-        XCTAssertEqual(requests[.usageBar]?.count, 1)
+        XCTAssertNil(requests[.usageBar])
         XCTAssertEqual(requests[.tiboMirror]?.last?.value(forHTTPHeaderField: "If-None-Match"), "mirror-1")
         XCTAssertNil(requests[.varun])
         let after = await polling.poll(agents: [.codex], now: now.addingTimeInterval(1_200))
@@ -279,8 +290,8 @@ final class PublicResetTests: XCTestCase {
         XCTAssertNotNil(after.latest[.tibo])
         XCTAssertEqual(after.latestPost(for: .codex)?.sourceURL.host, "x.com")
         var ledger = CreditLedger()
-        XCTAssertEqual(ledger.record(first.leads, now: now).count, 2)
-        XCTAssertTrue(ledger.record(after.leads, now: now.addingTimeInterval(1_200)).isEmpty)
+        XCTAssertEqual(ledger.record(first.leads, now: now).added.count, 3)
+        XCTAssertTrue(ledger.record(after.leads, now: now.addingTimeInterval(1_200)).added.isEmpty)
         XCTAssertTrue(ledger.activity.allSatisfy { $0.sourceURL?.host == "x.com" })
     }
 
@@ -319,21 +330,21 @@ final class PublicResetTests: XCTestCase {
     func testMalformedAndUnavailableSourcesBackOffWithoutReplayingOldCache() async throws {
         let now = try time("2026-11-26T08:00:00Z")
         let transport = MockPublicFeeds([
-            .varun: [.http(200, fixture: Data("{}".utf8)), .http(503), .http(200, fixture: try fixture("varun.json"))],
+            .curated: [.http(200, fixture: Data("{}".utf8)), .http(503), .http(200, fixture: MockPublicFeeds.emptyFeed)],
             .geminiReset: [.http(200, fixture: try fixture("geminireset.xml"), headers: ["Last-Modified": "Thu, 26 Nov 2026 07:19:24 GMT"]), .http(304)]
         ])
         let polling = PublicResetPolling { request in try await transport.fetch(request) }
         for seconds in [0, 299, 300, 899] {
             let partial = await polling.poll(agents: [.antigravity], now: now.addingTimeInterval(Double(seconds)))
-            XCTAssertEqual(partial.failed, [.varun])
+            XCTAssertEqual(partial.failed, [.curated])
             XCTAssertEqual(partial.leads.map(\.agent), [.antigravity])
         }
         let recovered = await polling.poll(agents: [.antigravity], now: now.addingTimeInterval(900))
         XCTAssertTrue(recovered.failed.isEmpty)
         let requests = await transport.requests
-        XCTAssertEqual(requests[.varun]?.count, 3)
+        XCTAssertEqual(requests[.curated]?.count, 3)
         XCTAssertEqual(requests[.geminiReset]?.last?.value(forHTTPHeaderField: "If-Modified-Since"), "Thu, 26 Nov 2026 07:19:24 GMT")
-        let later = await polling.poll(agents: [.antigravity], now: now.addingTimeInterval(86_400))
+        let later = await polling.poll(agents: [.antigravity], now: now.addingTimeInterval(72 * 3600 + 1))
         XCTAssertTrue(later.leads.isEmpty)
     }
 }
@@ -347,6 +358,11 @@ private final class ChunkedPublicFeed: URLProtocol, @unchecked Sendable {
               let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)
         else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if url == PublicResetSource.curated.feedURL {
+            client?.urlProtocol(self, didLoad: MockPublicFeeds.emptyFeed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let prefix = Data(#"{"code":200,"results":[]}"#.utf8)
         client?.urlProtocol(self, didLoad: prefix)
         client?.urlProtocol(self, didLoad: Data(repeating: 32, count: 1_000_000 - prefix.count))
@@ -360,7 +376,8 @@ private final class ChunkedPublicFeed: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
 }
 
-private actor MockPublicFeeds {
+actor MockPublicFeeds {
+    static let emptyFeed = Data(#"{"schemaVersion":1,"updatedAt":"2026-12-01T00:00:00Z","items":[]}"#.utf8)
     enum Reply {
         case http(Int, fixture: Data = Data(), headers: [String: String] = [:])
     }
@@ -371,7 +388,7 @@ private actor MockPublicFeeds {
 
     func fetch(_ request: URLRequest) throws -> (Data, HTTPURLResponse) {
         let source = try XCTUnwrap(PublicResetSource.allCases.first { $0.feedURL == request.url })
-        let sequence = try XCTUnwrap(replies[source])
+        let sequence = try XCTUnwrap(replies[source] ?? (source == .curated ? [.http(200, fixture: Self.emptyFeed)] : nil))
         let index = min(requests[source]?.count ?? 0, sequence.count - 1)
         requests[source, default: []].append(request)
         switch sequence[index] {

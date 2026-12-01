@@ -100,6 +100,33 @@ final class MenuAppearanceTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testHiddenDotSpacingMotionAndExpiry() throws {
+        let glyph = MenuGlyph(agent: .codex, group: nil, newsMark: nil, notice: nil)
+        let start = Date(timeIntervalSince1970: 20)
+        func image(_ age: Double, motion: Bool) -> NSImage {
+            MenuGlyphImage.make([glyph], palette: .black, shape: .square, frame: .square,
+                                now: start.addingTimeInterval(age), dark: false, motion: motion, hiddenArrival: start)
+        }
+        let resting = image(0, motion: false)
+        XCTAssertFalse(resting.isTemplate)
+        XCTAssertEqual(resting.size.width, glyph.width - 3 + 2 + 6)
+        let rep = try bitmap(resting)
+        let scale = CGFloat(rep.pixelsWide) / resting.size.width
+        let mid = rep.pixelsHigh / 2
+        let rimEnd = Int((glyph.width - 3) * scale)
+        let dotStart = rimEnd + Int(2 * scale)
+        XCTAssertGreaterThan(try XCTUnwrap(rep.colorAt(x: rimEnd - 1, y: mid)).alphaComponent, 0)
+        for x in rimEnd..<dotStart {
+            XCTAssertEqual(try XCTUnwrap(rep.colorAt(x: x, y: mid)).alphaComponent, 0)
+        }
+        XCTAssertGreaterThan(try XCTUnwrap(rep.colorAt(x: dotStart, y: mid)).alphaComponent, 0)
+        let still = try XCTUnwrap(resting.tiffRepresentation)
+        XCTAssertNotEqual(image(0.6, motion: true).tiffRepresentation, still)
+        XCTAssertEqual(image(0.6, motion: false).tiffRepresentation, still)
+        XCTAssertEqual(image(15.6, motion: true).tiffRepresentation, still)
+    }
+
     private func assertFrame(_ frame: MenuFrameShape, in image: NSImage, hasProgress: Bool) throws {
         let rep = try bitmap(image)
         let scale = CGFloat(rep.pixelsHigh) / image.size.height
@@ -125,7 +152,7 @@ final class MenuAppearanceTests: XCTestCase {
     private func render(_ agent: Agent, group: QuotaGroup? = nil, unread: Bool, palette: MenuPalette,
                         second: Int = 0, motion: Bool = true, shape: PixelShape = .square,
                         frame: MenuFrameShape = .square) -> NSImage {
-        let glyph = MenuGlyph(agent: agent, group: group, creditMessage: unread, notice: nil)
+        let glyph = MenuGlyph(agent: agent, group: group, newsMark: unread ? .ticket : nil, notice: nil)
         return MenuGlyphImage.make([glyph], palette: palette, shape: shape, frame: frame,
                                    now: Date(timeIntervalSince1970: Double(second)), dark: false, motion: motion)
     }

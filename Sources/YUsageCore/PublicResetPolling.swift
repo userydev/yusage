@@ -1,15 +1,34 @@
 import Foundation
 
+public struct PublicSourceStatus: Sendable, Equatable {
+    public let source: PublicResetSource
+    public let lastSuccess: Date?
+    public let lastFailure: Date?
+    public var isFailing: Bool {
+        guard let lastFailure else { return false }
+        return lastSuccess.map { lastFailure > $0 } ?? true
+    }
+}
+
 public struct PublicFeedReport: Sendable {
     public let leads: [PublicCreditLead]
     public let issues: [PublicResetSource: String]
     public var failed: Set<PublicResetSource> { Set(issues.keys) }
+    public let statuses: [PublicSourceStatus]
+    public let successfulSources: Set<PublicResetSource>
+    public let allFailed: Bool
     public let latest: [PublicResetSource: PublicCreditLead]
 
     public func latestPost(for agent: Agent) -> PublicCreditLead? {
-        latest.values.filter { $0.agent == agent }.reduce(nil) { best, candidate in
+        // A multi-agent curated feed has only one entry in the per-source latest dictionary.
+        let curated = leads.filter { $0.source == .curated && $0.agent == agent }
+        let withdrawn = curated.filter { $0.retraction != nil }
+        let candidates = latest.values.filter { $0.agent == agent } + curated.filter { $0.retraction == nil }
+        return candidates.filter { post in !withdrawn.contains { post.urls.contains($0.sourceURL) } }.reduce(nil) { best, candidate in
             guard let best else { return candidate }
-            if candidate.samePost(as: best) { return candidate.merged(with: best) }
+            let mirror = candidate.isOriginalLink ? best : candidate
+            let originals = Set((leads + Array(latest.values)).filter { mirror.resemblesMirror(of: $0) }.map(\.sourceURL))
+            if candidate.samePost(as: best) || (candidate.resemblesMirror(of: best) && originals.count == 1) { return candidate.merged(with: best) }
             return candidate.publishedAt > best.publishedAt ? candidate : best
         }
     }
@@ -24,6 +43,8 @@ public actor PublicResetPolling {
     private var inFlight: Set<PublicResetSource> = []
 
     private struct State {
+        var lastSuccess: Date?
+        var lastFailure: Date?
         var etag: String?
         var modified: String?
         var cached: [PublicCreditLead]?
@@ -47,9 +68,10 @@ public actor PublicResetPolling {
             defer { bytes.task.cancel() }
             guard let response = response as? HTTPURLResponse else { throw ProbeIssue.unavailable }
             guard response.statusCode == 200 else { return (Data(), response) }
+            let limit = request.url == PublicResetSource.curated.feedURL ? CuratedResetFeed.maxBytes : Self.maxBodyBytes
             var data = Data()
             for try await byte in bytes {
-                guard data.count < Self.maxBodyBytes else { throw URLError(.dataLengthExceedsMaximum) }
+                guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
                 data.append(byte)
             }
             return (data, response)
@@ -58,12 +80,16 @@ public actor PublicResetPolling {
 
     init(fetch: @escaping Fetch) { self.fetch = fetch }
 
-    public func poll(agents: Set<Agent>, now: Date) async -> PublicFeedReport {
-        let enabled = PublicResetSource.allCases.filter { agents.contains($0.agent) }
+    public func poll(agents: Set<Agent> = Set(Agent.allCases), now: Date, onWake: Bool = false) async -> PublicFeedReport {
+        let enabled = PublicResetSource.polled.filter { source in
+            source.agent.map(agents.contains) ?? !agents.isEmpty
+        }
+        var requested: Set<PublicResetSource> = []
         await withTaskGroup(of: (PublicResetSource, State).self) { group in
             for source in enabled {
                 let state = states[source] ?? State()
-                guard now >= state.next, inFlight.insert(source).inserted else { continue }
+                guard now >= state.next || (onWake && state.failures == 0), inFlight.insert(source).inserted else { continue }
+                requested.insert(source)
                 group.addTask { [fetch] in
                     (source, await Self.check(source: source, state: state, now: now, fetch: fetch))
                 }
@@ -73,12 +99,17 @@ public actor PublicResetPolling {
                 inFlight.remove(source)
             }
         }
-        let leads = enabled.flatMap { states[$0]?.cached ?? [] }.filter { $0.isTimely(at: now) }
+        let leads = enabled.flatMap { states[$0]?.cached ?? [] }.filter {
+            $0.publishedAt <= now && agents.contains($0.agent) && ($0.source == .curated || $0.isTimely(at: now))
+        }
         let latest = states.filter { enabled.contains($0.key) }.compactMapValues { state in
-            state.cached?.filter { $0.publishedAt <= now }.max { $0.publishedAt < $1.publishedAt }
+            state.cached?.filter { agents.contains($0.agent) && $0.retraction == nil && $0.publishedAt <= now }.max { $0.publishedAt < $1.publishedAt }
         }
         let issues = states.filter { enabled.contains($0.key) }.compactMapValues(\.issue)
-        return PublicFeedReport(leads: leads, issues: issues, latest: latest)
+        let statuses = enabled.map { PublicSourceStatus(source: $0, lastSuccess: states[$0]?.lastSuccess, lastFailure: states[$0]?.lastFailure) }
+        return PublicFeedReport(leads: leads, issues: issues, statuses: statuses,
+                                successfulSources: requested.subtracting(issues.keys),
+                                allFailed: !requested.isEmpty && requested.allSatisfy { issues[$0] != nil }, latest: latest)
     }
 
     private static func check(source: PublicResetSource, state previous: State, now: Date, fetch: Fetch) async -> State {
@@ -94,7 +125,7 @@ public actor PublicResetPolling {
             issue = "HTTP \(response.statusCode)"
             switch response.statusCode {
             case 200:
-                guard data.count <= maxBodyBytes else { throw URLError(.dataLengthExceedsMaximum) }
+                guard data.count <= (source == .curated ? CuratedResetFeed.maxBytes : maxBodyBytes) else { throw URLError(.dataLengthExceedsMaximum) }
                 issue = "响应格式无效"
                 state.cached = try source.decode(data)
                 state.etag = response.value(forHTTPHeaderField: "ETag")
@@ -106,12 +137,14 @@ public actor PublicResetPolling {
                 throw ProbeIssue.unavailable
             default: throw ProbeIssue.invalidResponse
             }
+            state.lastSuccess = now
             state.failures = 0
             state.issue = nil
             state.next = now.addingTimeInterval(source.interval)
         } catch {
+            state.lastFailure = now
             if (error as? URLError)?.code == .dataLengthExceedsMaximum {
-                state.issue = "响应超过 1 MB"
+                state.issue = source == .curated ? "响应超过 256 KB" : "响应超过 1 MB"
             } else {
                 state.issue = issue ?? error.localizedDescription
             }
