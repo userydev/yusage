@@ -100,6 +100,18 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(Agent.cursor.periods(in: group), [.week])
         XCTAssertEqual(group.windows[.week]?.remaining, 72.5)
         XCTAssertEqual(group.windows[.week]?.resetAt, end)
+        var ledger = QuotaLedger()
+        _ = ledger.record(try XCTUnwrap(report.reading), now: start)
+        let saved = try JSONDecoder().decode(QuotaLedger.self, from: JSONEncoder().encode(ledger))
+        XCTAssertEqual(saved.quotaCycles().first?.start, start)
+        XCTAssertEqual(saved.readings[.cursor]?.groups.first?.windows[.week]?.startAt, start)
+        let nextEnd = end.addingTimeInterval(7 * 86_400)
+        let endOnly = Data(#"{"billingCycleEnd":\#(nextEnd.timeIntervalSince1970),"planUsage":{"percentUsed":2}}"#.utf8)
+        let next = try SubscriptionProvider.cursor(endOnly, account: "fixture-account", at: end, previous: report.reading)
+        _ = ledger.record(try XCTUnwrap(next.reading), now: end)
+        XCTAssertEqual(ledger.quotaCycles().last?.start, end)
+        let other = try SubscriptionProvider.cursor(endOnly, account: "another-account", at: end, previous: report.reading)
+        XCTAssertNil(other.reading)
     }
 
     func testGrokBillingRetainsWeeklyAndMonthlyPeriods() throws {
@@ -128,6 +140,12 @@ final class YUsageCoreTests: XCTestCase {
         }
         XCTAssertEqual(Agent.grok.periods(in: monthGroup), [.month])
         XCTAssertEqual(monthGroup.windows[.month]?.remaining, 89)
+        var ledger = QuotaLedger()
+        let old = try XCTUnwrap(SubscriptionProvider.grok(monthly, at: monthEnd.addingTimeInterval(-1)).reading)
+        _ = ledger.record(old, now: old.capturedAt)
+        let current = try XCTUnwrap(report.reading)
+        _ = ledger.record(current, now: current.capturedAt)
+        XCTAssertEqual(ledger.quotaCycles().first { $0.period == .week }?.start, isoDate("2026-11-24T05:43:24.472Z"))
     }
 
     func testCursorCycleIncludesStartAndExcludesEnd() throws {
@@ -580,5 +598,79 @@ final class YUsageCoreTests: XCTestCase {
     private func credits(_ grants: [CreditGrant], at date: Date) -> CreditReading {
         CreditReading(agent: .codex, source: "app-server", account: "account", capturedAt: date,
                       value: .inventory(count: grants.count, grants: grants))
+    }
+}
+
+extension YUsageCoreTests {
+    func testSubscriptionCadenceSurvivesFourMissedWeeksUntilExplicitChange() throws {
+        let day: TimeInterval = 86400
+        for agent in [Agent.cursor, .grok] {
+            func read(account: String, from: Date?, to: Date, at date: Date, prior: QuotaReading? = nil) throws -> QuotaReading? {
+                var fields: [String: Any] = ["billingCycleEnd": to.timeIntervalSince1970, "planUsage": ["percentUsed": 2]]
+                if let from { fields["billingCycleStart"] = from.timeIntervalSince1970 }
+                if agent == .cursor {
+                    return try SubscriptionProvider.cursor(JSONSerialization.data(withJSONObject: fields), account: account,
+                                                           at: date, previous: prior).reading
+                }
+                var config: [String: Any] = ["accountId": account, "creditUsagePercent": 2, "billingPeriodEnd": to.timeIntervalSince1970]
+                if let from { config["billingPeriodStart"] = from.timeIntervalSince1970 }
+                return try SubscriptionProvider.grok(JSONSerialization.data(withJSONObject: ["result": ["config": config]]),
+                                                     at: date, previous: prior).reading
+            }
+            let oldEnd = start.addingTimeInterval(7 * day), newEnd = oldEnd.addingTimeInterval(28 * day)
+            let at = newEnd.addingTimeInterval(-day)
+            let weekly = try XCTUnwrap(read(account: "a", from: start, to: oldEnd, at: start))
+            let resumed = try XCTUnwrap(read(account: "a", from: nil, to: newEnd, at: at, prior: weekly))
+            XCTAssertEqual(Set(try XCTUnwrap(resumed.groups.first).windows.keys), [.week])
+            XCTAssertNil(resumed.groups.first?.windows[.week]?.startAt)
+            let saved = try JSONDecoder().decode(QuotaReading.self, from: JSONEncoder().encode(resumed))
+            let repeated = try XCTUnwrap(read(account: "a", from: nil, to: newEnd, at: at, prior: saved))
+            XCTAssertNotNil(repeated.groups.first?.windows[.week])
+            var legacyGuess = saved
+            legacyGuess.confirmedSubscriptionPeriod = nil
+            XCTAssertNil(try read(account: "a", from: nil, to: newEnd, at: at, prior: legacyGuess))
+            XCTAssertNil(try read(account: "b", from: nil, to: newEnd, at: at, prior: weekly))
+            XCTAssertNil(try read(account: "a", from: nil, to: newEnd, at: at))
+            let monthly = try XCTUnwrap(read(account: "a", from: oldEnd, to: newEnd, at: at, prior: resumed))
+            XCTAssertEqual(Set(try XCTUnwrap(monthly.groups.first).windows.keys), [.month])
+        }
+    }
+
+    func testExplicitCycleStartSeparatesPeaksAcrossEarlyRenewalAndReload() throws {
+        let day: TimeInterval = 86400
+        func reading(start: Date?, end: Date, at date: Date, used: Double) -> QuotaReading {
+            let window = QuotaWindow(used: used, resetAt: end, startAt: start)!
+            return QuotaReading(agent: .cursor, account: "a", source: .cursorDesktop, capturedAt: date,
+                                groups: [.init(id: "subscription", name: "subscription", windows: [.week: window])])
+        }
+        let originalEnd = start.addingTimeInterval(7 * day), revisedEnd = originalEnd.addingTimeInterval(4 * day)
+        let first = reading(start: start, end: originalEnd, at: start, used: 100)
+        var ledger = QuotaLedger()
+        _ = ledger.record(first, now: first.capturedAt)
+        // Simulate a ledger written before cycle start provenance was stored.
+        let json = String(decoding: try JSONEncoder().encode(ledger), as: UTF8.self)
+        let legacy = json.replacingOccurrences(of: #""hasProviderStart":true,"#, with: "")
+            .replacingOccurrences(of: #","hasProviderStart":true"#, with: "")
+        ledger = try JSONDecoder().decode(QuotaLedger.self, from: Data(legacy.utf8))
+        let partial = reading(start: nil, end: originalEnd, at: start.addingTimeInterval(5), used: 95)
+        _ = ledger.record(partial, now: partial.capturedAt)
+        let revision = reading(start: start, end: revisedEnd, at: start.addingTimeInterval(10), used: 90)
+        _ = ledger.record(revision, now: revision.capturedAt)
+        XCTAssertEqual(ledger.quotaCycles().count, 1)
+        XCTAssertEqual(ledger.quotaCycles().first?.peakUsedPercent, 100)
+        ledger = try JSONDecoder().decode(QuotaLedger.self, from: JSONEncoder().encode(ledger))
+        let earlyStart = revisedEnd.addingTimeInterval(-7 * day)
+        let fresh = reading(start: earlyStart, end: revisedEnd, at: earlyStart, used: 3)
+        _ = ledger.record(fresh, now: fresh.capturedAt)
+        let cycles = ledger.quotaCycles()
+        XCTAssertEqual(cycles.count, 2)
+        let old = try XCTUnwrap(cycles.first { !$0.current }), new = try XCTUnwrap(cycles.first { $0.current })
+        XCTAssertEqual(old.reachedLimitAt, start)
+        XCTAssertEqual(old.peakUsedPercent, 100)
+        XCTAssertEqual(old.end, earlyStart)
+        XCTAssertEqual(new.start, earlyStart)
+        XCTAssertEqual(new.peakUsedPercent, 3)
+        XCTAssertNil(new.reachedLimitAt)
+        XCTAssertEqual(QuotaCycleSummary.make(cycles, now: earlyStart).first?.ongoing, new)
     }
 }

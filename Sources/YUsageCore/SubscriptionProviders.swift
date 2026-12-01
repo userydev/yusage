@@ -2,15 +2,15 @@ import Foundation
 import SQLite3
 
 enum SubscriptionProvider {
-    static func cursor(_ data: Data, account: String, at date: Date) throws -> ProbeReport {
+    static func cursor(_ data: Data, account: String, at date: Date, previous: @autoclosure () -> QuotaReading? = nil) throws -> ProbeReport {
         let usage = try JSONDecoder().decode(CursorUsage.self, from: data)
         let percent = usage.planUsage?.totalPercentUsed ?? usage.planUsage?.percentUsed
         let start = usage.billingCycleStart?.date ?? usage.planUsage?.billingCycleStart?.date
         let end = usage.billingCycleEnd?.date ?? usage.planUsage?.billingCycleEnd?.date
-        return report(.cursor, source: .cursorDesktop, account: account, start: start, end: end, used: percent, at: date)
+        return report(.cursor, source: .cursorDesktop, account: account, start: start, end: end, used: percent, at: date, previous: previous)
     }
 
-    static func grok(_ data: Data, at date: Date) throws -> ProbeReport {
+    static func grok(_ data: Data, at date: Date, previous: @autoclosure () -> QuotaReading? = nil) throws -> ProbeReport {
         let reply = try JSONDecoder().decode(GrokReply.self, from: data)
         if let error = reply.error {
             if error.code == -32601 { throw ProbeIssue.unsupportedClient }
@@ -25,19 +25,33 @@ enum SubscriptionProvider {
         let end = config.currentPeriod?.end?.date ?? config.billingPeriodEnd?.date
         let account = config.accountId?.hash ?? config.userId?.hash ?? "local-grok"
         return report(.grok, source: .grokCLI, account: account, start: start, end: end,
-                      used: config.creditUsagePercent, at: date)
+                      used: config.creditUsagePercent, at: date, previous: previous)
     }
 
     private static func report(
-        _ agent: Agent, source: QuotaSource, account: String, start: Date?, end: Date?, used: Double?, at date: Date
+        _ agent: Agent, source: QuotaSource, account: String, start: Date?, end: Date?, used: Double?, at date: Date, previous: () -> QuotaReading?
     ) -> ProbeReport {
-        guard let start, let end, start <= date, date < end, let period = period(length: end.timeIntervalSince(start)), let used,
-              let window = QuotaWindow(used: used, resetAt: end) else {
+        let windowPeriod: QuotaPeriod?
+        if let start, let end, start <= date {
+            windowPeriod = period(length: end.timeIntervalSince(start))
+        } else if start == nil, !account.isEmpty, !(agent == .grok && account == "local-grok"),
+                  let prior = previous(), prior.agent == agent, prior.account == account, prior.source == source,
+                  let windows = prior.groups.first(where: { $0.id == "subscription" })?.windows, windows.count == 1,
+                  let window = windows.values.first {
+            if let start = window.startAt, let end = window.resetAt {
+                windowPeriod = period(length: end.timeIntervalSince(start))
+            } else {
+                windowPeriod = prior.confirmedSubscriptionPeriod
+            }
+        } else { windowPeriod = nil }
+        guard let end, date < end, let period = windowPeriod, let used,
+              let window = QuotaWindow(used: used, resetAt: end, startAt: start) else {
             return ProbeReport(issue: .noWindows, login: .authenticated)
         }
         let group = QuotaGroup(id: "subscription", name: "订阅额度", windows: [period: window])
-        return ProbeReport(reading: QuotaReading(agent: agent, account: account, source: source, capturedAt: date,
-                                                groups: [group]), login: .authenticated)
+        var reading = QuotaReading(agent: agent, account: account, source: source, capturedAt: date, groups: [group])
+        reading.confirmedSubscriptionPeriod = period
+        return ProbeReport(reading: reading, login: .authenticated)
     }
 
     private static func period(length: TimeInterval) -> QuotaPeriod? {
@@ -95,7 +109,7 @@ enum SubscriptionProvider {
             let text = try? value.decode(String.self)
             let number = (try? value.decode(Double.self)) ?? text.flatMap(Double.init)
             if let number {
-                date = epoch(number > 10_000_000_000 ? number / 1_000 : number)
+                date = unixSeconds(number).map(Date.init(timeIntervalSince1970:))
             } else {
                 date = isoDate(text)
             }

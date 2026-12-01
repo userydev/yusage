@@ -101,7 +101,9 @@ public actor LocalProviders {
             request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
             let (data, response) = try await http.data(for: request)
             switch (response as? HTTPURLResponse)?.statusCode {
-            case 200: return try SubscriptionProvider.cursor(data, account: credential.account, at: .now)
+            case 200:
+                return try SubscriptionProvider.cursor(data, account: credential.account, at: .now,
+                                                       previous: files.read(QuotaLedger.self, from: "quota.json")?.readings[.cursor])
             case 401: return ProbeReport(issue: .signInRequired)
             case 403: return ProbeReport(issue: .credentialsUnavailable)
             case 429: return ProbeReport(issue: .throttled)
@@ -116,7 +118,7 @@ public actor LocalProviders {
         guard let executable = Self.executable(for: .grok) else { return ProbeReport(issue: .missingClient) }
         do {
             let response = try await LocalCommand.run(executable, ["agent", "stdio"], mode: .grokBilling)
-            return try SubscriptionProvider.grok(response, at: .now)
+            return try SubscriptionProvider.grok(response, at: .now, previous: files.read(QuotaLedger.self, from: "quota.json")?.readings[.grok])
         } catch {
             return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse)
         }

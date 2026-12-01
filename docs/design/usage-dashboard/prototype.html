@@ -1,0 +1,1231 @@
+<title>YUsage 用量面板</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: prototype bar above a replica of the YUsage main window. Sidebar | (header / [calendar heatmap + NEW usage analysis] | day panel). Native macOS metrics: 13pt headline, 12pt body, 10–11pt captions, 4pt capsules. */
+:root {
+  --desk: #dedde3; --win: #ffffff; --side: #ececee; --panel: #f7f7f8; --title: #f2f2f4; --canvas: #f3f3f5; --card: #ffffff; --card-line: #e4e4e8; --on-heat: #ffffff; --h4p: 88%;
+  --text: #1d1d1f; --sec: #85858b; --ter: #b3b3b8; --sep: #e2e2e6; --track: #ebebee; --hover: #f2f2f5;
+  --seg-bg: #e9e9ec; --seg-on: #ffffff; --shadow: #00000024; --accent: #007aff; --red: #d70015; --green: #34c759; --ok: #1f7a4d; --ticket: #c8642a;
+  --ink: #5c47c4; --heat-empty: #f0f0f2; --heat-future: #f4f4f6;
+  --h1: 10%; --h2: 22%; --h3: 38%; --h4: 77%; --h5: 100%;
+  --a-codex: #5c47c4; --a-claude: #a34a2e; --a-antigravity: #295cbd; --a-cursor: #303030; --a-grok: #305769;
+  --k-long: #e8590c; --k-sub: #1098ad; --k-rb: #d49b00; --k-norm: #c7c7cc;
+  --tl-r: #ff5f57; --tl-y: #febc2e; --tl-g: #28c840;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Noto Sans CJK SC", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --desk: #0f0f11; --win: #1e1e20; --side: #29292c; --panel: #232326; --title: #2a2a2d; --canvas: #18181a; --card: #252528; --card-line: #323236; --on-heat: #f2f2f5;
+    --text: #f2f2f5; --sec: #98989f; --ter: #66666c; --sep: #38383b; --track: #343437; --hover: #2a2a2e;
+    --seg-bg: #333336; --seg-on: #5b5b60; --shadow: #00000080; --accent: #0a84ff; --red: #ff6961; --green: #30d158; --ok: #5bd69a; --ticket: #f0935c;
+    --ink: #bfb3ff; --heat-empty: #2b2b2f; --heat-future: #262629;
+    --h1: 14%; --h2: 23%; --h3: 32%; --h4: 41%; --h5: 50%;
+    --a-codex: #bfb3ff; --a-claude: #ffa882; --a-antigravity: #85b5ff; --a-cursor: #e3e3e3; --a-grok: #abccde;
+    --k-long: #e2671f; --k-sub: #1b97aa; --k-rb: #b8850f; --k-norm: #58585d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --desk: #0f0f11; --win: #1e1e20; --side: #29292c; --panel: #232326; --title: #2a2a2d; --canvas: #18181a; --card: #252528; --card-line: #323236; --on-heat: #f2f2f5;
+  --text: #f2f2f5; --sec: #98989f; --ter: #66666c; --sep: #38383b; --track: #343437; --hover: #2a2a2e;
+  --seg-bg: #333336; --seg-on: #5b5b60; --shadow: #00000080; --accent: #0a84ff; --red: #ff6961; --green: #30d158; --ok: #5bd69a; --ticket: #f0935c;
+  --ink: #bfb3ff; --heat-empty: #2b2b2f; --heat-future: #262629;
+  --h1: 14%; --h2: 23%; --h3: 32%; --h4: 41%; --h5: 50%;
+  --a-codex: #bfb3ff; --a-claude: #ffa882; --a-antigravity: #85b5ff; --a-cursor: #e3e3e3; --a-grok: #abccde;
+    --k-long: #e2671f; --k-sub: #1b97aa; --k-rb: #b8850f; --k-norm: #58585d;
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+
+body { background: var(--desk); color: var(--text); font: 12px/1.4 var(--sans); -webkit-font-smoothing: antialiased; }
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; cursor: default; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
+.num { font-variant-numeric: tabular-nums; }
+svg.mk { width: 14px; height: 14px; fill: currentColor; flex: none; display: block; }
+
+/* prototype bar */
+.proto { max-width: 1340px; margin: 0 auto; padding-block: 14px 44px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 12px; justify-items: center; }
+.proto-bar { width: 100%; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 12px; color: var(--sec); }
+.proto-bar b { color: var(--text); font-weight: 600; }
+.pg { display: flex; align-items: center; gap: 6px; }
+.seg { display: inline-flex; background: var(--seg-bg); border-radius: 6px; padding: 1px; gap: 1px; }
+.seg button { padding: 2px 9px; border-radius: 5px; color: var(--text); font-size: 12px; line-height: 18px; white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: var(--seg-on); box-shadow: 0 0 0 .5px var(--shadow), 0 1px 1.5px var(--shadow); font-weight: 500; }
+.proto-note { width: 100%; font-size: 12px; color: var(--sec); margin: 0; }
+.proto-note mark { background: color-mix(in srgb, var(--ink) 16%, transparent); color: var(--text); padding: 0 4px; border-radius: 3px; }
+
+/* window */
+.win { width: var(--winw, 1080px); max-width: 100%; height: var(--winh, auto); background: var(--win); border-radius: 11px; box-shadow: 0 0 0 .5px #00000040, 0 22px 60px var(--shadow); overflow: hidden; display: flex; flex-direction: column; position: relative; }
+.titlebar { height: 28px; flex: none; display: flex; align-items: center; padding: 0 12px; background: var(--side); position: relative; }
+.lights { display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+.lights i:nth-child(1) { background: var(--tl-r); } .lights i:nth-child(2) { background: var(--tl-y); } .lights i:nth-child(3) { background: var(--tl-g); }
+.titlebar .wt { position: absolute; left: 0; right: 0; text-align: center; font-weight: 600; font-size: 13px; color: var(--sec); pointer-events: none; }
+.titlebar .sb { margin-left: auto; color: var(--sec); position: relative; }
+.titlebar .sb svg { width: 17px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.3; display: block; }
+.body { flex: 1; min-height: 0; display: flex; }
+.side { width: 195px; flex: none; background: var(--side); padding: 6px 10px 16px; display: flex; flex-direction: column; gap: 1px; overflow: auto; }
+.win[data-w="narrow"] .side { display: none; }
+.side .it { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; font-size: 13px; }
+.side .it.on { background: color-mix(in srgb, var(--text) 9%, transparent); }
+.side .it .ic { width: 16px; height: 16px; display: grid; place-items: center; color: var(--sec); flex: none; }
+.side .it .ic svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.3; }
+.side .it .ic svg.mk { stroke: none; fill: currentColor; }
+.side .it .badge { margin-left: auto; color: var(--red); font-size: 12px; }
+.side .grp { font-size: 11px; color: var(--sec); font-weight: 600; padding: 12px 8px 3px; }
+.side .st { margin-left: auto; width: 9px; height: 9px; border-radius: 2px; background: var(--green); }
+.side .st.off { background: transparent; box-shadow: inset 0 0 0 1px var(--ter); }
+.side .glyph { font-size: 11px; color: var(--sec); font-family: ui-monospace, Menlo, monospace; }
+
+.content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.phead { height: 52px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 17px; border-bottom: 1px solid var(--sep); }
+.phead h1 { font-size: 20px; font-weight: 700; margin: 0; letter-spacing: .01em; }
+.phead .ic { color: var(--ink); }
+.phead .ic svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.4; display: block; }
+.phead .sp { flex: 1; }
+.tool { width: 28px; height: 24px; display: grid; place-items: center; border-radius: 5px; color: var(--sec); }
+.tool:hover { background: var(--hover); }
+.tool svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+.tool .shape-preview { width: 13px; height: 13px; background: var(--text); }
+.tool.busy svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.split { flex: 1; min-height: 0; display: flex; }
+/* selected day, under the heatmap (replaces the old right-hand panel) */
+.day { margin: 0 17px; padding: 12px 14px 13px; background: var(--panel); border-radius: 8px; display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 6px 24px; align-items: start; container: day / inline-size; }
+.day h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.day .cap { font-size: 10px; color: var(--sec); margin-top: 3px; }
+.day .bigtok { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.day h4 { margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--sec); }
+.day .ags { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 18px; }
+.day .evs { display: grid; gap: 8px; min-width: 170px; }
+.day .ev { display: flex; gap: 6px; align-items: flex-start; }
+.day .ev b { font-size: 12px; font-weight: 500; display: block; }
+.day .ev span.t { font-size: 10px; color: var(--sec); }
+.day .ev .tkic { width: 14px; height: 10px; border-radius: 2px; border: 1.5px solid var(--ticket); margin-top: 2px; flex: none; }
+.day .more { font-size: 10px; color: var(--sec); margin-top: 6px; }
+.win[data-w="narrow"] .day { grid-template-columns: minmax(0, 1fr); }
+@container main (max-width: 600px) { .day { grid-template-columns: minmax(0, 1fr); } }
+.mainscroll { flex: 1; min-width: 0; overflow: auto; container: main / inline-size; }
+.detail { width: 232px; flex: none; background: var(--panel); border-left: 1px solid var(--sep); overflow: auto; padding: 19px 17px; display: flex; flex-direction: column; gap: 12px; }
+.win[data-stacked="true"] .split { flex-direction: column; overflow: auto; }
+.win[data-stacked="true"] .mainscroll { overflow: visible; display: contents; }
+.win[data-stacked="true"] .cal { order: 1; }
+.win[data-stacked="true"] .detail { order: 2; width: auto; border-left: 0; border-top: 1px solid var(--sep); border-bottom: 1px solid var(--sep); overflow: visible; padding: 14px 12px; }
+.win[data-stacked="true"] .dash { order: 3; padding-inline: 12px; container: main / inline-size; }
+.win[data-stacked="true"] .cal { padding-inline: 12px; }
+
+/* calendar heatmap (existing, unchanged) */
+.cal { padding: 14px 17px 16px; display: grid; gap: 9px; }
+.cal-h { display: flex; align-items: center; }
+.cal-h h2 { margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; flex: 1; }
+.btn { font-size: 12px; padding: 2px 9px; border-radius: 5px; background: var(--win); box-shadow: 0 0 0 .5px var(--shadow), 0 .5px 1.5px var(--shadow); }
+.heat { display: grid; gap: 2px; }
+.heat .ml { font-size: 11px; color: var(--sec); font-weight: 500; white-space: nowrap; line-height: 1.15; padding-bottom: 3px; }
+.heat .ml.cur { color: var(--text); font-weight: 600; }
+.heat .ml small { display: block; font-size: 9px; font-weight: 400; color: var(--sec); }
+.heat .wl { font-size: 10px; color: var(--sec); line-height: 1; align-self: center; white-space: nowrap; }
+.pm { width: 100%; aspect-ratio: 1; background: var(--c, var(--heat-empty)); border-radius: 1.5px; position: relative; display: block; }
+.shape-round .pm { border-radius: 50%; }
+.shape-bead .pm { border-radius: 50%; background: radial-gradient(circle, var(--win) 0 21%, var(--c, var(--heat-empty)) 23% 100%); }
+.pm.l0 { --c: var(--heat-empty); } .pm.fut { --c: var(--heat-future); }
+.pm.l1 { --c: color-mix(in srgb, var(--ink) var(--h1), transparent); }
+.pm.l2 { --c: color-mix(in srgb, var(--ink) var(--h2), transparent); }
+.pm.l3 { --c: color-mix(in srgb, var(--ink) var(--h3), transparent); }
+.pm.l4 { --c: color-mix(in srgb, var(--ink) var(--h4), transparent); }
+.pm.l5 { --c: color-mix(in srgb, var(--ink) var(--h5), transparent); }
+.pm.sel { --c: var(--accent); }
+.pm.rs { box-shadow: inset 0 0 0 1.5px var(--rc); --c: transparent; }
+.pm.tk::after { content: ""; position: absolute; right: -3px; top: -3px; width: 7px; height: 5px; border-radius: 1.5px; background: var(--ticket); box-shadow: 0 0 0 1px var(--win); }
+.heat button.pm:hover { outline: 1px solid var(--text); outline-offset: 1px; }
+.cal-leg { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--sec); }
+.cal-leg .pm { width: 10px; }
+.cal-leg .sp { flex: 1; }
+.cal-leg .rsbox { width: 10px; height: 10px; border-radius: 1.5px; box-shadow: inset 0 0 0 1.5px var(--a-antigravity); }
+.cal-leg .tkbox { width: 12px; height: 8px; border-radius: 2px; background: var(--ticket); margin-left: 10px; }
+
+/* day panel (existing, unchanged) */
+.detail h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.detail .cap { font-size: 10px; color: var(--sec); }
+.detail .bigtok { font-size: 25px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.detail hr { border: 0; border-top: 1px solid var(--sep); margin: 2px 0; width: 100%; }
+.detail h4 { margin: 0; font-size: 13px; font-weight: 600; }
+.detail .ev { display: flex; gap: 6px; align-items: flex-start; }
+.detail .ev b { font-size: 12px; font-weight: 500; display: block; }
+.detail .ev span.t { font-size: 10px; color: var(--sec); }
+.detail .ev .tkic { width: 14px; height: 10px; border-radius: 2px; border: 1.5px solid var(--ticket); margin-top: 2px; flex: none; }
+.drow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 3px 6px; align-items: center; }
+.drow .n { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.drow .v { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
+.drow .cap4 { grid-column: 1 / -1; }
+.cap4 { height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; display: flex; }
+.cap4 i { display: block; height: 100%; border-radius: 2px; }
+.detail .more { font-size: 10px; color: var(--sec); padding-left: 15px; }
+
+/* NEW: usage analysis */
+.dash { padding: 4px 17px 24px; display: grid; background: var(--canvas); border-top: 1px solid var(--sep); }
+.dash > .rule:first-child { display: none; }
+.dash > .rule { border: 0; border-top: 1px solid var(--sep); margin: 0; }
+.dhead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 16px 0 4px; }
+.dhead h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.dhead .sp { flex: 1; }
+.stepper { display: inline-flex; align-items: center; }
+.stepper button { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 4px; color: var(--sec); }
+.stepper button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.stepper button:disabled { opacity: .35; }
+.stepper svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 2; }
+.dsub { font-size: 11px; color: var(--sec); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding-bottom: 14px; }
+.dsub .range { color: var(--text); font-weight: 500; }
+.tagf { display: inline-flex; align-items: center; gap: 4px; padding: 0 3px 0 7px; height: 18px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--text); font-size: 11px; white-space: nowrap; }
+.tagf button { width: 14px; height: 14px; border-radius: 50%; display: grid; place-items: center; color: var(--sec); font-size: 10px; line-height: 1; }
+.tagf button:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.link { color: var(--accent); font-size: 11px; white-space: nowrap; }
+.link:hover { text-decoration: underline; }
+.notice { font-size: 11.5px; color: var(--sec); padding: 0 0 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.notice .bar { flex: none; width: 120px; height: 3px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.notice .bar i { display: block; height: 100%; width: 62%; background: var(--accent); }
+
+/* dashboard: 12-column grid of cards; rows stretch so cards in a row share a height */
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; padding-bottom: 6px; }
+.panel, .stat { background: var(--card); border: 1px solid var(--card-line); border-radius: 10px; }
+.sect.panel { padding: 12px 14px 14px; container: card / inline-size; }
+.g-ins { grid-column: span 12; }
+.g-trend { grid-column: span 8; } .g-cause { grid-column: span 4; }
+.g-sess { grid-column: span 7; } .g-proj { grid-column: span 5; }
+.g-where, .g-hist, .g-rhythm, .g-quota { grid-column: span 6; }
+.g-trend, .g-proj { display: flex; flex-direction: column; gap: 10px; }
+.g-trend #trend { flex: 1; min-height: 150px; }
+.g-proj { align-self: start; }
+.g-proj .tmap { height: 427px; }
+.g-cause .cause { flex: 1; }
+@container main (max-width: 999px) {
+  .stats { order: 1; } .g-ins { order: 2; } .g-trend { order: 3; grid-column: span 12; }
+  .g-cause { order: 4; grid-column: span 6; } .g-where { order: 5; }
+  .g-sess { order: 6; grid-column: span 12; } .g-proj { order: 7; grid-column: span 12; }
+  .g-hist { order: 8; } .g-rhythm { order: 9; } .g-quota { order: 10; grid-column: span 12; }
+}
+@container main (min-width: 800px) and (max-width: 999px) { .g-sess { grid-column: span 7; } .g-proj { grid-column: span 5; } }
+@container main (max-width: 700px) { .grid > * { grid-column: 1 / -1 !important; } }
+.g-rhythm .matrix .pm { height: 16px; }
+
+/* KPI tiles with sparklines */
+.stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stat { min-width: 0; display: grid; gap: 2px; align-content: start; padding: 11px 14px 10px; text-align: start; }
+.stat .lb { font-size: 11px; color: var(--sec); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.stat .lb .dotm { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.stat .vv { font-size: 24px; font-weight: 600; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
+.stat .vv small { font-size: 13px; font-weight: 500; margin-left: 1px; }
+.stat .s1 { font-size: 11px; color: var(--sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat .s1 b { color: var(--text); font-weight: 500; }
+.spark { display: block; width: 100%; height: 26px; margin-top: 5px; overflow: visible; }
+.spark .sa { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
+.spark .sl { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.spark .sb { stroke: var(--sep); stroke-width: 1; vector-effect: non-scaling-stroke; }
+@container main (max-width: 520px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.sect { min-width: 0; display: grid; gap: 10px; align-content: start; padding: 12px 0 13px; scroll-margin-top: 8px; }
+.sh { display: flex; align-items: baseline; gap: 4px 8px; flex-wrap: wrap; }
+.sh h3 { font-size: 13px; font-weight: 600; margin: 0; }
+.sh .hint { font-size: 11px; color: var(--sec); }
+.sh .sp { flex: 1; }
+.sh .seg { align-self: center; }
+.sh .seg button { font-size: 11px; padding: 1px 8px; line-height: 16px; }
+.legend { display: flex; flex-wrap: wrap; gap: 3px 11px; font-size: 11px; color: var(--sec); align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 4px; }
+.legend svg.mk { width: 11px; height: 11px; }
+.legend .dl { display: inline-block; width: 14px; height: 0; border-top: 1.5px dashed var(--sec); }
+.legend .dl.kl { border-top-color: var(--k-long); }
+.legend .ex { width: 10px; height: 9px; border-radius: 2px; background: color-mix(in srgb, var(--k-long) 40%, transparent); display: inline-block; }
+.legend .sw { width: 9px; height: 9px; border-radius: 2.5px; background: var(--c); display: inline-block; }
+.legend .ln { width: 12px; height: 2px; border-radius: 1px; background: var(--c); display: inline-block; }
+.legend .dotk { width: 7px; height: 7px; border-radius: 50%; background: var(--k-rb); display: inline-block; }
+.legend .tri { width: 0; height: 0; border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 6px solid var(--sec); display: inline-block; }
+.legend .bub { width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--sec); display: inline-block; }
+.legend .bub.s { width: 5px; height: 5px; }
+
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+svg .gl { stroke: var(--sep); stroke-width: 1; }
+svg .ax { fill: var(--sec); font-size: 10px; font-family: var(--sans); font-variant-numeric: tabular-nums; }
+svg .prev { fill: none; stroke: var(--sec); stroke-width: 1.2; stroke-dasharray: 3 3; }
+svg .hit { fill: transparent; }
+svg .hit:hover { fill: color-mix(in srgb, var(--text) 5%, transparent); }
+svg .selcol { fill: color-mix(in srgb, var(--accent) 10%, transparent); }
+svg .selmark { fill: var(--accent); }
+svg .fut { fill: var(--track); }
+svg .nod { fill: var(--sec); font-size: 11px; font-family: var(--sans); }
+.fa-codex { fill: var(--a-codex); } .fa-claude { fill: var(--a-claude); } .fa-antigravity { fill: var(--a-antigravity); } .fa-grok { fill: var(--a-grok); } .fa-cursor { fill: var(--a-cursor); }
+.fk-long { fill: var(--k-long); } .fk-sub { fill: var(--k-sub); } .fk-rb { fill: var(--k-rb); } .fk-norm { fill: var(--k-norm); }
+.k-long { --c: var(--k-long); } .k-sub { --c: var(--k-sub); } .k-rb { --c: var(--k-rb); } .k-norm { --c: var(--k-norm); } .k-good { --c: var(--ok); } .k-info { --c: var(--accent); }
+svg .thr { stroke: var(--k-long); stroke-width: 1; stroke-dasharray: 3 3; }
+svg .zone { fill: color-mix(in srgb, var(--k-long) 6%, transparent); }
+svg .zl { fill: var(--sec); font-size: 10px; font-family: var(--sans); }
+svg path.seg, svg .bar { transition: opacity .15s; }
+svg path.seg:hover, svg .bar:hover { opacity: .8; }
+svg .dim { opacity: .22; }
+svg .ct1 { fill: var(--text); font-size: 16px; font-weight: 600; font-family: var(--sans); }
+svg .ct2 { fill: var(--sec); font-size: 10px; font-family: var(--sans); }
+
+/* insights */
+.ins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@container main (max-width: 540px) { .ins { grid-template-columns: minmax(0, 1fr); } }
+
+.g-ins .ins { grid-template-columns: minmax(0, 1fr); gap: 10px 28px; }
+@container card (min-width: 600px) { .g-ins .ins { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.g-ins .card { background: none; border-radius: 0; padding: 0; gap: 2px 8px; }
+.g-ins .card h4 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-ins .card p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card { background: color-mix(in srgb, var(--text) 4.5%, transparent); border-radius: 8px; padding: 10px 12px 11px 10px; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 8px; align-content: start; }
+.card .ci { grid-row: 1 / span 3; width: 18px; height: 18px; display: grid; place-items: center; color: var(--c); margin-top: -1px; }
+.card .ci svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.card h4 { margin: 0; font-size: 12.5px; font-weight: 600; line-height: 1.35; }
+.card p { margin: 0; font-size: 11.5px; color: var(--sec); line-height: 1.5; }
+.card .cf { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; font-size: 11px; color: var(--sec); margin-top: 2px; }
+.card .cf b { color: var(--text); font-weight: 600; }
+.card .cf .link { margin-left: auto; }
+
+/* causes */
+.cause { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 20px; align-items: center; }
+.donut svg { width: 124px; height: 124px; display: block; }
+.clist { display: grid; gap: 7px; min-width: 0; }
+.crow { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; gap: 1px 7px; align-items: center; text-align: start; padding: 3px 5px; margin: -3px -5px; border-radius: 5px; width: calc(100% + 10px); min-width: 0; }
+.crow:hover { background: var(--hover); }
+.crow.on { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.crow .sw { width: 9px; height: 9px; border-radius: 2.5px; background: var(--c); }
+.crow .n { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.crow .n.reg { font-weight: 400; }
+.crow .v { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.crow .v small { color: var(--sec); font-size: 10px; margin-left: 4px; display: inline-block; min-width: 28px; }
+.crow .d { grid-column: 2 / -1; font-size: 10px; color: var(--sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crow.sub1 { padding-left: 21px; grid-template-columns: 7px minmax(0, 1fr) auto; }
+.crow.sub1 .n, .crow.sub1 .v { font-size: 11px; }
+.crow.sub1 .sw { width: 7px; height: 7px; border-radius: 2px; }
+.crow.muted .n { color: var(--sec); }
+.typeline { font-size: 11px; color: var(--sec); display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
+.typeline b { color: var(--text); font-weight: 500; }
+.typeline .sw { width: 7px; height: 7px; border-radius: 2px; background: var(--c); display: inline-block; margin-right: 3px; }
+@container card (max-width: 330px) { .cause, .sun { grid-template-columns: minmax(0, 1fr); justify-items: center; } .clist { width: 100%; } }
+
+/* sessions */
+.scatter svg .pt { stroke: var(--win); stroke-width: 1; fill-opacity: .62; }
+.scatter svg .pt.fade { opacity: .13; }
+.scatter svg .pt.open { stroke: var(--text); stroke-width: 1.8; fill-opacity: .9; }
+svg .plab { fill: var(--text); font-size: 10.5px; font-family: var(--sans); paint-order: stroke; stroke: var(--win); stroke-width: 3px; stroke-linejoin: round; }
+.slist { display: grid; }
+.shd, .srow { display: grid; grid-template-columns: 14px minmax(0, 1fr) 84px 42px 58px 64px; gap: 0 10px; align-items: center; }
+.shd { font-size: 10px; color: var(--sec); padding: 0 5px 5px; border-bottom: 1px solid var(--sep); }
+.shd span:nth-child(n+4) { text-align: right; }
+.srow { padding: 6px 5px; border-bottom: 1px solid var(--sep); text-align: start; width: 100%; }
+button.srow:hover { background: var(--hover); }
+.srow.open { background: color-mix(in srgb, var(--text) 4.5%, transparent); border-bottom-color: transparent; }
+.srow .t { min-width: 0; display: grid; gap: 2px; }
+.srow .t b { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow .t > span { font-size: 10.5px; color: var(--sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow .t .m { display: flex; align-items: center; gap: 0 10px; min-width: 0; }
+.srow .t .mt { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; }
+.srow .t .m .chips { flex: none; flex-wrap: nowrap; margin-top: 0; }
+.srow .num { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.srow .num small { display: block; font-size: 10px; color: var(--sec); }
+.srow svg.cs { width: 84px; height: 26px; display: block; overflow: visible; }
+svg .ca { opacity: .16; }
+svg .cv { fill: none; stroke-width: 1.3; stroke-linejoin: round; }
+.st-codex { stroke: var(--a-codex); } .st-claude { stroke: var(--a-claude); } .st-antigravity { stroke: var(--a-antigravity); } .st-grok { stroke: var(--a-grok); } .st-cursor { stroke: var(--a-cursor); }
+.chips { display: flex; flex-wrap: wrap; gap: 2px 9px; margin-top: 1px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--sec); white-space: nowrap; }
+.chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.chip.k-long, .chip.k-rb, .chip.k-sub { color: var(--text); }
+.smore { display: flex; gap: 12px; align-items: center; padding-top: 8px; font-size: 11px; color: var(--sec); flex-wrap: wrap; }
+.pin { font-size: 10px; color: var(--sec); padding: 8px 5px 2px; }
+@container card (max-width: 520px) { .shd, .srow { grid-template-columns: 14px minmax(0, 1fr) 56px 52px 60px; gap: 0 8px; } .c-rq { display: none; } .srow svg.cs { width: 56px; } }
+.sdet { padding: 6px 5px 14px; background: color-mix(in srgb, var(--text) 4.5%, transparent); border-bottom: 1px solid var(--sep); display: grid; gap: 10px; }
+.sfacts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
+.sfacts div { display: grid; gap: 1px; min-width: 0; }
+.sfacts span { font-size: 10.5px; color: var(--sec); }
+.sfacts b { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container main (max-width: 520px) { .sfacts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.advice { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 7px; font-size: 11.5px; line-height: 1.55; }
+.advice svg { width: 15px; height: 15px; fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; margin-top: 1px; }
+.sact { display: flex; gap: 8px; flex-wrap: wrap; }
+svg .rbm { fill: var(--k-rb); stroke: var(--win); stroke-width: 1.5; }
+svg .ovr { fill: var(--k-long); opacity: .4; }
+svg .cpm { fill: var(--sec); }
+
+/* where: sunburst + treemap */
+.sun { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 28px; align-items: center; }
+.alist { grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 12px 28px; align-content: start; }
+.agrp { display: grid; gap: 5px; align-content: start; min-width: 0; }
+.sun svg { width: 112px; height: 112px; display: block; }
+.crow svg.mk { width: 13px; height: 13px; }
+.crow.ag { grid-template-columns: 14px minmax(0, 1fr) auto; }
+.tmap { position: relative; height: 160px; }
+.tile { position: absolute; border-radius: 4px; overflow: hidden; padding: 5px 7px 9px; display: flex; flex-direction: column; gap: 1px; text-align: start; background: color-mix(in srgb, var(--text) 5%, var(--win)); }
+.tile:hover { background: color-mix(in srgb, var(--text) 9%, var(--win)); }
+.tile.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.tile b { font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile span { font-size: 10.5px; color: var(--sec); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .mix { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; display: flex; gap: 1px; }
+.tile .mix i { display: block; height: 100%; }
+.tile.un, .tile.other { background: color-mix(in srgb, var(--text) 3%, var(--win)); }
+.tile.h1 { background: color-mix(in srgb, var(--ink) var(--h1), var(--card)); } .tile.h2 { background: color-mix(in srgb, var(--ink) var(--h2), var(--card)); }
+.tile.h3 { background: color-mix(in srgb, var(--ink) var(--h3), var(--card)); } .tile.h4 { background: color-mix(in srgb, var(--ink) var(--h4p, var(--h4)), var(--card)); }
+.tile.h5 { background: color-mix(in srgb, var(--ink) var(--h5), var(--card)); }
+.tile[class*=" h"]:hover { filter: brightness(.94); }
+.tile.h4 b, .tile.h5 b { color: var(--on-heat); } .tile.h4 span, .tile.h5 span { color: var(--on-heat); }
+.tile.cur, .tile.hov { box-shadow: inset 0 0 0 2px var(--accent); }
+.tile em { position: absolute; top: 4px; right: 4px; font-style: normal; font-size: 9.5px; font-weight: 600; color: #fff; background: var(--accent); padding: 0 5px; border-radius: 7px; line-height: 14px; }
+.tile.un b, .tile.other b { color: var(--sec); font-weight: 500; }
+
+/* rhythm + quota (kept from v2) */
+.matrix { display: grid; grid-template-columns: 28px repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.matrix .pm { aspect-ratio: auto; height: 12px; }
+.strip .pm { aspect-ratio: auto; height: 16px; }
+.matrix .hl { font-size: 9.5px; color: var(--sec); white-space: nowrap; line-height: 1; padding-bottom: 2px; }
+.matrix .wl { font-size: 10px; color: var(--sec); line-height: 1; }
+.facts { font-size: 11px; color: var(--sec); display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.facts b { color: var(--text); font-weight: 500; }
+.mleg { display: flex; align-items: center; gap: 3px; font-size: 10px; color: var(--sec); }
+.mleg .pm { width: 9px; }
+.strip { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; }
+.rows { display: grid; gap: 9px; }
+.qgrid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); gap: 12px 32px; }
+.qrow { display: grid; grid-template-columns: 14px 122px auto minmax(0, 1fr); gap: 2px 10px; align-items: center; }
+@container card (max-width: 430px) { .qrow { grid-template-columns: 14px minmax(0, 1fr) auto; gap: 2px 6px; } .qrow .q2 { grid-column: 2 / -1; } }
+.qrow .n { font-size: 12px; font-weight: 600; white-space: nowrap; display: flex; gap: 5px; align-items: baseline; min-width: 0; color: var(--text); }
+.qrow .n small { font-size: 10px; font-weight: 400; color: var(--sec); }
+.qbars { display: flex; gap: 2px; align-items: flex-end; height: 24px; border-top: 1px dashed var(--sep); }
+.qbars i { width: 10px; display: block; border-radius: 1.5px 1.5px 0 0; background: color-mix(in srgb, var(--c) 45%, transparent); }
+.qbars i.full { background: var(--red); }
+.qbars i.cur { background: transparent; box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--c) 70%, transparent); }
+.qbars i.none { height: 2px !important; background: var(--track); }
+.qrow .q2 { font-size: 10.5px; color: var(--sec); line-height: 1.4; }
+.qrow .q2 b { font-weight: 600; }
+.st-tight { color: var(--red); } .st-fit { color: var(--text); } .st-easy { color: var(--ok); } .st-few { color: var(--sec); }
+.empty { font-size: 11.5px; color: var(--sec); line-height: 1.55; margin: 0; }
+.na { color: var(--sec); }
+.foot { font-size: 10.5px; color: var(--sec); padding-top: 12px; border-top: 1px solid var(--sep); line-height: 1.6; margin: 0; }
+
+
+.tip { position: fixed; z-index: 30; pointer-events: none; background: var(--win); border-radius: 7px; box-shadow: 0 0 0 .5px var(--shadow), 0 6px 18px var(--shadow); padding: 7px 9px; font-size: 11px; min-width: 140px; display: none; color: var(--text); }
+.tip .th { font-weight: 600; margin-bottom: 3px; }
+.tip .tr { display: flex; gap: 8px; justify-content: space-between; align-items: center; font-variant-numeric: tabular-nums; }
+.tip .tr span { display: inline-flex; gap: 5px; align-items: center; color: var(--sec); }
+.tip .tr svg.mk { width: 10px; height: 10px; }
+.tip .tt { border-top: 1px solid var(--sep); margin-top: 3px; padding-top: 3px; }
+.toast { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: color-mix(in srgb, var(--text) 88%, transparent); color: var(--win); padding: 6px 12px; border-radius: 7px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 40; max-width: 90%; }
+.toast.show { opacity: 1; }
+.c-codex { --c: var(--a-codex); color: var(--a-codex); } .c-claude { --c: var(--a-claude); color: var(--a-claude); } .c-antigravity { --c: var(--a-antigravity); color: var(--a-antigravity); } .c-grok { --c: var(--a-grok); color: var(--a-grok); } .c-cursor { --c: var(--a-cursor); color: var(--a-cursor); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+
+<div class="proto">
+  <div class="proto-bar" role="toolbar" aria-label="原型控制">
+    <b>原型 · 示例数据</b>
+    <div class="pg">窗口宽度 <div class="seg" data-ctl="width"><button data-v="wide">1280</button><button data-v="default">1080</button><button data-v="narrow">640</button></div></div>
+    <div class="pg">窗口高度 <div class="seg" data-ctl="height"><button data-v="all">全部展开</button><button data-v="real">实际高度</button></div></div>
+    <div class="pg">外观 <div class="seg" data-ctl="theme"><button data-v="system">跟随系统</button><button data-v="light">浅色</button><button data-v="dark">深色</button></div></div>
+    <div class="pg">数据状态 <div class="seg" data-ctl="mode"><button data-v="normal">正常</button><button data-v="indexing">首次读取中</button><button data-v="few">只有两天</button><button data-v="noquota">额度未积累</button></div></div>
+  </div>
+  <p class="proto-note">改成左右两栏：去掉右侧当天栏，选中那天的明细放到热力图下方。热力图和侧栏照现有界面复刻。<mark>热力图下方的「用量分析」</mark>是新设计：发现与建议、消耗原因、会话排行和单个会话的上下文曲线。右上角的方块按钮切换像素形状。</p>
+
+  <div class="win" id="win">
+    <div class="titlebar"><div class="lights"><i></i><i></i><i></i></div><div class="wt">YUsage</div>
+      <button class="sb" data-toast="原型：显示或隐藏侧栏" aria-label="侧栏"><svg viewBox="0 0 17 14"><rect x=".7" y=".7" width="15.6" height="12.6" rx="2.5"/><path d="M6 .7v12.6"/></svg></button></div>
+    <div class="body">
+      <nav class="side" id="side" aria-label="YUsage"></nav>
+      <div class="content">
+        <header class="phead">
+          <span class="ic"><svg viewBox="0 0 18 18"><rect x="2" y="3.2" width="14" height="12.5" rx="2"/><path d="M2 7h14M6 1.8v2.6M12 1.8v2.6"/><path d="M5.5 10h1M8.5 10h1M11.5 10h1M5.5 12.6h1M8.5 12.6h1"/></svg></span>
+          <h1>用量日历</h1><span class="sp"></span>
+          <button class="tool" id="refresh" aria-label="刷新"><svg viewBox="0 0 16 16"><path d="M13.2 6.4A5.3 5.3 0 1 0 13.5 9"/><path d="M13.6 2.6v3.9H9.7"/></svg></button>
+          <button class="tool" id="shapebtn" aria-label="切换像素形状" title="像素形状"><span class="shape-preview" id="shapeprev"></span></button>
+        </header>
+        <div class="split">
+          <div class="mainscroll" id="mainscroll">
+            <section class="cal" id="cal" aria-label="一年用量日历"></section>
+            <section class="day" id="detail" aria-label="选中的一天"></section>
+            <section class="dash" id="dash" aria-label="用量分析"></section>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+  </div>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+(() => {
+'use strict';
+const DAY = 86400000;
+const TD = Date.UTC(2026, 10, 30) / DAY;          // 2026-11-30, Monday
+const NOWH = 11, NOWF = 0.07;                     // 11:04
+const WD = ['一', '二', '三', '四', '五', '六', '日'];
+const HWD = [944,533,322,302,229,186,458,446,1245,1418,1261,1219,1132,891,680,462,270,312,590,1192,1713,1385,1443,1290];
+const HWE = [760,610,420,300,210,150,140,190,380,640,900,1080,1180,1220,1150,980,900,980,1080,1280,1460,1380,1280,1020];
+const MARK = {
+  codex: '<path clip-rule="evenodd" d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.740 7.740 0 01-.495-1.283 6.110 6.110 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"/>',
+  claude: '<path clip-rule="evenodd" d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z"/>',
+  antigravity: '<path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z"/>',
+  cursor: '<path d="M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z"/>',
+  grok: '<path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/>',
+};
+const mk = (id, size) => `<svg class="mk c-${id}" viewBox="0 0 24 24" fill-rule="evenodd" aria-hidden="true"${size ? ` style="width:${size}px;height:${size}px"` : ''}>${MARK[id]}</svg>`;
+
+const PRICE = { // $ per 1M tokens: input, output, cache read, cache write
+  'claude-opus-5-5': [5, 25, .5, 6.25], 'claude-sonnet-5-5': [3, 15, .3, 3.75], 'claude-fable-5-2': [15, 75, 1.5, 18.75],
+  'gpt-6.2-sol': [1.25, 10, .125, 0], 'gpt-6-astra': [2, 16, .2, 0], 'gpt-6.2-astra': [2.5, 20, .25, 0], 'codex-auto-review': null,
+  'gemini-4-hydrogen-high': [1.25, 10, .31, 0], 'gemini-4-neon-high': [2.5, 15, .625, 0], 'gemini-3.8-flash': [.3, 2.5, .075, 0],
+  'grok-4.7-build': [3, 15, .75, 0], 'grok-4.6-build': [3, 15, .75, 0], 'cursor-auto': null,
+};
+const AG = [
+  { id: 'codex', name: 'Codex', start: [2026, 1, 18], base: 1.2e8, avgS: 1.8e6,
+    comp: { in: .03, cr: .9665, cw: 0, out: .0035 },
+    models: [['gpt-6.2-sol', .55], ['gpt-6-astra', .25], ['gpt-6.2-astra', .15], ['codex-auto-review', .05]],
+    projects: { 'web-app': .25, 'api-server': .24, 'yusage': .20, 'data-pipeline': .14, 'scratch': .09, 'benchmarks': .03, '': .05 } },
+  { id: 'claude', name: 'Claude Code', start: [2026, 4, 6], base: 1.8e8, avgS: 1.04e7,
+    comp: { in: .0002, cr: .9877, cw: .0097, out: .0024 },
+    models: [['claude-opus-5-5', .88], ['claude-sonnet-5-5', .105], ['claude-fable-5-2', .015]],
+    projects: { 'web-app': .29, 'yusage': .27, 'api-server': .17, 'data-pipeline': .11, 'infra': .06, 'notes': .04, 'docs-site': .025, 'cli-tools': .015, 'experiments': .01 } },
+  { id: 'antigravity', name: 'Antigravity', start: [2026, 9, 13], base: 3.6e7, avgS: 1.28e6,
+    comp: { in: .0904, cr: .8996, cw: 0, out: .01 },
+    models: [['gemini-4-hydrogen-high', .45], ['gemini-4-neon-high', .35], ['gemini-3.8-flash', .20]], projects: { '': 1 } },
+  { id: 'cursor', name: 'Cursor', start: [2026, 10, 3], base: 8.8e6, avgS: 3.6e5, sporadic: .3,
+    comp: { in: .25, cr: .70, cw: 0, out: .05 }, models: [['cursor-auto', 1]], projects: { '': 1 } },
+  { id: 'grok', name: 'Grok Build', start: [2026, 8, 14], base: 6.4e6, avgS: 4.4e5, sporadic: .35,
+    comp: { in: .129, cr: .8585, cw: 0, out: .0125 }, models: [['grok-4.7-build', .6], ['grok-4.6-build', .4]], projects: { '': 1 } },
+];
+const WT = { 'web-app': 4, 'yusage': 3, 'api-server': 2 };
+const cpt = (a, m) => { const p = PRICE[m]; return p ? (a.comp.in * p[0] + a.comp.out * p[1] + a.comp.cr * p[2] + a.comp.cw * p[3]) / 1e6 : 0; };
+AG.forEach(a => { a.cpt = a.models.reduce((s, [m, w]) => s + w * cpt(a, m), 0); a.unpriced = a.models.reduce((s, [m, w]) => s + (PRICE[m] ? 0 : w), 0); a.startDi = Date.UTC(...a.start) / DAY; });
+const QUOTA = [
+  { id: 'codex', period: '周', cycles: [45, 52, 61, 58, 70, 66, 74, 38], hit5h: 1 },
+  { id: 'claude', period: '周', cycles: [72, 88, 100, 95, 100, 81, 100, 64], hit5h: 9, wait: '平均等 11 小时恢复' },
+  { id: 'antigravity', period: '周', cycles: [null, null, null, 22, 35, 41, 30, 12], hit5h: 0 },
+  { id: 'cursor', period: '月', cycles: [null, null, null, null, null, null, 34, 18], hit5h: null },
+  { id: 'grok', period: '周', cycles: [5, 8, 3, 2, 6, 4, 3, 1], hit5h: 0 },
+];
+const SIDE_MORE = [['OpenCode', '&lt;/&gt;'], ['Kimi Code', '✦'], ['GitHub Copilot', '&lt;/&gt;'], ['DeepSeek TUI', '|||']];
+
+/* ---------- state ---------- */
+const S = { range: 'd30', off: 0, weekStart: null, yearOff: 0, metric: 'cost', eff: 'cost', solo: null, model: null, project: null,
+  sel: TD, cause: null, open: null, sort: 'v', more: 0, stack: 'agent', width: 'default', height: 'all', theme: 'system', mode: 'normal', shape: 0 };
+const SHAPES = ['square', 'round', 'bead'];
+
+/* ---------- deterministic noise + data ---------- */
+function hash(...n) { let h = 2166136261; for (const x of n) { h ^= (x | 0); h = Math.imul(h, 16777619); h ^= h >>> 13; } return h >>> 0; }
+function rnd(...n) { let t = hash(...n) + 0x6D2B79F5 | 0; t = Math.imul(t ^ t >>> 15, 1 | t); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+function gauss(...n) { const u = rnd(...n, 1) || 1e-9, v = rnd(...n, 2); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+const wdOf = di => (new Date(di * DAY).getUTCDay() + 6) % 7;
+const dt = di => new Date(di * DAY);
+const md = di => `${dt(di).getUTCMonth() + 1} 月 ${dt(di).getUTCDate()} 日`;
+const ymd = di => `${dt(di).getUTCFullYear()} 年 ${md(di)}`;
+const ag = id => AG.find(a => a.id === id);
+const loading = a => S.mode === 'indexing' && (a.id === 'claude' || a.id === 'antigravity');
+const startOf = a => S.mode === 'few' ? TD - 1 : a.startDi;
+let cache = new Map();
+function shares(di, ai) {
+  const k = 's' + di + ':' + ai; if (cache.has(k)) return cache.get(k);
+  const prof = wdOf(di) >= 5 ? HWE : HWD; const raw = prof.map((p, h) => p * Math.exp(.32 * gauss(di * 31 + h, ai, 5)));
+  const sum = raw.reduce((s, x) => s + x, 0); const r = raw.map(x => x / sum); cache.set(k, r); return r;
+}
+function dayFull(di, ai) {
+  const k = 'd' + di + ':' + ai; if (cache.has(k)) return cache.get(k);
+  const a = AG[ai]; const st = startOf(a); let v = 0;
+  if (di >= st && di <= TD && !(rnd(di, 99) < .05 && di < TD - 1) && (!a.sporadic || rnd(di, ai, 7) < a.sporadic)) {
+    const ramp = Math.min(1, .45 + .55 * (di - st) / 90); const w = wdOf(di); const wf = w === 5 ? .5 : w === 6 ? .62 : 1;
+    v = a.base * ramp * wf * Math.exp(.38 * gauss(di, ai, 9)) * (rnd(di, ai, 3) < .05 ? 2.2 : 1);
+  }
+  cache.set(k, v); return v;
+}
+function hourTok(di, ai, h) { if (di > TD || (di === TD && h > NOWH)) return 0; const v = dayFull(di, ai) * shares(di, ai)[h]; return di === TD && h === NOWH ? v * NOWF : v; }
+function dayTok(di, ai) { if (di !== TD) return di > TD ? 0 : dayFull(di, ai); let s = 0; for (let h = 0; h <= NOWH; h++) s += hourTok(di, ai, h); return s; }
+const rawDay = di => AG.reduce((s, a, ai) => s + (loading(a) ? 0 : dayTok(di, ai)), 0);   // the calendar shows all agents
+
+/* dashboard filters */
+const act = () => AG.map((a, i) => i).filter(i => !loading(AG[i]) && (!S.solo || AG[i].id === S.solo));
+function fac(ai, metric, ignore) {
+  const a = AG[ai]; let f = 1;
+  if (S.project !== null && ignore !== 'project') { f *= a.projects[S.project] || 0; if (!f) return 0; }
+  if (S.model && ignore !== 'model') { const m = a.models.find(x => x[0] === S.model); if (!m) return 0; f *= m[1]; if (metric === 'cost') f *= cpt(a, m[0]); }
+  else if (metric === 'cost') f *= a.cpt;
+  return f;
+}
+const dv = (di, metric, ais = act()) => ais.reduce((s, ai) => s + dayTok(di, ai) * fac(ai, metric), 0);
+const span = (a, b) => { const r = []; for (let d = a; d <= b; d++) r.push(d); return r; };
+function getRange() {
+  if (S.range === 'week') {
+    const start = S.weekStart - S.off * 7, end = start + 6;
+    return { unit: 'day', days: span(start, Math.min(end, TD)), prevDays: span(start - 7, start - 1), buckets: span(start, end).map(d => ({ d })), prevBuckets: span(start - 7, start - 1).map(d => ({ d })),
+      title: `${md(start)} – ${md(end)}`, cmp: '上一周' };
+  }
+  const n = { d7: 7, d30: 30 }[S.range];
+  if (n) { const end = TD - S.off * n, start = end - n + 1;
+    return { unit: 'day', days: span(start, end), prevDays: span(start - n, start - 1), buckets: span(start, end).map(d => ({ d })), prevBuckets: span(start - n, start - 1).map(d => ({ d })),
+      title: `${md(start)} – ${md(end)}`, cmp: `前 ${n} 天` }; }
+  if (S.range === 'month') {
+    const t = dt(TD); const y = t.getUTCFullYear(), m = t.getUTCMonth() - S.off;
+    const start = Date.UTC(y, m, 1) / DAY, last = Date.UTC(y, m + 1, 0) / DAY, end = Math.min(last, TD), len = end - start + 1;
+    const ps = Date.UTC(y, m - 1, 1) / DAY, pe = Math.min(ps + len - 1, Date.UTC(y, m, 0) / DAY);
+    return { unit: 'day', days: span(start, end), prevDays: span(ps, pe), buckets: span(start, last).map(d => ({ d })), prevBuckets: span(ps, ps + (last - start)).map(d => ({ d })),
+      title: `${dt(start).getUTCFullYear()} 年 ${dt(start).getUTCMonth() + 1} 月`, cmp: '上月同期' };
+  }
+  const end = TD - S.off * 364; const wkEnd = end - wdOf(end) + 6; const start = wkEnd - 52 * 7 + 1; const buckets = [];
+  for (let w = 0; w < 52; w++) buckets.push({ d0: start + w * 7, d1: start + w * 7 + 6 });
+  return { unit: 'week', days: span(start, Math.min(wkEnd, TD)), prevDays: [], buckets, prevBuckets: [], title: `${ymd(start)} – ${ymd(Math.min(wkEnd, TD))}`, cmp: '' };
+}
+function bucketVal(b, ai, metric, unit) { const f = fac(ai, metric); if (!f) return 0; if (unit === 'day') return dayTok(b.d, ai) * f; let s = 0; for (let d = b.d0; d <= Math.min(b.d1, TD); d++) s += dayTok(d, ai); return s * f; }
+const totals = (days, metric, ais = act()) => ais.reduce((s, ai) => s + days.reduce((t, d) => t + dayTok(d, ai), 0) * fac(ai, metric), 0);
+function coverageOf(days, ais) { let t = 0, c = 0; ais.forEach(ai => { const x = days.reduce((s, d) => s + dayTok(d, ai), 0) * fac(ai, 'tokens'); t += x; c += x * (1 - (S.model ? (PRICE[S.model] ? 0 : 1) : AG[ai].unpriced)); }); return t ? c / t : 1; }
+function compare(R, metric) {
+  if (!R.prevDays.length) return '';
+  if (S.mode === 'indexing') return '读完后显示对比';
+  const ais = act(); if (!ais.length) return '';
+  const earliest = Math.min(...ais.map(ai => startOf(AG[ai])));
+  if (earliest > R.days[0]) return '数据不足，暂不对比';
+  if (earliest > R.prevDays[0]) return '上期数据不全，暂不对比';
+  const cur = totals(R.days, metric), prev = totals(R.prevDays, metric, ais);
+  if (!prev) return '上期没有用量';
+  if (metric === 'cost' && Math.abs(coverageOf(R.days, ais) - coverageOf(R.prevDays, ais)) > .1) return '两段计价比例不同，不对比';
+  const p = Math.round((cur / prev - 1) * 100);
+  return p === 0 ? `与${R.cmp}持平` : `比${R.cmp} <b>${p > 0 ? '↑' : '↓'} ${Math.abs(p)}%</b>`;
+}
+
+/* ---------- formatting ---------- */
+const grp = n => Math.round(n).toLocaleString('en-US');
+const trim2 = x => String(parseFloat(x.toFixed(2)));
+function compact(v) { if (v >= 1e8) return trim2(v / 1e8) + '亿'; if (v >= 1e4) return trim2(v / 1e4) + '万'; return grp(v); }
+function fmtTok(v) { if (v >= 1e8) { const x = v / 1e8; return (x >= 100 ? x.toFixed(0) : trim2(x)) + '亿'; } if (v >= 1e4) return (v >= 1e7 ? grp(v / 1e4) : trim2(v / 1e4)) + '万'; return grp(v); }
+function fmtUsd(v) { if (v >= 100) return '$' + grp(v); if (v >= 1) return '$' + v.toFixed(1); if (v > 0) return '$' + v.toFixed(2); return '$0'; }
+const fmt = (v, m = S.eff) => m === 'cost' ? fmtUsd(v) : fmtTok(v);
+const pct = (x, d = 0) => (x * 100).toFixed(d) + '%';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const projName = p => p === '' ? '未关联项目' : p;
+const CHEV = { l: '<svg viewBox="0 0 10 10"><path d="M6.5 1.5 3 5l3.5 3.5"/></svg>', r: '<svg viewBox="0 0 10 10"><path d="M3.5 1.5 7 5 3.5 8.5"/></svg>' };
+const $ = id => document.getElementById(id);
+
+/* ---------- sidebar (existing) ---------- */
+function renderSide() {
+  $('side').innerHTML = `
+    <div class="it on"><span class="ic" style="color:var(--ink)"><svg viewBox="0 0 16 16"><rect x="1.8" y="2.6" width="12.4" height="11" rx="1.8"/><path d="M1.8 6h12.4M5.3 1.4v2.2M10.7 1.4v2.2"/></svg></span>用量日历</div>
+    <div class="it" data-toast="原型：打开「额度一览」"><span class="ic"><svg viewBox="0 0 16 16"><rect x="2" y="2" width="3" height="3"/><rect x="6.5" y="2" width="3" height="3"/><rect x="11" y="2" width="3" height="3"/><rect x="2" y="6.5" width="3" height="3"/><rect x="6.5" y="6.5" width="3" height="3"/><rect x="11" y="6.5" width="3" height="3"/><rect x="2" y="11" width="3" height="3"/><rect x="6.5" y="11" width="3" height="3"/><rect x="11" y="11" width="3" height="3"/></svg></span>额度一览<span class="badge">2</span></div>
+    <div class="grp">Agent 与登录</div>
+    ${AG.map(a => `<div class="it"><span class="ic c-${a.id}">${mk(a.id, 15)}</span>${a.name}<span class="st"></span></div>`).join('')}
+    ${SIDE_MORE.map(([n, g]) => `<div class="it"><span class="ic glyph">${g}</span>${n}<span class="st off"></span></div>`).join('')}`;
+}
+
+/* ---------- calendar heatmap (existing behaviour, unchanged) ---------- */
+const RESETS = { [TD + 1]: 'claude', [TD + 2]: 'codex', [TD + 8]: 'claude', [TD + 9]: 'codex', [TD]: 'antigravity' };
+const TICKET = { [TD]: 1, [TD + 2]: 1 };
+function renderCal() {
+  const t = dt(TD); const y = t.getUTCFullYear(), m = t.getUTCMonth();
+  const months = span(-9, 2).map(k => Date.UTC(y, m + k, 1) / DAY); const end = Date.UTC(y, m + 3, 0) / DAY;
+  const first = months[0] - wdOf(months[0]); const weeks = Math.ceil((end - first + 1) / 7);
+  const peak = Math.max(...span(months[0], TD).map(rawDay), 1);
+  const lvl = c => c > 0 ? Math.min(5, Math.max(1, Math.ceil(Math.sqrt(c / peak) * 5))) : 0;
+  let grid = '';
+  months.forEach((ms, i) => { const w = Math.floor((ms - first) / 7); const nw = i < 11 ? Math.floor((months[i + 1] - first) / 7) : weeks;
+    const last = Date.UTC(dt(ms).getUTCFullYear(), dt(ms).getUTCMonth() + 1, 0) / DAY;
+    const tot = ms > TD ? 0 : span(ms, Math.min(TD, last)).reduce((s, d) => s + rawDay(d), 0);
+    grid += `<span class="ml ${i === 9 ? 'cur' : ''}" style="grid-column:${w + 2} / span ${Math.max(1, nw - w)};grid-row:1">${dt(ms).getUTCMonth() + 1}月${tot > 0 ? `<small class="num">${compact(tot)}</small>` : '<small>&nbsp;</small>'}</span>`; });
+  WD.forEach((w, r) => { grid += `<span class="wl" style="grid-column:1;grid-row:${r + 2}">周${w}</span>`; });
+  for (let c = 0; c < weeks; c++) for (let r = 0; r < 7; r++) { const d = first + c * 7 + r; if (d < months[0] || d > end) continue;
+    const fut = d > TD; const v = fut ? 0 : rawDay(d); const rs = RESETS[d]; const tk = TICKET[d];
+    const cls = ['pm', d === S.sel ? 'sel' : fut ? 'fut' : 'l' + lvl(v), rs && d !== S.sel ? 'rs' : '', tk ? 'tk' : ''].join(' ');
+    grid += `<button class="${cls}" style="grid-column:${c + 2};grid-row:${r + 2};${rs ? `--rc:var(--a-${rs})` : ''}" data-cal="${d}" data-tip="${md(d)} · ${fut ? '还没到' : v > 0 ? compact(v) + ' tokens' : '暂无记录'}${rs ? ' · ' + ag(rs).name + ' 额度重置' : ''}${tk ? ' · 重置卡到期' : ''}" aria-label="${md(d)}"></button>`; }
+  $('cal').innerHTML = `<div class="cal-h"><h2>${dt(months[0]).getUTCFullYear()}.${String(dt(months[0]).getUTCMonth() + 1).padStart(2, '0')}–${dt(end).getUTCFullYear()}.${String(dt(end).getUTCMonth() + 1).padStart(2, '0')}</h2><button class="btn" data-today>今天</button></div>
+    <div class="heat" style="grid-template-columns:20px repeat(${weeks}, minmax(0, 1fr))">${grid}</div>
+    <div class="cal-leg">用量低${[1, 2, 3, 4, 5].map(l => `<span class="pm l${l}"></span>`).join('')}高<span class="sp"></span><span class="rsbox"></span>额度重置<span class="tkbox"></span>重置卡到期</div>`;
+}
+
+/* ---------- day panel (existing, unchanged) ---------- */
+function renderDetail() {
+  const d = S.sel; const per = AG.map((a, ai) => ({ a, v: loading(a) ? 0 : dayTok(d, ai) })).filter(x => x.v > 0).sort((x, y) => y.v - x.v);
+  const total = per.reduce((s, x) => s + x.v, 0); const mx = per[0]?.v || 1; const today = d === TD;
+  const evs = today ? `<div class="evs"><div><h4>额度重置</h4><div class="ev">${mk('antigravity')}<div><b>Antigravity · 5 小时额度</b><span class="t">预计 22:47</span></div></div></div>
+      <div><h4>重置卡到期</h4><div class="ev"><span class="tkic"></span><div><b>Codex · 1 张</b><span class="t">到期 21:28</span></div></div></div></div>` : '';
+  $('detail').innerHTML = `<div><h3>${md(d).replace(/ /g, '')} · 周${WD[wdOf(d)]}</h3><div class="cap">当日已记录 tokens</div><div class="bigtok">${total ? compact(total) : '—'}</div></div>
+    <div><h4>Agent 用量</h4>${per.length ? `<div class="ags">${per.map(x => `<div class="drow">${mk(x.a.id)}<span class="n">${x.a.name}</span><span class="v">${compact(x.v)}</span><span class="cap4"><i style="width:${x.v / mx * 100}%;background:var(--a-${x.a.id})"></i></span></div>`).join('')}</div>` : '<div class="cap">这一天没有记录</div>'}
+      ${today ? '<div class="more">› 未取得记录（1）</div>' : ''}</div>${evs}`;
+}
+
+/* ---------- NEW: per-session data (synthetic; the app builds this from per-request index rows) ---------- */
+let LIMIT = 2e5; const HEAD = .8, NPT = 48;
+const LT = () => `${LIMIT / 1e4} 万`;
+const CAUSES = [
+  { id: 'long', name: '超长上下文', get def() { return `发请求时上下文已超过 ${LT()}`; } },
+  { id: 'sub', name: '子代理', def: '子代理的请求，开局就带着一段上下文' },
+  { id: 'rb', name: '缓存重建', def: '缓存过期或换模型后整段重新写入' },
+  { id: 'norm', name: '常规', def: '其余请求，含模型输出' },
+];
+const cz = id => CAUSES.find(c => c.id === id);
+const TAILMIX = { claude: { sub: .25, norm: .75 } };
+const TITLES = {
+  main: ['手机端 UI 适配', '重构计费模块', '修复登录跳转', '用量面板原型', '迁移数据库到 v3', '排查内存泄漏', '优化首页加载', '接入支付回调', '暗色模式细节', '界面文案统一', '整理发布说明', '日志告警规则', '重写同步队列', '设计稿评审修改', '接口限流', '打包签名流程', '导出 CSV', '搜索结果排序', '缓存层改造', '权限模型梳理', '订单状态机', '通知推送重试', '首页骨架屏', '离线草稿', '上传进度条', '账单对账脚本', '灰度开关', '错误页文案', '图片懒加载', '多语言切换', '会员到期提醒', '统计口径修正', '慢查询优化', '依赖升级', '构建提速', '崩溃日志上报', '主题色调整', '键盘快捷键'],
+  sub: ['查找调用点', '视觉验收', '读日志汇总', '补单元测试', '方案对比'],
+  script: ['补测试', '代码审查', '批量改文案', '生成测试数据', '跑验收命令'],
+};
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const trim1 = x => String(parseFloat(x.toFixed(1)));
+const fmtCtx = v => v >= 1e4 ? (v >= 1e5 ? Math.round(v / 1e4) : trim1(v / 1e4)) + '万' : grp(v);
+const fmtDur = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' 分钟' : h < 24 ? trim1(h) + ' 小时' : trim1(h / 24) + ' 天';
+const hhmm = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+const atLabel = (di, h) => `${md(di + Math.floor(h / 24)).replace(/ /g, '')} ${hhmm(h % 24)}`;
+function pickW(list, r) { let acc = 0; for (const [k, w] of list) { acc += w; if (r < acc) return k; } return list[list.length - 1][0]; }
+function genCurve(s0, peak, comps, seed) {
+  const seg = comps + 1, out = [];
+  for (let i = 0; i < NPT; i++) {
+    const p = i / NPT * seg, si = Math.min(seg - 1, Math.floor(p)), t = p - si;
+    const lo = si === 0 ? s0 : 4.6e4, hi = si === seg - 1 ? peak : peak * (.86 + .1 * rnd(seed, i, 3));
+    out.push(clamp((lo + (hi - lo) * Math.pow(t + 1 / NPT, .8)) * (1 + .025 * gauss(seed, i)), 1e4, 9.66e5));
+  }
+  return out;
+}
+function sessionsOf(di, ai) {
+  const k = 'ss' + di + ':' + ai; if (cache.has(k)) return cache.get(k);
+  const a = AG[ai]; const tot = dayTok(di, ai); const out = [];
+  if (tot > 0) {
+    const n = clamp(Math.round(tot / a.avgS * (a.id === 'claude' ? .3 : .22)), 1, 6);
+    const ws = span(0, n - 1).map(j => Math.pow(rnd(di, ai, j, 21) * .9 + .1, a.id === 'claude' ? -1.7 : -1.15)); const wsum = ws.reduce((s, x) => s + x, 0);
+    const rank = ws.map(w => ws.filter(x => x < w).length);
+    ws.forEach((w, j) => {
+      const r = x => rnd(di, ai, j, x); const tok = tot * HEAD * w / wsum;
+      let kind = 'main';
+      if (a.id === 'claude' && rank[j] < Math.floor(n / 2) && r(1) < .7) kind = 'sub';
+      if (a.id === 'codex' && r(1) < .78) kind = 'script';
+      const size = clamp(Math.log10(tok / 2e5) / 2.6, 0, 1);
+      const base = { claude: kind === 'sub' ? [7.4e4, 6e4] : [1.6e5, 4.4e5], codex: kind === 'script' ? [8e4, 1.6e5] : [9e4, 1.9e5], antigravity: [8e4, 2.7e5], grok: [2.6e5, 3.8e5], cursor: [2.5e4, 4e4] }[a.id];
+      const peak = Math.min(9.66e5, (base[0] + base[1] * size) * (1.25 + .5 * r(2)) * Math.exp(.15 * gauss(di, ai, j, 3)));
+      const comps = kind === 'main' && peak > 6.5e5 && r(4) < .55 ? 1 + Math.floor(r(5) * 3) : 0;
+      const curve = genCurve(kind === 'sub' ? 7.4e4 : kind === 'script' ? 3.2e4 : 2.4e4, peak, comps, hash(di, ai, j));
+      const csum = curve.reduce((s, x) => s + x, 0); const avg = csum / NPT;
+      const reqs = Math.max(3, Math.round(tok / avg));
+      let start = Math.floor(8 + r(9) * 15) % 24 + r(13); if (di === TD) start = Math.min(start, NOWH * r(14));
+      const maxDur = Math.max(.05, (TD - di) * 24 + NOWH + NOWF - start);
+      const dur = Math.min(maxDur, 150, reqs * (kind === 'main' ? (.9 + 2.4 * r(7)) * (1 + 2.5 * r(15)) : .25 + .4 * r(7)) / 60);
+      const rbs = kind === 'main' ? Math.round(dur * (.15 + .35 * r(8))) : 0;
+      const rbIdx = span(0, rbs - 1).map(x => 2 + Math.floor(rnd(di, ai, j, 30 + x) * (NPT - 3)));
+      const longF = curve.reduce((s, x) => s + (x > LIMIT ? x : 0), 0) / csum;
+      const excessF = curve.reduce((s, x) => s + Math.max(0, x - LIMIT), 0) / csum;
+      const rbF = rbs * 1.25 / (reqs * .13 + rbs * 1.25), rbT = Math.min(.5, rbs / reqs);
+      const mkSplit = rf => kind === 'sub' ? { long: 0, sub: 1, rb: 0, norm: 0 } : { long: longF * (1 - rf), sub: 0, rb: rf, norm: (1 - longF) * (1 - rf) };
+      const split = mkSplit(rbF), splitTok = mkSplit(rbT);
+      out.push({ id: `${di}-${ai}-${j}`, di, ai, a, kind, tok, model: pickW(a.models, r(10)), project: pickW(Object.entries(a.projects), r(11)),
+        title: TITLES[kind][hash(di, ai, j, 5) % TITLES[kind].length], peak: Math.max(...curve), avg, reqs, dur, start, comps, rbs, rbIdx, curve, split, splitTok,
+        excessF: kind === 'sub' ? 0 : excessF * (1 - rbF), firstOver: curve.findIndex(x => x > LIMIT), subs: a.id === 'claude' && kind === 'main' ? Math.round(reqs / 140 * r(12)) : 0 });
+    });
+  }
+  cache.set(k, out); return out;
+}
+const sessById = id => { const [di, ai, j] = id.split('-').map(Number); return sessionsOf(di, ai)[j]; };
+function sessIn(R, ais = act()) {
+  const out = [];
+  R.days.forEach(d => ais.forEach(ai => sessionsOf(d, ai).forEach(s => {
+    if (S.model && s.model !== S.model) return;
+    if (S.project !== null && s.project !== S.project) return;
+    out.push(s); })));
+  return out;
+}
+const sval = (s, m = S.eff) => m === 'cost' ? s.tok * cpt(s.a, s.model) : s.tok;
+const shareOf = (s, c, m = S.eff) => (m === 'cost' ? s.split : s.splitTok)[c];
+const matchCause = (s, c) => shareOf(s, c) > .001;
+const strong = s => !S.cause || shareOf(s, S.cause) >= .25;
+function causeTotals(R, metric = S.eff) {
+  const t = { long: 0, sub: 0, rb: 0, norm: 0, excess: 0 };
+  sessIn(R).forEach(s => { const v = sval(s, metric); for (const k of ['long', 'sub', 'rb', 'norm']) t[k] += v * shareOf(s, k, metric); });
+  act().forEach(ai => { const v = totals(R.days, metric, [ai]) * (1 - HEAD); const mix = TAILMIX[AG[ai].id] || { norm: 1 }; for (const k in mix) t[k] += v * mix[k]; });
+  return t;
+}
+const BINS = [[0, 5e4, '<5'], [5e4, 1e5, '5–10'], [1e5, 2e5, '10–20'], [2e5, 4e5, '20–40'], [4e5, 6e5, '40–60'], [6e5, Infinity, '>60']];
+function ctxBins(R) {
+  const b = BINS.map(() => 0);
+  sessIn(R).forEach(s => { const v = sval(s); const cs = s.curve.reduce((a, x) => a + x, 0); s.curve.forEach(x => { b[BINS.findIndex(q => x >= q[0] && x < q[1])] += v * x / cs; }); });
+  act().forEach(ai => { const v = totals(R.days, S.eff, [ai]) * (1 - HEAD); const id = AG[ai].id; if (id === 'claude') { b[1] += v * .7; b[2] += v * .3; } else if (id === 'codex') { b[0] += v * .4; b[1] += v * .6; } else { b[0] += v * .5; b[1] += v * .5; } });
+  return b;
+}
+function typeShares(R) {
+  const t = { cr: 0, in: 0, cw: 0, out: 0 };
+  act().forEach(ai => { const a = AG[ai]; const tk = R.days.reduce((s, d) => s + dayTok(d, ai), 0) * fac(ai, 'tokens'); const p = PRICE[S.model || a.models[0][0]];
+    const w = S.eff === 'cost' ? (p ? { in: p[0], out: p[1], cr: p[2], cw: p[3] } : null) : { in: 1, out: 1, cr: 1, cw: 1 }; if (!w) return;
+    for (const k in t) t[k] += tk * a.comp[k] * w[k]; });
+  const s = t.cr + t.in + t.cw + t.out || 1; return { cr: t.cr / s, in: t.in / s, cw: t.cw / s, out: t.out / s };
+}
+
+/* ---------- NEW: usage analysis ---------- */
+const word = () => S.eff === 'cost' ? '费用' : ' Token ';
+function dashHead(R) {
+  const ranges = [['d7', '7 天'], ['d30', '30 天'], ['month', '本月'], ['year', '一年']];
+  const nextOk = S.range === 'week' ? S.weekStart - (S.off - 1) * 7 <= TD : S.off > 0;
+  const tags = [
+    S.solo ? `<span class="tagf">只看 ${ag(S.solo).name}<button data-clear="solo" aria-label="取消">✕</button></span>` : '',
+    S.model ? `<span class="tagf">模型 ${esc(S.model)}<button data-clear="model" aria-label="取消">✕</button></span>` : '',
+    S.project !== null ? `<span class="tagf">项目 ${esc(projName(S.project))}<button data-clear="project" aria-label="取消">✕</button></span>` : '',
+  ].join('');
+  return `<div class="dhead"><h2>用量分析</h2>
+      <span class="stepper"><button data-shift="1" aria-label="上一段">${CHEV.l}</button><button data-shift="-1" aria-label="下一段" ${nextOk ? '' : 'disabled'}>${CHEV.r}</button></span>
+      <div class="seg" role="group" aria-label="时间范围">${ranges.map(([k, l]) => `<button data-range="${k}" aria-pressed="${S.range === k || (S.range === 'week' && k === 'year')}">${l}</button>`).join('')}</div>
+      <span class="sp"></span>
+      <div class="seg" role="group" aria-label="统计口径" title="决定图表和排行按什么算。费用按各模型公开 API 标价估算"><button data-metric="cost" aria-pressed="${S.metric === 'cost'}">费用</button><button data-metric="tokens" aria-pressed="${S.metric === 'tokens'}">Token</button></div>
+    </div>
+    <div class="dsub"><span class="range num">${esc(R.title)}</span>${R.cmp ? `<span>对比${R.cmp}</span>` : '<span>按周汇总</span>'}${S.eff === 'cost' ? '<span title="反映各家额度消耗的相对轻重，不是实际账单">费用按 API 标价折算</span>' : ''}${S.range === 'week' ? '<button class="link" data-backyear>返回一年</button>' : ''}${tags}</div>
+    ${S.mode === 'indexing' ? `<div class="notice"><span class="bar"><i></i></span>正在读取本机日志，Claude Code 和 Antigravity 读完后数字会更新</div>` : ''}`;
+}
+function sparkSvg(vals) {
+  if (vals.length < 2) return '<svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none"></svg>';
+  const mx = Math.max(...vals) || 1; const pts = vals.map((v, i) => [(i / (vals.length - 1) * 100).toFixed(2), (25 - v / mx * 22).toFixed(2)]);
+  const line = 'M' + pts.map(p => p.join(' ')).join('L');
+  return `<svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true"><line class="sb" x1="0" x2="100" y1="25.5" y2="25.5"/><path class="sa" d="${line}L100 26L0 26Z"/><path class="sl" d="${line}"/></svg>`;
+}
+const ctxAvg = list => { let a = 0, n = 0; list.forEach(s => { a += s.avg * s.reqs; n += s.reqs; }); return n ? a / n : 0; };
+function kpis(R) {
+  const ais = act(); const cost = totals(R.days, 'cost'), tok = totals(R.days, 'tokens'); const busy = S.mode === 'indexing';
+  let covered = 0; ais.forEach(ai => { const a = AG[ai]; const t = R.days.reduce((s, d) => s + dayTok(d, ai), 0) * fac(ai, 'tokens'); covered += t * (1 - (S.model ? (PRICE[S.model] ? 0 : 1) : a.unpriced)); });
+  const coverage = tok ? covered / tok : 1;
+  const nSess = days => ais.reduce((s, ai) => s + days.reduce((t, d) => t + dayTok(d, ai), 0) * fac(ai, 'tokens') / AG[ai].avgS, 0);
+  const ss = sessIn(R); const nLong = ss.filter(s => s.kind !== 'sub' && s.peak > LIMIT).length;
+  const cA = ctxAvg(ss); const gate = compare(R, 'tokens'); const real = gate.includes('<b>');
+  const rel = (c, p) => { if (!real || !p) return gate; const x = Math.round((c / p - 1) * 100); return x === 0 ? `与${R.cmp}持平` : `比${R.cmp} <b>${x > 0 ? '↑' : '↓'} ${Math.abs(x)}%</b>`; };
+  const bs = R.buckets.filter(b => (b.d ?? b.d0) <= TD); const daysOf = b => b.d !== undefined ? [b.d] : span(b.d0, Math.min(b.d1, TD));
+  const sp = { cost: bs.map(b => ais.reduce((s, ai) => s + bucketVal(b, ai, 'cost', R.unit), 0)), tok: bs.map(b => ais.reduce((s, ai) => s + bucketVal(b, ai, 'tokens', R.unit), 0)),
+    n: bs.map(b => nSess(daysOf(b))), ctx: bs.map(b => ctxAvg(sessIn({ days: daysOf(b) }))) };
+  const dot = m => S.eff === m ? '<span class="dotm" title="图表和排行正在按这一项算"></span>' : '';
+  return `<div class="stats">
+    <div class="stat"><span class="lb">等价 API 费用${dot('cost')}</span><span class="vv">${cost > 0 || !tok ? '≈ ' + fmtUsd(cost) : '无标价'}</span>
+      <span class="s1">${cost <= 0 && tok ? '所选模型没有公开标价' : compare(R, 'cost') || '&nbsp;'}</span><span class="s1" title="按各模型公开 API 标价估算，没有标价的模型不计入">已计价 ${pct(coverage)} 的用量</span>${sparkSvg(sp.cost)}</div>
+    <div class="stat"><span class="lb">Token${dot('tokens')}</span><span class="vv">${fmtTok(tok)}</span><span class="s1">${gate || '&nbsp;'}</span><span class="s1">缓存读取占 ${pct(typeSharesTok(R).cr, 1)}</span>${sparkSvg(sp.tok)}</div>
+    <div class="stat"><span class="lb">会话</span><span class="vv">${busy ? '统计中' : grp(nSess(R.days))}</span><span class="s1">${busy ? '&nbsp;' : rel(nSess(R.days), R.prevDays.length ? nSess(R.prevDays) : 0) || '&nbsp;'}</span><span class="s1">${nLong ? `<button class="link" data-cause="long" style="font-size:11px">${nLong} 个上下文超过 ${LT()}</button>` : `没有超过 ${LT()}的会话`}</span>${sparkSvg(sp.n)}</div>
+    <div class="stat" title="每次请求发给模型的上下文长度，按请求次数平均"><span class="lb">平均上下文</span><span class="vv">${cA ? fmtCtx(cA).replace('万', '<small>万</small>') : '—'}</span><span class="s1">${busy ? '读完后显示对比' : rel(cA, R.prevDays.length ? ctxAvg(sessIn({ days: R.prevDays })) : 0) || '&nbsp;'}</span><span class="s1">每次请求平均带的上下文</span>${sparkSvg(sp.ctx)}</div>
+  </div>`;
+}
+function typeSharesTok(R) { const keep = S.eff; S.eff = 'tokens'; const r = typeShares(R); S.eff = keep; return r; }
+
+const ICON = {
+  warn: '<svg viewBox="0 0 16 16"><path d="M8 2.2 14.3 13.3H1.7Z"/><path d="M8 6.4v3.2M8 11.4v.1"/></svg>',
+  fork: '<svg viewBox="0 0 16 16"><circle cx="4" cy="3.5" r="1.6"/><circle cx="4" cy="12.5" r="1.6"/><circle cx="12" cy="8" r="1.6"/><path d="M4 5.1v5.8M4 7.4c0 .9 1.3.6 3.2.6h3.2"/></svg>',
+  refresh: '<svg viewBox="0 0 16 16"><path d="M13 6.2A5.2 5.2 0 1 0 13.3 9"/><path d="M13.4 2.6v3.8H9.6"/></svg>',
+  clock: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.6"/></svg>',
+  gauge: '<svg viewBox="0 0 16 16"><path d="M2.5 11.5a5.5 5.5 0 1 1 11 0"/><path d="M8 11.5 10.8 6.8"/></svg>',
+  ok: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="m5.4 8.2 1.8 1.8 3.4-3.6"/></svg>',
+  bulb: '<svg viewBox="0 0 16 16"><path d="M5.6 10.6a4.3 4.3 0 1 1 4.8 0V12H5.6Z"/><path d="M6.2 14h3.6"/></svg>',
+};
+function insightSect(R) {
+  const head = `<div class="sh"><h3>发现与建议</h3><span class="hint">按影响从大到小</span></div>`;
+  if (S.mode === 'indexing') return `<div class="sect">${head}<p class="empty">正在读取本机日志，读完后再给建议，现在的数字还不全。</p></div>`;
+  const ct = causeTotals(R); const tot = ct.long + ct.sub + ct.rb + ct.norm;
+  if (!tot) return `<div class="sect">${head}<p class="empty">这段时间没有用量。</p></div>`;
+  const ss = sessIn(R); const cards = []; const nOf = c => ss.filter(s => matchCause(s, c)).length;
+  const amt = v => S.eff === 'cost' ? `折算约 <b>${fmt(v)}</b>` : `<b>${fmt(v)}</b> Token`;
+  if (ct.long / tot >= .15) cards.push({ k: 'long', w: ct.long, ic: 'warn', h: `${pct(ct.long / tot)} 的${word()}来自上下文超过 ${LT()}的请求`,
+    p: `上下文越长，每次请求要重读的内容越多，越往后越贵。涨到 ${LT()}左右时让 agent 压缩上下文（Claude Code、Codex 里是 /compact），或者把进度写进文档后开新会话。`,
+    f: amt(ct.long), a: `<button class="link" data-cause="long">看 ${nOf('long')} 个会话 ›</button>` });
+  else cards.push({ k: 'good', w: 0, ic: 'ok', h: '上下文控制得不错', p: `只有 ${pct(ct.long / tot)} 的${word()}来自上下文超过 ${LT()}的请求。`, f: '', a: '' });
+  const subs = ss.filter(s => s.kind === 'sub');
+  if (ct.sub / tot >= .05 && subs.length) { const med = subs.map(s => s.curve[0]).sort((a, b) => a - b)[subs.length >> 1]; const small = subs.filter(s => s.reqs < 15).length;
+    cards.push({ k: 'sub', w: ct.sub * .5, ic: 'fork', h: `子代理占 ${pct(ct.sub / tot)}`,
+      p: `每个子代理开局就要读约 ${fmtCtx(med)} 上下文（本机中位数）。几次请求就结束的小活不值得单开；主会话已经很长时，交给子代理反而更省。`,
+      f: small ? `其中 <b>${small}</b> 个不到 15 次请求就结束` : amt(ct.sub), a: `<button class="link" data-cause="sub">看 ${subs.length} 个子代理 ›</button>` }); }
+  const rbN = ss.reduce((s, x) => s + x.rbs, 0);
+  if (rbN >= 3) cards.push({ k: 'rb', w: ct.rb, ic: 'refresh', h: `缓存重建 ${grp(rbN)} 次，占${word()} ${pct(ct.rb / tot)}`,
+    p: '停下一阵再接着用（Claude Code 默认 5 分钟），缓存就过期了，整段上下文要重新写入；中途换模型也一样。要离开较久，先把进度写下来，回来开新会话。',
+    f: amt(ct.rb), a: `<button class="link" data-cause="rb">看 ${nOf('rb')} 个会话 ›</button>` });
+  const longest = ss.filter(s => s.kind === 'main').sort((a, b) => b.dur - a.dur)[0];
+  if (longest && longest.dur >= 20) cards.push({ k: 'info', w: sval(longest) * .6, ic: 'clock', h: `最长的会话开了 ${fmtDur(longest.dur)}`,
+    p: `「${esc(longest.title)}」${atLabel(longest.di, longest.start)} 开始，${grp(longest.reqs)} 次请求，平均上下文 ${fmtCtx(longest.avg)}。换了任务就开新会话，上下文从头算。`,
+    f: amt(sval(longest)), a: `<button class="link" data-open="${longest.id}">打开这个会话 ›</button>` });
+  cards.sort((a, b) => b.w - a.w);
+  const quotaOk = S.mode === 'normal' && (!S.solo || S.solo === 'claude') && !S.model && S.project === null;
+  const show = cards.slice(0, quotaOk ? 3 : 4);
+  if (quotaOk) show.push({ k: 'info', ic: 'gauge', h: 'Claude Code 周额度近 4 周用满 2 次',
+    p: '用满后平均要等 11 小时才恢复。同期 Codex 的周额度最高只用到 74%，重活可以多分给它。', f: '近 4 周，不随筛选变化', a: '<button class="link" data-goto="quota">看额度周期 ›</button>' });
+  const card = c => `<div class="card k-${c.k}"><span class="ci">${ICON[c.ic]}</span><h4 title="${c.h.replace(/<[^>]+>/g, '')}">${c.h}</h4><p title="${c.p.replace(/<[^>]+>/g, '')}">${c.p}</p>${c.f || c.a ? `<div class="cf">${c.f ? `<span>${c.f}</span>` : ''}${c.a}</div>` : ''}</div>`;
+  return `<div class="sect">${head}<div class="ins">${show.map(card).join('')}</div>${S.mode === 'few' ? '<p class="empty">只有两天数据，建议仅供参考。</p>' : ''}</div>`;
+}
+
+function arcPath(cx, cy, r0, r1, a0, a1) {
+  if (a1 - a0 >= Math.PI * 2 - 1e-4) a1 = a0 + Math.PI * 2 - 1e-4;
+  const p = (r, a) => `${(cx + r * Math.sin(a)).toFixed(2)} ${(cy - r * Math.cos(a)).toFixed(2)}`; const lg = a1 - a0 > Math.PI ? 1 : 0;
+  return `M${p(r1, a0)}A${r1} ${r1} 0 ${lg} 1 ${p(r1, a1)}L${p(r0, a1)}A${r0} ${r0} 0 ${lg} 0 ${p(r0, a0)}Z`;
+}
+function causeSect(R) {
+  const ct = causeTotals(R); const tot = ct.long + ct.sub + ct.rb + ct.norm;
+  const head = `<div class="sh"><h3>消耗原因</h3><span class="hint">点一类筛选下面的会话</span></div>`;
+  if (!tot) return `<div class="sect">${head}<p class="empty">没有用量。</p></div>`;
+  let a = 0, g = '';
+  CAUSES.forEach(c => { const v = ct[c.id]; if (v <= 0) return; const a1 = a + v / tot * Math.PI * 2;
+    g += `<path class="seg fk-${c.id} ${S.cause && S.cause !== c.id ? 'dim' : ''}" d="${arcPath(62, 62, 42, 60, a, a1)}" stroke="var(--win)" stroke-width="1.5" data-cause="${c.id}" data-tip="<b>${c.name}</b><br>${fmt(v)} · ${pct(v / tot)}"/>`; a = a1; });
+  const sel = S.cause ? cz(S.cause) : null;
+  g += sel ? `<text class="ct1" x="62" y="63" text-anchor="middle">${pct(ct[sel.id] / tot)}</text><text class="ct2" x="62" y="78" text-anchor="middle">${sel.name.length > 6 ? sel.name.slice(0, 5) + '…' : sel.name}</text>`
+    : `<text class="ct1" x="62" y="63" text-anchor="middle">${fmt(tot)}</text><text class="ct2" x="62" y="78" text-anchor="middle">合计</text>`;
+  const rows = CAUSES.map(c => `<button class="crow k-${c.id} ${S.cause === c.id ? 'on' : ''}" data-cause="${c.id}" title="${S.cause === c.id ? '取消' : '下面的会话只看这一类'}"><span class="sw"></span><span class="n">${c.name}</span><span class="v">${fmt(ct[c.id])}<small>${pct(ct[c.id] / tot)}</small></span><span class="d">${c.def}</span></button>`).join('');
+  return `<div class="sect">${head}<div class="cause"><div class="donut"><svg viewBox="0 0 124 124" role="img" aria-label="消耗原因占比">${g}</svg></div><div class="clist">${rows}</div></div></div>`;
+}
+function histSect(R) {
+  const t = typeShares(R);
+  const part = (k, n) => `<span>${n} <b>${pct(t[k])}</b></span>`;
+  return `<div class="sect"><div class="sh"><h3>按上下文长度</h3><span class="hint">每次请求带多长的上下文，单位万</span></div><div class="chart" id="hist"></div>
+    <div class="typeline" title="缓存读取：每次请求重读已有的上下文；缓存写入：第一次把上下文写进缓存；未缓存输入：没有命中缓存的输入">按 token 类型：${part('cr', '缓存读取')}${part('out', '输出')}${part('in', '未缓存输入')}${part('cw', '缓存写入')}</div></div>`;
+}
+function niceMax(v) { if (v <= 0) return 1; const e = Math.pow(10, Math.floor(Math.log10(v))); const f = v / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * e; }
+const barPath = (x, y, w, h, r = 2) => { r = Math.min(r, w / 2, h); return `M${x.toFixed(1)} ${(y + h).toFixed(1)}V${(y + r).toFixed(1)}Q${x.toFixed(1)} ${y.toFixed(1)} ${(x + r).toFixed(1)} ${y.toFixed(1)}H${(x + w - r).toFixed(1)}Q${(x + w).toFixed(1)} ${y.toFixed(1)} ${(x + w).toFixed(1)} ${(y + r).toFixed(1)}V${(y + h).toFixed(1)}Z`; };
+function drawHist() {
+  const el = $('hist'); if (!el || !lastR) return;
+  const b = ctxBins(lastR); const sum = b.reduce((s, x) => s + x, 0) || 1;
+  const W = Math.max(220, el.clientWidth), H = 132, pr = 40, pt = 16, pb = 20, iw = W - pr, ih = H - pt - pb;
+  const max = niceMax(Math.max(...b) * 1.05); const y = v => pt + ih - v / max * ih; const bw = iw / BINS.length, gap = Math.max(4, bw * .22);
+  const ti = BINS.findIndex(q => q[0] >= LIMIT); const over = b.slice(ti).reduce((s, x) => s + x, 0);
+  let g = `<rect class="zone" x="${(ti * bw).toFixed(1)}" y="${pt - 14}" width="${(iw - ti * bw).toFixed(1)}" height="${ih + 14}"/>`;
+  for (let i = 0; i <= 2; i++) { const v = max * i / 2; g += `<line class="gl" x1="0" x2="${iw}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="ax" x="${iw + 6}" y="${(y(v) + 3.5).toFixed(1)}">${i ? fmt(v) : '0'}</text>`; }
+  g += `<line class="thr" x1="${(ti * bw).toFixed(1)}" x2="${(ti * bw).toFixed(1)}" y1="${pt - 14}" y2="${pt + ih}"/><text class="zl" x="${(ti * bw + 5).toFixed(1)}" y="${pt - 4}">超过 ${LT()} · ${pct(over / sum)}</text>`;
+  b.forEach((v, i) => { const x = i * bw + gap / 2, w = bw - gap; const h = Math.max(v > 0 ? 1 : 0, y(0) - y(v));
+    if (h) g += `<path class="bar ${i >= ti ? 'fk-long' : 'fk-norm'}" d="${barPath(x, y(0) - h, w, h)}"/>`;
+    g += `<text class="ax" x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${BINS[i][2]}</text>`;
+    g += `<rect class="hit" x="${(i * bw).toFixed(1)}" y="${pt}" width="${bw.toFixed(1)}" height="${ih}" data-tip="上下文 ${BINS[i][2]} 万的请求<br><b>${fmt(v)}</b> · ${pct(v / sum)}"/>`; });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="按上下文长度的分布">${g}</svg>`;
+}
+
+/* sessions */
+const SORTS = { v: (a, b) => sval(b) - sval(a), ctx: (a, b) => b.avg - a.avg, dur: (a, b) => b.dur - a.dur };
+function curveSvg(s) {
+  const W = 84, H = 26, y = v => H - 1 - v / 1e6 * (H - 2); const x = i => i / (NPT - 1) * W;
+  const d = 'M' + s.curve.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('L');
+  const area = `${d}L${W} ${H}L0 ${H}Z`;
+  return `<svg class="cs" viewBox="0 0 ${W} ${H}" aria-hidden="true"><defs><clipPath id="ov-${s.id}"><rect x="0" y="0" width="${W}" height="${y(LIMIT).toFixed(1)}"/></clipPath></defs><path class="ca fa-${s.a.id}" d="${area}"/><path class="ovr" d="${area}" clip-path="url(#ov-${s.id})"/><line class="thr" x1="0" x2="${W}" y1="${y(LIMIT).toFixed(1)}" y2="${y(LIMIT).toFixed(1)}"/><path class="cv st-${s.a.id}" d="${d}"/></svg>`;
+}
+function chips(s) {
+  const c = [];
+  if (s.kind === 'sub') c.push('<span class="chip k-sub"><i></i>子代理</span>');
+  if (s.kind === 'script') c.push('<span class="chip k-norm"><i></i>脚本任务</span>');
+  if (s.kind !== 'sub' && shareOf(s, 'long') >= .3) c.push(`<span class="chip k-long"><i></i>超长上下文 ${pct(shareOf(s, 'long'))}</span>`);
+  if (s.rbs >= 3) c.push(`<span class="chip k-rb"><i></i>缓存重建 ${s.rbs} 次</span>`);
+  if (s.comps) c.push(`<span class="chip k-norm"><i></i>压缩 ${s.comps} 次</span>`);
+  if (s.subs) c.push(`<span class="chip k-norm"><i></i>开了 ${s.subs} 个子代理</span>`);
+  return c.length ? `<span class="chips">${c.join('')}</span>` : '';
+}
+const compactTip = a => a.id === 'claude' || a.id === 'codex' ? '用 /compact 压缩' : '让 agent 压缩上下文';
+function advice(s) {
+  if (s.kind === 'sub') return `子代理开局就带着 ${fmtCtx(s.curve[0])} 上下文，跑了 ${grp(s.reqs)} 次请求。${s.reqs < 15 ? '活很小，主会话上下文不长时留在主会话里做更省。' : '活不小，单开子代理是合理的。'}`;
+  const lead = s.kind === 'script' ? 'codex exec 发起的脚本任务，' : '';
+  const rb = s.rbs ? `缓存重建 ${s.rbs} 次，多是停下一阵后接着用；要离开较久，先写下进度，回来开新会话。` : '';
+  if (s.firstOver < 0) return `${lead}上下文一直在 ${LT()}以内。${rb}`;
+  const at = Math.round(s.firstOver / NPT * s.reqs) + 1;
+  const tail = s.kind === 'script' ? '任务书里写清要改的文件和验收命令，能少走几轮。' : `涨到 ${LT()}左右时${compactTip(s.a)}，或者写下进度开新会话。`;
+  return `${lead}第 ${grp(at)} 次请求时上下文超过 ${LT()}，${s.comps ? `中间压缩了 ${s.comps} 次，但很快又涨回去` : '之后一直没有压缩'}；这部分请求占这个会话的 ${pct(shareOf(s, 'long'))}。${tail}${rb}`;
+}
+function sdet(s) {
+  const v = sval(s); const parts = CAUSES.filter(c => shareOf(s, c.id) > .005).map(c => `<span><span class="sw k-${c.id}" style="background:var(--c)"></span>${c.name} <b>${pct(shareOf(s, c.id))}</b></span>`).join('');
+  const cmd = s.a.id === 'claude' ? 'claude --resume' : s.a.id === 'codex' ? 'codex resume' : '';
+  return `<div class="sdet"><div class="chart" id="schart" data-sid="${s.id}"></div>
+    <div class="legend"><span><i class="ln c-${s.a.id}" style="background:var(--c)"></i>上下文</span>${s.rbs ? '<span><i class="dotk"></i>缓存重建</span>' : ''}${s.comps ? '<span><i class="tri"></i>压缩</span>' : ''}<span><i class="dl kl"></i>${LT()}</span><span><i class="ex"></i>超过 ${LT()}的部分</span><span>横轴按请求顺序：${atLabel(s.di, s.start)} – ${atLabel(s.di, s.start + s.dur)}</span></div>
+    <div class="sfacts"><div><span>时长</span><b>${fmtDur(s.dur)}</b></div><div><span>请求</span><b>${grp(s.reqs)} 次</b></div><div><span>平均 / 峰值上下文</span><b>${fmtCtx(s.avg)} / ${fmtCtx(s.peak)}</b></div><div><span>模型</span><b title="${esc(s.model)}">${esc(s.model)}</b></div></div>
+    <div class="typeline">这个会话${S.eff === 'cost' ? '的费用 ' + fmt(v) : '用了 ' + fmt(v) + ' Token'}：${parts}</div>
+    <div class="advice">${ICON.bulb}<span>${advice(s)}</span></div>
+    <div class="sact"><button class="btn" data-toast="原型：在访达中显示这个会话的日志">在访达中显示日志</button>${cmd && s.kind !== 'sub' ? `<button class="btn" data-toast="原型：已复制 ${cmd} <会话 ID>">复制恢复命令</button>` : ''}</div></div>`;
+}
+function sessSect(R) {
+  const all = sessIn(R).filter(s => sval(s) > 0); const total = totals(R.days, S.eff) || 1;
+  const head10 = all.slice().sort(SORTS.v).slice(0, 10).reduce((s, x) => s + sval(x), 0);
+  const part = s => S.cause ? sval(s) * shareOf(s, S.cause) : sval(s);
+  const list = all.filter(s => !S.cause || matchCause(s, S.cause)).sort(S.cause && S.sort === 'v' ? (a, b) => part(b) - part(a) : SORTS[S.sort]);
+  const unp = S.eff === 'cost' ? act().filter(ai => AG[ai].unpriced > .99 && R.days.some(d => dayTok(d, ai) > 0)).map(ai => AG[ai].name) : [];
+  const shown = list.slice(0, 8 + S.more * 8); const open = S.open ? sessById(S.open) : null;
+  const pinned = open && all.includes(open) && !shown.includes(open) ? open : null;
+  const ais = act().filter(ai => all.some(s => s.ai === ai));
+  const sorts = [['v', S.eff === 'cost' ? '费用' : 'Token'], ['ctx', '上下文'], ['dur', '时长']];
+  const row = s => { const v = sval(s); const on = S.open === s.id;
+    return `<button class="srow ${on ? 'open' : ''}" data-open="${s.id}" aria-expanded="${on}">${mk(s.a.id)}<span class="t"><b>${esc(s.title)}</b><span class="m"><span class="mt">${esc(projName(s.project))} · ${atLabel(s.di, s.start)} · ${fmtDur(s.dur)}</span>${chips(s)}</span></span><span class="c-sp">${curveSvg(s)}</span><span class="num c-rq">${grp(s.reqs)}</span><span class="num">${fmtCtx(s.peak)}<small>平均 ${fmtCtx(s.avg)}</small></span><span class="num">${S.cause ? `${fmt(part(s))}<small>占本会话 ${pct(shareOf(s, S.cause))}</small>` : `${fmt(v)}<small>${pct(v / total, 1)}</small>`}</span></button>${on ? sdet(s) : ''}`; };
+  const body = !all.length ? '<p class="empty">这段时间没有会话。</p>' : !list.length ? `<p class="empty">这段时间没有「${cz(S.cause).name}」类的会话。</p>` : `
+    <div class="slist"><div class="shd"><span></span><span>会话</span><span class="c-sp">上下文变化</span><span class="c-rq">请求</span><span>峰值上下文</span><span>${S.cause ? cz(S.cause).name + '部分' : S.eff === 'cost' ? '费用' : 'Token'}</span></div>
+      ${shown.map(row).join('')}${pinned ? `<div class="pin">在图上选中的会话</div>${row(pinned)}` : ''}</div>
+    <div class="smore">${list.length > shown.length ? `<button class="link" data-more>再显示 8 个</button>` : ''}<span>列出 ${grp(shown.length)} / ${grp(list.length)} 个${S.cause ? `含「${cz(S.cause).name}」的` : ''}会话</span>${unp.length ? `<span>${unp.join('、')} 没有标价，切到 Token 能看到它的会话</span>` : ''}</div>`;
+  return `<div class="sect" id="sess"><div class="sh"><h3>会话</h3><span class="hint">${all.length ? `前 10 个占${word()}的 ${pct(head10 / total)}` : ''}</span><span class="sp"></span>
+      ${S.cause ? `<span class="tagf">只看 ${cz(S.cause).name}<button data-cause="${S.cause}" aria-label="取消">✕</button></span>` : ''}
+      <div class="seg" role="group" aria-label="排序">${sorts.map(([k, l]) => `<button data-sort="${k}" aria-pressed="${S.sort === k}">${l}</button>`).join('')}</div></div>${body}</div>`;
+}
+let scatterPts = [];
+function drawScatter() {
+  const el = $('scatter'); if (!el || !lastR) { scatterPts = []; return; }
+  el.innerHTML = ''; const W = Math.max(260, el.clientWidth), H = Math.max(200, Math.floor(el.clientHeight)), pr = 40, pt = 10, pb = 22, iw = W - pr - 4, ih = H - pt - pb, pl = 4;
+  const pts = sessIn(lastR).filter(s => sval(s) > 0).sort(SORTS.v).slice(0, 400);
+  const x0 = Math.log10(1 / 60), x1 = Math.log10(24 * 6); const x = h => pl + (clamp(Math.log10(Math.max(h, 1 / 60)), x0, x1) - x0) / (x1 - x0) * iw;
+  const ymax = Math.max(LIMIT * 1.5, Math.ceil(Math.max(...pts.map(s => s.avg), 1) / 2e5) * 2e5); const y = v => pt + ih - v / ymax * ih;
+  const vmax = sval(pts[0] || { tok: 1, a: AG[0], model: '' }) || 1; const r = s => 2.5 + 11 * Math.sqrt(sval(s) / vmax);
+  let g = `<rect class="zone" x="${pl}" y="${pt}" width="${iw}" height="${(y(LIMIT) - pt).toFixed(1)}"/>`;
+  for (let v = 0; v <= ymax; v += 2e5) g += `<line class="gl" x1="${pl}" x2="${pl + iw}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="ax" x="${pl + iw + 6}" y="${(y(v) + 3.5).toFixed(1)}">${v ? fmtCtx(v) : '0'}</text>`;
+  g += `<line class="thr" x1="${pl}" x2="${pl + iw}" y1="${y(LIMIT).toFixed(1)}" y2="${y(LIMIT).toFixed(1)}"/><text class="zl" x="${pl + 6}" y="${pt + 12}">平均上下文超过 ${LT()}</text>`;
+  [[1 / 60, '1 分钟'], [1 / 6, '10 分钟'], [1, '1 小时'], [6, '6 小时'], [24, '1 天'], [144, '6 天']].forEach(([h, l], i, arr) =>
+    g += `<text class="ax" x="${x(h).toFixed(1)}" y="${H - 5}" text-anchor="${i === 0 ? 'start' : i === arr.length - 1 ? 'end' : 'middle'}">${l}</text>`);
+  scatterPts = pts.map(s => ({ s, x: x(s.dur), y: y(s.avg), r: r(s) }));
+  scatterPts.forEach(p => { const f = !strong(p.s); g += `<circle class="pt fa-${p.s.a.id} ${f ? 'fade' : ''} ${S.open === p.s.id ? 'open' : ''}" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.r.toFixed(1)}"/>`; });
+  const placed = [];
+  scatterPts.filter(p => strong(p.s)).slice(0, 4).forEach(p => { const t = p.s.title.length > 9 ? p.s.title.slice(0, 8) + '…' : p.s.title; const tw = t.length * 10.5 + 4;
+    for (const right of [p.x < W * .66, !(p.x < W * .66)]) for (const dy of [0, -13, 13]) {
+      const x = right ? p.x + p.r + 4 : p.x - p.r - 4 - tw, yy = p.y + dy; const box = [x, yy - 9, x + tw, yy + 4];
+      if (x < 0 || x + tw > pl + iw || placed.some(b => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]))) continue;
+      placed.push(box); g += `<text class="plab" x="${x.toFixed(1)}" y="${(yy + 3.5).toFixed(1)}">${esc(t)}</text>`; return; } });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="会话分布：横轴时长，纵轴平均上下文，圆的大小是用量">${g}</svg>`;
+}
+function nearestPt(e) {
+  const svg = $('scatter')?.querySelector('svg'); if (!svg) return null; const b = svg.getBoundingClientRect(); const mx = e.clientX - b.left, my = e.clientY - b.top;
+  let best = null, bd = 1e9; scatterPts.forEach(p => { if (!strong(p.s)) return; const d = Math.hypot(p.x - mx, p.y - my) - p.r; if (d < bd) { bd = d; best = p; } });
+  return bd < 10 ? best : null;
+}
+function drawSchart() {
+  const el = $('schart'); if (!el) return; const s = sessById(el.dataset.sid); if (!s) return;
+  const W = Math.max(240, el.clientWidth), H = 150, pr = 40, pt = 18, pb = 20, iw = W - pr, ih = H - pt - pb;
+  const ymax = Math.ceil(Math.max(s.peak, LIMIT * 1.25) / 2e5) * 2e5; const y = v => pt + ih - v / ymax * ih; const x = i => i / (NPT - 1) * iw;
+  let g = `<defs><clipPath id="ovc"><rect x="0" y="0" width="${iw}" height="${y(LIMIT).toFixed(1)}"/></clipPath></defs>`;
+  for (let v = 0; v <= ymax; v += ymax > 6e5 ? 4e5 : 2e5) g += `<line class="gl" x1="0" x2="${iw}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="ax" x="${iw + 6}" y="${(y(v) + 3.5).toFixed(1)}">${v ? fmtCtx(v) : '0'}</text>`;
+  g += `<line class="thr" x1="0" x2="${iw}" y1="${y(LIMIT).toFixed(1)}" y2="${y(LIMIT).toFixed(1)}"/>`;
+  const d = 'M' + s.curve.map((v, i) => `${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('L');
+  const area = `${d}L${iw} ${y(0)}L0 ${y(0)}Z`;
+  g += `<path class="ca fa-${s.a.id}" d="${area}"/><path class="ovr" d="${area}" clip-path="url(#ovc)"/><path class="cv st-${s.a.id}" d="${d}" style="stroke-width:1.6"/>`;
+  s.curve.forEach((v, i) => { if (i && v < s.curve[i - 1] * .6) { const cx = (x(i - 1) + x(i)) / 2, cy = y(s.curve[i - 1]) - 6;
+    g += `<path class="cpm" d="M${(cx - 4).toFixed(1)} ${(cy - 6).toFixed(1)}h8l-4 6Z"/><text class="zl" x="${cx.toFixed(1)}" y="${(cy - 9).toFixed(1)}" text-anchor="middle">压缩</text>`; } });
+  s.rbIdx.forEach(i => { g += `<circle class="rbm" cx="${x(i).toFixed(1)}" cy="${y(s.curve[i]).toFixed(1)}" r="3.5"/>`; });
+  g += `<text class="ax" x="0" y="${H - 5}">第 1 次请求</text><text class="ax" x="${iw}" y="${H - 5}" text-anchor="end">第 ${grp(s.reqs)} 次</text>`;
+  g += `<rect class="hit" x="0" y="${pt}" width="${iw}" height="${ih}" style="pointer-events:none"/>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="这个会话的上下文变化">${g}</svg>`;
+}
+
+/* trend (now stackable by agent or by cause) */
+function trendSect(R) {
+  const t = R.unit === 'week' ? '每周' : '每天'; const ais = act();
+  const leg = S.stack === 'cause' ? CAUSES.map(c => `<span class="k-${c.id}"><i class="sw"></i>${c.name}</span>`).join('')
+    : ais.map(ai => `<span>${mk(AG[ai].id)}${AG[ai].name}</span>`).join('');
+  const note = S.eff !== S.metric ? '<span class="hint">没有能计价的用量，改按 Token 显示</span>' : '';
+  return `<div class="sect"><div class="sh"><h3>${t}${S.eff === 'cost' ? '费用' : ' Token'}</h3>${note}<span class="sp"></span>
+    <div class="seg" role="group" aria-label="分组"><button data-stack="agent" aria-pressed="${S.stack === 'agent'}">按 Agent</button><button data-stack="cause" aria-pressed="${S.stack === 'cause'}">按原因</button></div></div>
+    <div class="chart" id="trend"></div><div class="legend">${leg}${R.prevBuckets.length ? `<span><i class="dl"></i>${R.cmp}</span>` : ''}</div></div>`;
+}
+let lastR = null;
+function drawTrend() {
+  const el = $('trend'); if (!el || !lastR) return; const R = lastR;
+  el.innerHTML = ''; const W = Math.max(240, el.clientWidth), H = Math.max(150, Math.floor(el.clientHeight)), pr = 44, pt = 6, pb = 20; const iw = W - pr, ih = H - pt - pb;
+  const ais = act(); const n = R.buckets.length; const byCause = S.stack === 'cause';
+  const daysOf = b => b.d !== undefined ? (b.d <= TD ? [b.d] : []) : span(b.d0, Math.min(b.d1, TD));
+  const keys = byCause ? CAUSES.map(c => c.id) : ais.map(ai => AG[ai].id);
+  const stacks = R.buckets.map(b => { if (byCause) { const ct = causeTotals({ days: daysOf(b) }); return keys.map(k => ct[k]); } return ais.map(ai => bucketVal(b, ai, S.eff, R.unit)); });
+  const tot = stacks.map(s => s.reduce((a, b) => a + b, 0));
+  const prev = R.prevBuckets.map(b => ais.reduce((s, ai) => s + bucketVal(b, ai, S.eff, R.unit), 0));
+  const max = niceMax(Math.max(...tot, ...prev, 0) * 1.02); const y = v => pt + ih - (v / max) * ih;
+  const bw = iw / n, gap = Math.max(1, Math.min(5, bw * .28));
+  let g = '';
+  for (let i = 0; i <= 3; i++) { const v = max * i / 3; g += `<line class="gl" x1="0" x2="${iw}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/><text class="ax" x="${iw + 6}" y="${(y(v) + 3.5).toFixed(1)}">${i ? fmt(v) : '0'}</text>`; }
+  const si = R.unit === 'day' ? R.buckets.findIndex(b => b.d === S.sel) : R.buckets.findIndex(b => S.sel >= b.d0 && S.sel <= b.d1);
+  if (si >= 0) g += `<rect class="selcol" x="${(si * bw).toFixed(1)}" y="${pt}" width="${bw.toFixed(1)}" height="${ih}"/><rect class="selmark" x="${(si * bw + bw / 2 - 3).toFixed(1)}" y="${pt + ih + 2}" width="6" height="2" rx="1"/>`;
+  let lastLab = -9;
+  R.buckets.forEach((b, i) => { let lab = null;
+    if (R.unit === 'day') { const dd = dt(b.d).getUTCDate(); if (n <= 7) lab = `周${WD[wdOf(b.d)]}`; else if (wdOf(b.d) === 0 || dd === 1) lab = `${dt(b.d).getUTCMonth() + 1}/${dd}`; }
+    else { const m1 = dt(b.d1).getUTCMonth(); if (i === 0 || dt(R.buckets[i - 1].d1).getUTCMonth() !== m1) lab = `${m1 + 1}月`; }
+    if (lab && i - lastLab >= (n <= 7 ? 1 : 3)) { lastLab = i; g += `<text class="ax" x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${lab}</text>`; } });
+  const earliest = ais.length ? Math.min(...ais.map(ai => startOf(AG[ai]))) : TD;
+  const fi = R.buckets.findIndex(b => (b.d ?? b.d1) >= earliest);
+  if (fi > 3) g += `<text class="nod" x="${(fi * bw / 2).toFixed(1)}" y="${(pt + ih / 2).toFixed(1)}" text-anchor="middle">${md(earliest)}起有记录</text>`;
+  stacks.forEach((s, i) => { const x = i * bw + gap / 2, w = Math.max(1, bw - gap); let acc = 0;
+    const d = R.buckets[i].d ?? R.buckets[i].d0;
+    if (d > TD) { g += `<rect class="fut" x="${x.toFixed(1)}" y="${(y(0) - 1.5).toFixed(1)}" width="${w.toFixed(1)}" height="1.5"/>`; return; }
+    s.forEach((v, k) => { if (!v) return; const y0 = y(acc), y1 = y(acc + v); acc += v;
+      g += `<rect class="${byCause ? 'fk-' + keys[k] : 'fa-' + keys[k]}" x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(.6, y0 - y1 - (k ? 0 : 0)).toFixed(1)}"/>`; }); });
+  if (prev.length) g += `<polyline class="prev" points="${prev.map((v, i) => `${(i * bw + bw / 2).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`;
+  R.buckets.forEach((b, i) => { g += `<rect class="hit" data-i="${i}" x="${(i * bw).toFixed(1)}" y="${pt}" width="${bw.toFixed(1)}" height="${ih}"/>`; });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(R.title)} 用量走势">${g}</svg>`;
+  el._d = { R, stacks, tot, prev, keys, byCause };
+}
+
+/* where: agent × model sunburst, project treemap */
+const MOP = [1, .62, .4, .26];
+function whereSect(R) {
+  const all = act();
+  const vals = all.map(ai => { const tk = R.days.reduce((s, d) => s + dayTok(d, ai), 0); return { ai, v: tk * fac(ai, S.eff), t: tk * fac(ai, 'tokens') }; }).filter(x => x.t > 0 && x.v > 0);
+  vals.sort((a, b) => b.v - a.v); const sum = vals.reduce((s, x) => s + x.v, 0);
+  const head = `<div class="sh"><h3>Agent 和模型</h3><span class="hint">内圈 Agent，外圈模型</span></div>`;
+  if (!sum) return `<div class="sect">${head}<p class="empty">没有${S.eff === 'cost' ? '能计价的' : ''}用量。</p></div>`;
+  let a = 0, g = '', legend = '';
+  vals.forEach(({ ai, v }) => { const A = AG[ai]; const a1 = a + v / sum * Math.PI * 2;
+    g += `<path class="seg fa-${A.id}" d="${arcPath(66, 66, 34, 50, a, a1)}" stroke="var(--win)" stroke-width="1.5" data-solo="${A.id}" data-tip="<b>${A.name}</b><br>${fmt(v)} · ${pct(v / sum)}"/>`;
+    const t = R.days.reduce((s, d) => s + dayTok(d, ai), 0) * fac(ai, 'tokens', 'model');
+    const ms = A.models.map(([m, w], i) => ({ m, i, v: S.eff === 'cost' ? t * w * cpt(A, m) : t * w })).filter(x => x.v > 0 && (!S.model || x.m === S.model)).sort((p, q) => q.v - p.v);
+    const msum = ms.reduce((s, x) => s + x.v, 0) || 1; let b = a;
+    ms.forEach((x, k) => { const b1 = b + x.v / msum * (a1 - a);
+      g += `<path class="seg" d="${arcPath(66, 66, 52, 64, b, b1)}" style="fill:color-mix(in srgb, var(--a-${A.id}) ${MOP[Math.min(k, 3)] * 100}%, transparent)" stroke="var(--win)" stroke-width="1.5" data-model="${esc(x.m)}" data-tip="<b>${esc(x.m)}</b><br>${A.name} · ${fmt(x.v)} · ${pct(x.v / sum)}"/>`; b = b1; });
+    const on = S.solo === A.id;
+    legend += `<div class="agrp"><button class="crow ag ${on ? 'on' : ''}" data-solo="${A.id}" title="${A.name} ${fmt(v)}${ms.length > 2 ? '，另有 ' + ms.slice(2).map(x => x.m).join('、') : ''}。${on ? '点一下恢复全部' : '点一下只看它'}">${mk(A.id)}<span class="n">${A.name}</span><span class="v">${pct(v / sum)}</span></button>`;
+    ms.slice(0, 2).filter(x => x.v / sum >= .01).forEach((x, k) => { legend += `<button class="crow sub1 ${S.model === x.m ? 'on' : ''}" data-model="${esc(x.m)}" title="${S.model === x.m ? '取消' : '只看这个模型'}"><span class="sw" style="background:color-mix(in srgb, var(--a-${A.id}) ${MOP[k] * 100}%, transparent)"></span><span class="n reg">${esc(x.m)}</span><span class="v">${pct(x.v / sum)}</span></button>`; });
+    legend += '</div>'; a = a1; });
+  const unp = S.eff === 'cost' ? all.filter(ai => AG[ai].unpriced > .99 && R.days.some(d => dayTok(d, ai) > 0)).map(ai => AG[ai].name) : [];
+  return `<div class="sect">${head}<div class="sun"><svg viewBox="0 0 132 132" role="img" aria-label="Agent 和模型占比">${g}</svg><div class="clist alist">${legend}</div></div>${unp.length ? `<p class="empty" style="font-size:10.5px">${unp.join('、')} 没有公开标价，不计入费用。</p>` : ''}</div>`;
+}
+function projData(R) {
+  const map = new Map();
+  act().forEach(ai => { const a = AG[ai]; const tk = R.days.reduce((s, d) => s + dayTok(d, ai), 0); const t = tk * fac(ai, S.eff, 'project'), tt = tk * fac(ai, 'tokens', 'project');
+    for (const [p, w] of Object.entries(a.projects)) { const o = map.get(p) || { p, v: 0, s: 0, t: 0, mix: {} }; o.v += t * w; o.t += tt * w; o.s += tt * w / a.avgS; o.mix[a.id] = (o.mix[a.id] || 0) + t * w; map.set(p, o); } });
+  const list = [...map.values()].filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+  const named = list.filter(x => x.p !== ''); const top = named.slice(0, 10), rest = named.slice(10); const un = list.find(x => x.p === '');
+  const items = [...top];
+  if (rest.length) items.push({ p: null, other: rest.length, v: rest.reduce((s, x) => s + x.v, 0), s: rest.reduce((s, x) => s + x.s, 0), mix: {}, names: rest.map(x => x.p) });
+  if (un) items.push(un);
+  return { items, sum: list.reduce((s, x) => s + x.v, 0) };
+}
+function projectSect() {
+  return `<div class="sect"><div class="sh"><h3>项目</h3><span class="hint">块越大、颜色越浓用得越多；点开会话时标出它的项目</span><span class="sp"></span><span class="mleg">少${[1, 2, 3, 4, 5].map(l => `<span class="pm l${l}"></span>`).join('')}多</span></div><div class="tmap ${S.open ? 'has-cur' : ''}" id="tmap"></div></div>`;
+}
+function squarify(items, W, H) {
+  const total = items.reduce((s, i) => s + i.v, 0); if (!total) return [];
+  const nodes = items.map(i => ({ i, a: i.v / total * W * H })); const res = []; let rx = 0, ry = 0, rw = W, rh = H, row = [];
+  const worst = (r, len) => { const s = r.reduce((a, n) => a + n.a, 0); const mx = Math.max(...r.map(n => n.a)), mn = Math.min(...r.map(n => n.a)); return Math.max(len * len * mx / (s * s), s * s / (len * len * mn)); };
+  const lay = r => { const s = r.reduce((a, n) => a + n.a, 0);
+    if (rw >= rh) { const cw = s / rh; let cy = ry; r.forEach(n => { const h = n.a / cw; res.push({ ...n.i, x: rx, y: cy, w: cw, h }); cy += h; }); rx += cw; rw -= cw; }
+    else { const ch = s / rw; let cx = rx; r.forEach(n => { const w = n.a / ch; res.push({ ...n.i, x: cx, y: ry, w, h: ch }); cx += w; }); ry += ch; rh -= ch; } };
+  nodes.forEach(n => { const len = Math.min(rw, rh); if (!row.length || worst([...row, n], len) <= worst(row, len)) row.push(n); else { lay(row); row = [n]; } });
+  if (row.length) lay(row); return res;
+}
+function drawTreemap() {
+  const el = $('tmap'); if (!el || !lastR) return; const { items, sum } = projData(lastR);
+  if (!sum) { el.innerHTML = '<p class="empty">没有用量。</p>'; el.style.height = 'auto'; return; } el.style.height = '';
+  const W = el.clientWidth, H = el.clientHeight || 236;
+  const q = quant(items.filter(x => x.p).map(x => x.v)); const os = S.open ? sessById(S.open) : null;
+  const curOf = t => os && (t.p === os.project || (t.p === null && t.names.includes(os.project)));
+  el.innerHTML = squarify(items, W, H).map(t => {
+    const dom = Object.entries(t.mix).sort((a, b) => b[1] - a[1])[0]; const cls = (t.p === '' ? 'un' : t.p === null ? 'other' : `h${lv(t.v, q)}`) + (curOf(t) ? ' cur' : '');
+    const name = t.p === null ? `其他 ${t.other} 个项目` : projName(t.p); const big = t.w > 64 && t.h > 36;
+    const mix = t.p ? Object.entries(t.mix).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).map(([id, v]) => `<i style="flex:${v};background:var(--a-${id})"></i>`).join('') : '';
+    const tipMix = Object.entries(t.mix).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]).map(([id, v]) => `${ag(id).name} ${pct(v / t.v)}`).join(' · ');
+    const tip = `<b>${esc(name)}</b><br>${fmt(t.v)} · ${pct(t.v / sum)} · ${grp(t.s)} 个会话${tipMix ? '<br>' + tipMix : ''}${t.p === '' ? '<br>这些 Agent 的日志里没有项目目录' : ''}${t.names ? '<br>' + t.names.map(esc).join('、') : ''}`;
+    const attr = t.p === null ? '' : `data-project="${esc(t.p)}"`;
+    return `<${t.p === null ? 'div' : 'button'} class="tile ${cls} ${t.p !== null && S.project === t.p ? 'on' : ''}" ${attr} style="left:${(t.x + 1).toFixed(1)}px;top:${(t.y + 1).toFixed(1)}px;width:${Math.max(0, t.w - 2).toFixed(1)}px;height:${Math.max(0, t.h - 2).toFixed(1)}px;${dom ? `--c:var(--a-${dom[0]})` : ''}" data-tip="${tip.replace(/"/g, '&quot;')}">${curOf(t) ? '<em>所选会话</em>' : ''}${t.w > 52 && t.h > 26 ? `<b>${esc(name)}</b>` : ''}${big ? `<span>${fmt(t.v)} · ${pct(t.v / sum)}</span>` : ''}${mix ? `<span class="mix">${mix}</span>` : ''}</${t.p === null ? 'div' : 'button'}>`; }).join('');
+}
+
+/* rhythm + quota (kept from v2) */
+function quant(vals) { const nz = vals.filter(v => v > 0).sort((a, b) => a - b); if (!nz.length) return [1, 1, 1, 1]; const q = p => nz[Math.min(nz.length - 1, Math.floor(p * nz.length))]; return [q(.2), q(.4), q(.6), q(.8)]; }
+const lv = (v, q) => v <= 0 ? 0 : v <= q[0] ? 1 : v <= q[1] ? 2 : v <= q[2] ? 3 : v <= q[3] ? 4 : 5;
+function rhythmSect(R) {
+  const ais = act(); const days = R.days.filter(d => d <= TD); const activeN = days.filter(d => dv(d, 'tokens', ais) > 0).length;
+  let body, facts;
+  if (activeN <= 2) {
+    const hv = span(0, 23).map(h => days.reduce((s, d) => s + ais.reduce((t, ai) => t + hourTok(d, ai, h) * fac(ai, S.eff), 0), 0)); const q = quant(hv); const mi = hv.indexOf(Math.max(...hv));
+    body = `<div class="strip">${hv.map((v, h) => `<span class="pm l${lv(v, q)}" data-tip="${h}:00–${h + 1}:00 · ${fmt(v)}"></span>`).join('')}</div><div class="facts" style="justify-content:space-between"><span>0 点</span><span>6 点</span><span>12 点</span><span>18 点</span><span>23 点</span></div>`;
+    facts = `<span>只有 ${activeN} 天数据，先按小时看</span>${hv[mi] ? `<span>最忙 <b>${mi}–${mi + 1} 点</b></span>` : ''}`;
+  } else {
+    const m = WD.map(() => new Array(24).fill(0));
+    days.forEach(d => { const w = wdOf(d); ais.forEach(ai => { const f = fac(ai, S.eff); if (!f) return; for (let h = 0; h < 24; h++) m[w][h] += hourTok(d, ai, h) * f; }); });
+    const flat = m.flat(); const q = quant(flat); let best = [0, 0, -1]; m.forEach((r, w) => r.forEach((v, h) => { if (v > best[2]) best = [w, h, v]; }));
+    const total = flat.reduce((s, v) => s + v, 0) || 1; const night = m.reduce((s, r) => s + r.slice(0, 6).reduce((a, b) => a + b, 0), 0); const we = (m[5].reduce((a, b) => a + b, 0) + m[6].reduce((a, b) => a + b, 0)) / total;
+    body = `<div class="matrix"><span></span>${span(0, 23).map(h => `<span class="hl">${h % 3 === 0 ? h : ''}</span>`).join('')}${m.map((r, w) => `<span class="wl">周${WD[w]}</span>${r.map((v, h) => `<span class="pm l${lv(v, q)}" data-tip="周${WD[w]} ${h}:00–${h + 1}:00 · ${fmt(v)}"></span>`).join('')}`).join('')}</div>`;
+    facts = `<span>最忙 <b>周${WD[best[0]]} ${best[1]}–${best[1] + 1} 点</b></span>${night > 0 ? `<span>0–6 点占 <b>${pct(night / total)}</b></span>` : ''}<span>周末占 <b>${pct(we)}</b></span>`;
+  }
+  return `<div class="sect"><div class="sh"><h3>什么时候用</h3><span class="facts">${facts}</span><span class="sp"></span><span class="mleg">少${[0, 1, 2, 3, 4, 5].map(l => `<span class="pm l${l}"></span>`).join('')}多</span></div>${body}</div>`;
+}
+function quotaSect() {
+  const rows = QUOTA.filter(q => !S.solo || q.id === S.solo);
+  if (S.mode === 'noquota' || S.mode === 'few') return `<div class="sect" id="quota"><div class="sh"><h3>额度周期</h3></div><p class="empty">从 11 月 30 日开始记录每个额度周期最高用到多少、有没有用满。满两个完整周期后，这里会显示每个 Agent 的额度是偏紧、合适还是富余。</p></div>`;
+  const body = rows.map(q => { const a = ag(q.id);
+    const done = q.cycles.slice(0, -1).filter(v => v !== null); const last4 = done.slice(-4); const fulls = last4.filter(v => v >= 98).length; const avg = last4.reduce((s, v) => s + v, 0) / (last4.length || 1);
+    const st = last4.length < 2 ? ['few', '记录不足'] : fulls >= 2 ? ['tight', '偏紧'] : avg < 40 ? ['easy', '富余'] : ['fit', '合适'];
+    const unit = q.period === '月' ? '个月' : '周';
+    const txt = last4.length < 2 ? `已记录 ${done.length} 个完整周期` : fulls ? `近 ${last4.length} ${unit}用满 ${fulls} 次${q.wait ? `，${q.wait}` : ''}` : `近 ${last4.length} ${unit}最高 ${Math.max(...last4)}%`;
+    const bars = q.cycles.map((v, i) => { const cur = i === q.cycles.length - 1; const back = q.cycles.length - 1 - i;
+      const when = q.period === '月' ? `${((10 - back) % 12 + 12) % 12 + 1} 月` : `${md(TD + 1 - back * 7 - 7)} – ${md(TD + 1 - back * 7)}`;
+      return v === null ? `<i class="none" data-tip="还没有记录"></i>` : `<i class="${cur ? 'cur' : v >= 98 ? 'full' : ''}" style="height:${Math.max(2, v * .24).toFixed(1)}px" data-tip="${cur ? `本周期进行中 · 已用 ${v}%` : `${when} · 最高 ${v}%${v >= 98 ? ' · 用满' : ''}`}"></i>`; }).join('');
+    return `<div class="qrow c-${a.id}">${mk(a.id)}<span class="n">${a.name}<small>${q.period}额度</small></span><span class="qbars">${bars}</span>
+      <span class="q2"><b class="st-${st[0]}">${st[1]}</b> · ${txt}${q.hit5h ? ` · 5 小时额度用满 ${q.hit5h} 次` : ''}</span></div>`; }).join('');
+  return `<div class="sect" id="quota"><div class="sh"><h3>额度周期</h3><span class="hint">最近 8 个周期，虚线是上限，红色是用满</span></div><div class="rows qgrid">${body}</div>
+    <p class="empty" style="font-size:10.5px">不随上面的时间范围变化。10 月 6 日起记录，只含 YUsage 运行时读到的额度。</p></div>`;
+}
+function renderDash() {
+  S.eff = S.metric; const R = getRange(); lastR = R;
+  if (S.metric === 'cost' && totals(R.days, 'cost') <= 0 && totals(R.days, 'tokens') > 0) S.eff = 'tokens';
+  const none = totals(R.days, 'tokens') <= 0;
+  const empty = !none ? '' : (S.model || S.project !== null) ? `<div class="notice">所选的 Agent、模型和项目在这段时间没有共同的用量。<button class="link" data-clearall>清除筛选</button></div>` : S.mode === 'indexing' ? '' : '<div class="notice">这段时间没有读到用量。</div>';
+  const P = (h, c) => h.replace('<div class="sect"', `<div class="sect panel ${c}"`);
+  $('dash').innerHTML = `<hr class="rule">${dashHead(R)}${empty}<div class="grid">${kpis(R)}
+    ${P(insightSect(R), 'g-ins')}
+    ${P(trendSect(R), 'g-trend')}${P(causeSect(R), 'g-cause')}
+    ${P(sessSect(R), 'g-sess')}${P(projectSect(), 'g-proj')}
+    ${P(whereSect(R), 'g-where')}${P(histSect(R), 'g-hist')}
+    ${P(rhythmSect(R), 'g-rhythm')}${P(quotaSect(), 'g-quota')}</div>
+    <p class="foot">等价 API 费用按各模型的公开 API 标价折算（价格表随版本更新），反映各家额度消耗的相对轻重，不是实际账单；没有公开标价的模型不计入。<br>消耗原因按每次请求归类：先看是不是子代理，再看是不是缓存重建（缓存过期或换模型后整段重新写入），再看上下文是否超过 ${LT()}（在设置里可改成 10 万或 40 万），其余算常规。子代理目前只识别 Claude Code；各家日志记录缓存的方式不同，没有缓存记录的按未缓存输入算。</p>`;
+  drawCharts();
+}
+function drawCharts() { drawTrend(); drawHist(); drawScatter(); drawSchart(); drawTreemap(); }
+function renderAll() { renderCal(); renderDetail(); renderDash(); }
+
+/* ---------- prototype controls ---------- */
+function layout() { $('win').dataset.stacked = false; }
+function applyProto() {
+  const win = $('win');
+  win.style.setProperty('--winw', { wide: '1280px', default: '1080px', narrow: '640px' }[S.width]); win.dataset.w = S.width;
+  win.style.setProperty('--winh', S.height === 'real' ? '760px' : 'auto');
+  if (S.theme === 'system') document.documentElement.removeAttribute('data-theme'); else document.documentElement.dataset.theme = S.theme;
+  $('refresh').classList.toggle('busy', S.mode === 'indexing');
+  cache = new Map(); layout(); renderAll();
+}
+function applyShape() { const sh = SHAPES[S.shape]; const win = $('win'); win.classList.toggle('shape-round', sh === 'round'); win.classList.toggle('shape-bead', sh === 'bead');
+  const p = $('shapeprev'); p.style.borderRadius = sh === 'square' ? '2px' : '50%'; p.style.background = sh === 'bead' ? 'radial-gradient(circle, var(--win) 0 22%, var(--text) 24%)' : 'var(--text)'; }
+document.querySelectorAll('.proto-bar .seg').forEach(seg => { const k = seg.dataset.ctl;
+  const sync = () => seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S[k]));
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[k] = b.dataset.v; sync(); applyProto(); }); sync(); });
+$('shapebtn').addEventListener('click', () => { S.shape = (S.shape + 1) % 3; applyShape(); toast(['像素', '圆形', '拼豆'][S.shape]); });
+$('refresh').addEventListener('click', () => toast('原型：重新读取本机日志'));
+
+/* ---------- interactions ---------- */
+function selectDay(d) { S.sel = d; renderCal(); renderDetail(); drawTrend(); }
+function openSession(id, scroll) {
+  S.open = S.open === id ? null : id; renderDash();
+  if (S.open && scroll) document.querySelector(`.srow[data-open="${S.open}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+document.addEventListener('click', e => {
+  if (!$('win').contains(e.target)) return;
+  if (e.target.closest('#scatter')) { const p = nearestPt(e); if (p) openSession(p.s.id, true); return; }
+  const t = e.target.closest('button, .hit, [data-toast], [data-cause], [data-solo], [data-model], [data-project]'); if (!t || t.id === 'shapebtn' || t.id === 'refresh') return;
+  const ds = t.dataset;
+  if (ds.toast) return toast(ds.toast);
+  if (ds.cal) return selectDay(+ds.cal);
+  if (t.hasAttribute('data-today')) return selectDay(TD);
+  if (t.classList.contains('hit') && ds.i !== undefined) { const b = lastR.buckets[+ds.i];
+    if (lastR.unit === 'day') { if (b.d <= TD) selectDay(b.d); return; }
+    S.yearOff = S.off; S.range = 'week'; S.weekStart = b.d0; S.off = 0; renderDash(); return; }
+  if (ds.open) { if (t.classList.contains('srow')) return openSession(ds.open, false); S.open = null; S.cause = null; return openSession(ds.open, true); }
+  if (ds.limit) { LIMIT = +ds.limit; cache = new Map(); renderDash(); return; }
+  if (ds.goto) { $(ds.goto)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (ds.cause) { S.cause = t.classList.contains('link') ? ds.cause : S.cause === ds.cause ? null : ds.cause; S.more = 0; renderDash(); if (t.classList.contains('link') && S.cause) $('sess')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (ds.range) { S.range = ds.range; S.off = 0; S.more = 0; }
+  else if (ds.shift) { S.off = S.range === 'week' ? Math.max(Math.ceil((S.weekStart - TD) / 7), S.off + +ds.shift) : Math.max(0, S.off + +ds.shift); S.more = 0; }
+  else if (t.hasAttribute('data-backyear')) { S.range = 'year'; S.off = S.yearOff; }
+  else if (ds.metric) S.metric = ds.metric;
+  else if (ds.sort) S.sort = ds.sort;
+  else if (ds.stack) S.stack = ds.stack;
+  else if (t.hasAttribute('data-more')) S.more++;
+  else if (ds.solo) S.solo = S.solo === ds.solo ? null : ds.solo;
+  else if (ds.model !== undefined) S.model = S.model === ds.model ? null : ds.model;
+  else if (ds.project !== undefined) S.project = S.project === ds.project ? null : ds.project;
+  else if (ds.clear) S[ds.clear] = null;
+  else if (t.hasAttribute('data-clearall')) { S.model = null; S.project = null; S.solo = null; S.cause = null; }
+  else return;
+  renderDash();
+});
+const tip = $('tip');
+function showTip(html, x, y) { tip.innerHTML = html; tip.style.display = 'block'; const r = tip.getBoundingClientRect();
+  let l = x + 12, tp = y + 14; if (l + r.width > innerWidth - 6) l = x - r.width - 12; if (tp + r.height > innerHeight - 6) tp = y - r.height - 12;
+  tip.style.left = Math.max(6, l) + 'px'; tip.style.top = Math.max(6, tp) + 'px'; }
+document.addEventListener('mouseover', e => {
+  const row = e.target.closest?.('.srow[data-open]'); document.querySelectorAll('.tile.hov').forEach(t => t.classList.remove('hov'));
+  if (!row) return; const s = sessById(row.dataset.open); if (!s) return;
+  const t = [...document.querySelectorAll('#tmap .tile')].find(x => x.dataset.project === s.project) || (s.project ? document.querySelector('#tmap .tile.other') : null);
+  t?.classList.add('hov');
+});
+document.addEventListener('mousemove', e => {
+  if (e.target.closest?.('#scatter')) { const p = nearestPt(e); $('scatter').style.cursor = p ? 'pointer' : '';
+    if (p) { const s = p.s; showTip(`<div class="th">${esc(s.title)}</div><div class="tr"><span>${mk(s.a.id)}${s.a.name}</span>${esc(projName(s.project))}</div><div class="tr"><span>${S.eff === 'cost' ? '费用' : 'Token'}</span><b>${fmt(sval(s))}</b></div><div class="tr"><span>时长</span>${fmtDur(s.dur)}</div><div class="tr"><span>请求</span>${grp(s.reqs)} 次</div><div class="tr"><span>平均 / 峰值上下文</span>${fmtCtx(s.avg)} / ${fmtCtx(s.peak)}</div><div class="tr" style="color:var(--sec);margin-top:3px">点一下看详情</div>`, e.clientX, e.clientY); return; } }
+  const hit = e.target.closest?.('.hit[data-i]');
+  if (hit && $('trend')?._d) { const D = $('trend')._d; const i = +hit.dataset.i; const b = D.R.buckets[i];
+    const head = D.R.unit === 'day' ? `${md(b.d)} 周${WD[wdOf(b.d)]}` : `${md(b.d0)} – ${md(Math.min(b.d1, TD))}`;
+    const rows = D.stacks[i].map((v, k) => v ? `<div class="tr"><span>${D.byCause ? `<i class="sw k-${D.keys[k]}" style="width:8px;height:8px;border-radius:2px;background:var(--c);display:inline-block"></i>${cz(D.keys[k]).name}` : `${mk(D.keys[k])}${ag(D.keys[k]).name}`}</span>${fmt(v)}</div>` : '').join('');
+    showTip(`<div class="th">${head}</div>${rows || '<div class="tr"><span>没有用量</span></div>'}<div class="tr tt"><span>合计</span><b>${fmt(D.tot[i])}</b></div>${D.prev.length ? `<div class="tr"><span>${D.R.cmp}同位</span>${fmt(D.prev[i] || 0)}</div>` : ''}<div class="tr" style="color:var(--sec);margin-top:3px">${D.R.unit === 'day' ? '点一下在日历上选中' : '点一下看这一周'}</div>`, e.clientX, e.clientY); return; }
+  const te = e.target.closest?.('[data-tip]'); if (te) { showTip(te.dataset.tip, e.clientX, e.clientY); return; }
+  tip.style.display = 'none';
+});
+let tt; function toast(m) { const el = $('toast'); el.textContent = m; el.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('show'), 1800); }
+new ResizeObserver(() => { layout(); drawCharts(); }).observe($('win'));
+renderSide(); applyShape(); applyProto();
+})();
+</script>

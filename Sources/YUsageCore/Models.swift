@@ -93,12 +93,14 @@ public enum QuotaPeriod: String, CaseIterable, Codable, Identifiable, Sendable {
 public struct QuotaWindow: Codable, Hashable, Sendable {
     public let used: Double
     public let resetAt: Date?
+    public let startAt: Date?
     public var remaining: Double { 100 - used }
 
-    public init?(used: Double, resetAt: Date?) {
+    public init?(used: Double, resetAt: Date?, startAt: Date? = nil) {
         guard used.isFinite, used >= 0 else { return nil }
         self.used = min(100, used)
         self.resetAt = resetAt
+        self.startAt = startAt
     }
 }
 
@@ -145,6 +147,8 @@ public struct QuotaReading: Codable, Sendable {
     public let capturedAt: Date
     public let groups: [QuotaGroup]
     public let codexCreditBalance: CodexCreditBalance?
+    /// Last cadence identified by both endpoints of this subscription.
+    var confirmedSubscriptionPeriod: QuotaPeriod?
 
     public init(agent: Agent, account: String, source: QuotaSource, capturedAt: Date, groups: [QuotaGroup],
                 codexCreditBalance: CodexCreditBalance? = nil) {
@@ -208,9 +212,22 @@ func opaqueID(_ text: String) -> String {
     SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
 }
 
+let earliestUsageTimestamp = 946_684_800.0
+let latestUsageTimestamp = 4_102_444_800.0
+
 func epoch(_ seconds: Double?) -> Date? {
-    guard let seconds, seconds.isFinite, seconds > 946_684_800, seconds < 4_102_444_800 else { return nil }
+    guard let seconds, seconds.isFinite, seconds > earliestUsageTimestamp, seconds < latestUsageTimestamp else { return nil }
     return Date(timeIntervalSince1970: seconds)
+}
+
+/// Numeric log clocks use Unix seconds, milliseconds, or microseconds. The accepted
+/// date interval is the same as for provider timestamps and is disjoint in these units.
+func unixSeconds(_ value: Double) -> Double? {
+    for divisor in [1.0, 1_000, 1_000_000] {
+        let seconds = value / divisor
+        if epoch(seconds) != nil { return seconds }
+    }
+    return nil
 }
 
 func isoDate(_ text: String?) -> Date? {

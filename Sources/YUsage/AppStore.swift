@@ -27,6 +27,15 @@ struct UsageSettings: Codable {
     var menuPalette: MenuPalette?
     var menuFrame: MenuFrameShape?
     var language: AppLanguage?
+    private var storedLongContextThreshold: Int?
+    var longContextThreshold: Int {
+        get { storedLongContextThreshold ?? 200_000 }
+        set { storedLongContextThreshold = newValue }
+    }
+    private enum CodingKeys: String, CodingKey {
+        case shape, mode, pinned, group, resets, credits, paused, menuPalette, menuFrame, language
+        case storedLongContextThreshold = "longContextThreshold"
+    }
     var selectedMenuPalette: MenuPalette { menuPalette ?? .color }
     var selectedMenuFrame: MenuFrameShape { menuFrame ?? .square }
     var selectedLanguage: AppLanguage { language ?? .system }
@@ -267,6 +276,7 @@ final class UsageStore: ObservableObject {
     }
 
     func setGroup(_ group: String, for agent: Agent) { settings.group[agent] = group; saveSettings() }
+    func setLongContextThreshold(_ value: Int) { settings.longContextThreshold = value; saveSettings() }
     func setShape(_ shape: PixelShape) { settings.shape = shape; saveSettings() }
     func setMenuPalette(_ palette: MenuPalette) { settings.menuPalette = palette; saveSettings() }
     func setMenuFrame(_ frame: MenuFrameShape) { settings.menuFrame = frame; saveSettings() }
