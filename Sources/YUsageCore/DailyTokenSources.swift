@@ -61,6 +61,16 @@ enum TokenInput: Equatable {
     }
 }
 
+enum TokenSourceFailure: Error {
+    case missing, corrupt
+
+    static func isMissing(_ error: Error) -> Bool {
+        let e = error as NSError
+        if e.domain == NSPOSIXErrorDomain { return e.code == ENOENT || e.code == ENOTDIR }
+        return e.domain == NSCocoaErrorDomain && [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(e.code)
+    }
+}
+
 struct TokenFile {
     let url: URL
     let input: TokenInput
@@ -70,29 +80,54 @@ struct TokenFile {
     let compressed: Bool
 
     static func inspect(_ url: URL, input: TokenInput, database: Bool) -> Self? {
+        try? inspectSource(url, input: input, database: database)
+    }
+
+    static func inspectSource(_ url: URL, input: TokenInput, database: Bool) throws -> Self? {
         let fm = FileManager.default
-        guard let info = try? fm.attributesOfItem(atPath: url.path), info[.type] as? FileAttributeType == .typeRegular,
-              let bytes = info[.size] as? NSNumber, let stamp = info[.modificationDate] as? Date else { return nil }
-        let wal = database ? try? fm.attributesOfItem(atPath: url.path + "-wal") : nil
+        let info = try fm.attributesOfItem(atPath: url.path)
+        guard let type = info[.type] as? FileAttributeType else { throw CocoaError(.fileReadUnknown) }
+        guard type == .typeRegular else { return nil }
+        guard let bytes = info[.size] as? NSNumber, let stamp = info[.modificationDate] as? Date else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        var wal: [FileAttributeKey: Any]?
+        if database {
+            do { wal = try fm.attributesOfItem(atPath: url.path + "-wal") }
+            catch where TokenSourceFailure.isMissing(error) { /* Databases may use rollback journaling. */ }
+        }
         return Self(url: url, input: input, size: bytes.int64Value + ((wal?[.size] as? NSNumber)?.int64Value ?? 0),
                     modified: max(stamp, wal?[.modificationDate] as? Date ?? .distantPast).timeIntervalSince1970,
                     inode: (info[.systemFileNumber] as? NSNumber)?.int64Value ?? 0, compressed: url.pathExtension == "zst")
     }
 
-    static func discover(home: URL, environment: [String: String]) -> [Self] {
+    static func discover(home: URL, environment: [String: String], inaccessible: inout Set<String>) -> [Self] {
         let fm = FileManager.default
         var result: [Self] = []
         var paths: Set<String> = []
+        var failures = Set<String>()
+        func noteFailure(_ url: URL, _ error: Error) {
+            if !TokenSourceFailure.isMissing(error) { failures.insert(url.standardizedFileURL.path) }
+        }
         func root(_ name: String, _ fallback: String) -> URL {
             guard let value = environment[name], !value.isEmpty else { return home.appending(path: fallback) }
             return URL(fileURLWithPath: value, isDirectory: true)
         }
         func add(_ url: URL, _ input: TokenInput, database: Bool = false) {
-            guard paths.insert(url.path).inserted, let file = inspect(url, input: input, database: database) else { return }
-            result.append(file)
+            guard paths.insert(url.path).inserted else { return }
+            do {
+                if let file = try inspectSource(url, input: input, database: database) { result.append(file) }
+            } catch { noteFailure(url, error) }
         }
         func walk(_ dir: URL, _ input: TokenInput, matches: (String) -> Bool) {
-            guard let entries = fm.enumerator(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return }
+            guard let entries = fm.enumerator(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles],
+                                              errorHandler: { url, error in noteFailure(url, error); return true }) else {
+                do {
+                    _ = try fm.attributesOfItem(atPath: dir.path)
+                    failures.insert(dir.standardizedFileURL.path)
+                } catch { noteFailure(dir, error) }
+                return
+            }
             for case let url as URL in entries where matches(url.lastPathComponent) { add(url, input) }
         }
         let codex = root("CODEX_HOME", ".codex")
@@ -104,16 +139,36 @@ struct TokenFile {
         walk(root("CLAUDE_CONFIG_DIR", ".claude").appending(path: "projects"), .claude) { $0.hasSuffix(".jsonl") }
         for folder in [".gemini/antigravity/brain", ".gemini/antigravity-cli/brain"] {
             let dir = home.appending(path: folder)
-            for session in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
-                add(session.appending(path: ".system_generated/logs/transcript.jsonl"), .antigravity)
-            }
+            do {
+                for session in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                    add(session.appending(path: ".system_generated/logs/transcript.jsonl"), .antigravity)
+                }
+            } catch { noteFailure(dir, error) }
         }
         walk(home.appending(path: ".grok/sessions"), .grok) { $0 == "usage.json" }
         walk(root("KIMI_SHARE_DIR", ".kimi").appending(path: "sessions"), .kimi) { $0 == "wire.jsonl" }
         add(home.appending(path: "Library/Application Support/Cursor/User/globalStorage/state.vscdb"), .cursor, database: true)
         add(root("XDG_DATA_HOME", ".local/share").appending(path: "opencode/opencode.db"), .opencode, database: true)
         add(home.appending(path: ".copilot/session-store.db"), .copilot, database: true)
+        inaccessible = failures
         return result.sorted { $0.modified > $1.modified }
+    }
+}
+
+private struct LogTimestamp: Decodable {
+    let raw: String
+
+    init(from decoder: Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if let text = try? value.decode(String.self) { raw = text }
+        else if let number = try? value.decode(Double.self) { raw = String(number) }
+        else { raw = "" }
+    }
+
+    var seconds: Double? {
+        let style = raw.utf8.contains(46) ? Date.ISO8601FormatStyle(includingFractionalSeconds: true) : Date.ISO8601FormatStyle()
+        if let date = try? style.parse(raw) { return epoch(date.timeIntervalSince1970)?.timeIntervalSince1970 }
+        return Double(raw).flatMap(unixSeconds)
     }
 }
 
@@ -128,12 +183,13 @@ private struct CodexLine: Decodable {
     }
     struct Payload: Decodable {
         struct Info: Decodable { let total_token_usage: Usage?; let last_token_usage: Usage? }
-        let type, response_id, model, cwd, id, timestamp: String?
+        let type, response_id, model, cwd, id: String?
+        let timestamp: LogTimestamp?
         let usage: Usage?
         let info: Info?
     }
     let type: String
-    let timestamp: String
+    let timestamp: LogTimestamp?
     let payload: Payload
 }
 
@@ -147,14 +203,15 @@ private struct ClaudeLine: Decodable {
         let usage: Usage?
     }
     let type: String
-    let timestamp, cwd, sessionId, customTitle, aiTitle, autoTitle, summary: String?
+    let timestamp: LogTimestamp?
+    let cwd, sessionId, customTitle, aiTitle, autoTitle, summary: String?
     let message: Message?
 }
 
 private struct AntigravityLine: Decodable {
     let type: String
     let step_index: Int
-    let created_at: String
+    let created_at: LogTimestamp?
     let model: String?
     let input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, total_tokens: Int64?
 }
@@ -162,7 +219,7 @@ private struct AntigravityLine: Decodable {
 private struct GrokUsage: Decodable {
     struct Turn: Decodable {
         let turnNumber: Int
-        let endedAt: String
+        let endedAt: LogTimestamp?
         let totalTokens: Int64
         let inputTokens, cachedReadTokens, cacheCreationTokens, outputTokens, reasoningTokens: Int64?
         let primaryModelId: String?
@@ -178,10 +235,8 @@ final class TokenLogParser {
     var legacyTotal: Int64?
     var metadata: TokenSession
     var samples: [TokenSample] = []
+    var rejectedTimestamps = 0
     private let json = JSONDecoder()
-    private static let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-    private static let whole = Date.ISO8601FormatStyle()
-
     init(file: TokenFile, legacyTotal: Int64?) {
         metadata = TokenSession(file: file)
         self.input = file.input
@@ -189,14 +244,13 @@ final class TokenLogParser {
         session = file.url.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().lastPathComponent
     }
 
-    func date(_ text: String) -> Double? {
-        let style = text.utf8.contains(46) ? Self.fractional : Self.whole
-        return (try? style.parse(text))?.timeIntervalSince1970
-    }
-
-    private func append(_ id: String, _ stamp: String, _ tokens: Int64, _ parts: TokenParts? = nil, model: String? = nil) {
-        guard tokens > 0, !id.isEmpty, let time = date(stamp) else { return }
-        samples.append(TokenSample(id: id, time: time, tokens: tokens, model: model, parts: parts))
+    @discardableResult
+    private func append(_ id: String, _ stamp: LogTimestamp?, _ tokens: Int64, _ parts: TokenParts? = nil, model: String? = nil) -> Bool {
+        guard let time = stamp?.seconds else { rejectedTimestamps += 1; return false }
+        if tokens > 0, !id.isEmpty {
+            samples.append(TokenSample(id: id, time: time, tokens: tokens, model: model, parts: parts))
+        }
+        return true
     }
 
     func parse(_ data: Data) {
@@ -206,10 +260,10 @@ final class TokenLogParser {
             let p = row.payload
             if row.type == "session_meta" {
                 guard metadata.resumeID == nil else { return }
-                if let stamp = p.timestamp { metadata.observe(date(stamp)) }
+                metadata.observe(p.timestamp?.seconds)
                 metadata.resumeID = p.id
                 metadata.cwd = p.cwd
-                metadata.observe(date(row.timestamp))
+                metadata.observe(row.timestamp?.seconds)
                 if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let payload = obj["payload"] as? [String: Any] {
                     let source = payload["source"] as? [String: Any]
@@ -224,13 +278,14 @@ final class TokenLogParser {
             } else if row.type == "turn_context" {
                 metadata.cwd = metadata.cwd ?? p.cwd
                 metadata.model = p.model ?? metadata.model
-                metadata.observe(date(row.timestamp))
+                metadata.observe(row.timestamp?.seconds)
             } else if row.type == "token_usage_record", let id = p.response_id, !id.isEmpty, let usage = p.usage {
-                append(id, row.timestamp, usage.total_tokens, usage.parts(usage.total_tokens), model: metadata.model)
+                guard append(id, row.timestamp, usage.total_tokens, usage.parts(usage.total_tokens), model: metadata.model) else { return }
                 // token_count is a status echo; its baseline can lag behind after a fork or compaction.
                 legacyTotal = nil
             } else if row.type == "event_msg", p.type == "token_count", let info = p.info,
                       let previous = legacyTotal {
+                guard let stamp = row.timestamp, let time = stamp.seconds else { rejectedTimestamps += 1; return }
                 let delta: Int64
                 let identityTotal: Int64
                 if let total = info.total_token_usage?.total_tokens {
@@ -242,12 +297,12 @@ final class TokenLogParser {
                     delta = last
                     identityTotal = last
                 } else { return }
-                guard delta > 0, let time = date(row.timestamp) else { return }
+                guard delta > 0 else { return }
                 if let id = p.response_id, !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     // The authoritative record can arrive in another import or a fork.
                     samples.append(TokenSample(id: id, time: time, tokens: delta, provisional: true, model: metadata.model, parts: info.last_token_usage?.parts(delta)))
                 } else {
-                    samples.append(TokenSample(id: "legacy-\(row.timestamp)-\(identityTotal)", time: time, tokens: delta, model: metadata.model, parts: info.last_token_usage?.parts(delta)))
+                    samples.append(TokenSample(id: "legacy-\(stamp.raw)-\(identityTotal)", time: time, tokens: delta, model: metadata.model, parts: info.last_token_usage?.parts(delta)))
                 }
             }
         case .claude:
@@ -257,13 +312,12 @@ final class TokenLogParser {
             if let title = row.customTitle { metadata.setTitle(title, priority: 3) }
             if let title = row.aiTitle ?? row.autoTitle { metadata.setTitle(title, priority: 2) }
             if let title = row.summary { metadata.setTitle(title, priority: 1) }
-            guard let stamp = row.timestamp else { return }
             guard row.type == "assistant", let message = row.message, let id = message.id, let u = message.usage else {
-                metadata.observe(date(stamp))
+                metadata.observe(row.timestamp?.seconds)
                 return
             }
             let n = u.total_tokens ?? Self.sum([u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens, u.output_tokens])
-            append(id, stamp, n, TokenParts(u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens,
+            append(id, row.timestamp, n, TokenParts(u.input_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens,
                                                    u.output_tokens, total: n), model: message.model)
         case .antigravity:
             guard let r = try? json.decode(AntigravityLine.self, from: data), r.type == "PLANNER_RESPONSE" else { return }
@@ -273,13 +327,17 @@ final class TokenLogParser {
         case .kimi:
             // Kimi's wire log records the token counters on StatusUpdate envelopes.
             guard let row = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let timestamp = row["timestamp"] as? NSNumber, let message = row["message"] as? [String: Any],
+                  let message = row["message"] as? [String: Any],
                   message["type"] as? String == "StatusUpdate", let payload = message["payload"] as? [String: Any],
                   let usage = payload["token_usage"] as? [String: Any] else { return }
+            guard let timestamp = row["timestamp"] as? NSNumber, let time = unixSeconds(timestamp.doubleValue) else {
+                rejectedTimestamps += 1
+                return
+            }
             let fields = ["input_other", "input_cache_read", "input_cache_creation", "output"].map { (usage[$0] as? NSNumber)?.int64Value }
             let tokens = Self.sum(fields)
             let id = (payload["message_id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "\(timestamp)-\(tokens)"
-            if tokens > 0 { samples.append(TokenSample(id: id, time: timestamp.doubleValue, tokens: tokens, model: payload["model"] as? String,
+            if tokens > 0 { samples.append(TokenSample(id: id, time: time, tokens: tokens, model: payload["model"] as? String,
                                                      parts: TokenParts(fields[0], fields[1], fields[2], fields[3], total: tokens))) }
         default: break
         }
@@ -296,22 +354,41 @@ final class TokenLogParser {
 
     // Only used when an upgrade finds different request IDs. Distinguish an intact
     // replacement log from a partially readable file before discarding historical rows.
-    static func validJSONLines(_ file: TokenFile) -> Bool {
+    static func validJSONLines(_ file: TokenFile) throws -> Bool {
         var consumed: Int64 = 0
-        return yu_read_usage(file.url.path, file.compressed ? 1 : 0, 0, YUValidateJSONLines, nil, { _, bytes, count in
-            guard !Task.isCancelled, let bytes else { return 0 }
+        let status = yu_read_usage(file.url.path, file.compressed ? 1 : 0, 0, YUValidateJSONLines, nil, { _, bytes, count in
+            guard !Task.isCancelled, let bytes else { return -1 }
             return autoreleasepool {
                 let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes), count: count, deallocator: .none)
                 struct Record: Decodable {}
                 return (try? JSONDecoder().decode(Record.self, from: data)) != nil ? 1 : 0
             }
-        }, { _, _, _ in 1 }, &consumed) != 0
+        }, { _, _, _ in 1 }, &consumed)
+        try Task.checkCancellation()
+        if status == YUReadCorrupt { return false }
+        try checkRead(status)
+        return true
+    }
+
+    private static func checkRead(_ status: YUReadStatus) throws {
+        try Task.checkCancellation()
+        switch status {
+        case YUReadOK: return
+        case YUReadCancelled: throw CancellationError()
+        case YUReadMissing: throw TokenSourceFailure.missing
+        case YUReadCorrupt: throw TokenSourceFailure.corrupt
+        default: throw CocoaError(.fileReadUnknown)
+        }
     }
 
     func read(_ file: TokenFile, startingAt offset: Int64) throws -> Int64 {
         if file.input == .grok {
-            let summary = try json.decode(GrokUsage.self, from: Data(contentsOf: file.url))
+            let data = try Data(contentsOf: file.url)
+            let summary: GrokUsage
+            do { summary = try json.decode(GrokUsage.self, from: data) }
+            catch DecodingError.dataCorrupted { throw TokenSourceFailure.corrupt }
             for turn in summary.turns {
+                try Task.checkCancellation()
                 let parts = TokenParts.inclusive(input: turn.inputTokens, read: turn.cachedReadTokens, write: turn.cacheCreationTokens,
                                                  output: turn.outputTokens, reasoning: turn.reasoningTokens, total: turn.totalTokens)
                 append("\(summary.sessionId)/\(turn.turnNumber)", turn.endedAt, turn.totalTokens, parts, model: turn.primaryModelId)
@@ -321,7 +398,7 @@ final class TokenLogParser {
         guard let format = file.input.logFormat else { return file.size }
         var consumed: Int64 = 0
         let ok = yu_read_usage(file.url.path, file.compressed ? 1 : 0, offset, format, Unmanaged.passUnretained(self).toOpaque(), { context, bytes, count in
-            guard !Task.isCancelled, let context, let bytes else { return 0 }
+            guard !Task.isCancelled, let context, let bytes else { return -1 }
             let parser = Unmanaged<TokenLogParser>.fromOpaque(context).takeUnretainedValue()
             autoreleasepool {
                 parser.parse(Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes), count: count, deallocator: .none))
@@ -330,14 +407,14 @@ final class TokenLogParser {
         }, { context, bytes, count in
             guard !Task.isCancelled, let context, let bytes else { return -1 }
             let parser = Unmanaged<TokenLogParser>.fromOpaque(context).takeUnretainedValue()
-            struct Envelope: Decodable { let timestamp: String }
+            struct Envelope: Decodable { let timestamp: LogTimestamp? }
             let data = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes), count: count, deallocator: .none)
             guard let envelope = try? parser.json.decode(Envelope.self, from: data),
-                  let time = parser.date(envelope.timestamp) else { return 0 }
+                  let time = envelope.timestamp?.seconds else { return 0 }
             parser.metadata.observe(time)
             return 1
         }, &consumed)
-        guard ok != 0 else { throw CocoaError(.fileReadUnknown) }
+        try Self.checkRead(ok)
         return consumed
     }
 }

@@ -18,7 +18,7 @@ enum SQLValue {
     case text(String), integer(Int64), real(Double), null
 }
 
-private enum IndexError: Error { case sqlite(Int32) }
+enum IndexError: Error { case sqlite(Int32) }
 
 final class SQL {
     let db: OpaquePointer
@@ -170,16 +170,19 @@ public actor DailyTokenIndex {
     }
 
     public func refresh(report: @Sendable (DailyTokenSnapshot) async -> Void) async throws -> DailyTokenSnapshot {
+        try Task.checkCancellation()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let url = directory.appending(path: "daily-tokens.sqlite")
         let db = try SQL(url, write: true)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         try db.run("PRAGMA journal_mode=WAL")
         try db.run("PRAGMA synchronous=NORMAL")
-        try db.prepareTokenSchema()
+        var snapshot = DailyTokenSnapshot()
+        snapshot.unreadable = try db.prepareTokenSchema()
         let codex = environment["CODEX_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) } ?? home.appending(path: ".codex")
         try db.updateTitles(codex.appending(path: "session_index.jsonl"))
-        let files = TokenFile.discover(home: home, environment: environment)
+        var inaccessible = Set<String>()
+        let files = TokenFile.discover(home: home, environment: environment, inaccessible: &inaccessible)
         let paths = Set(files.map { $0.url.path })
         var known = Set<String>(), unavailable: [String] = []
         try db.run("SELECT path,size FROM sources") { row in
@@ -187,8 +190,15 @@ public actor DailyTokenIndex {
             if sqlite3_column_int64(row, 1) >= 0 { known.insert(path) }
             else if sqlite3_column_int64(row, 1) == TokenReread.details && !paths.contains(path) { unavailable.append(path) }
         }
-        for path in unavailable { try db.retainTotals(for: path) }
-        var snapshot = DailyTokenSnapshot()
+        for path in unavailable {
+            try Task.checkCancellation()
+            let normalized = URL(fileURLWithPath: path).standardizedFileURL.path
+            if inaccessible.contains(where: { normalized == $0 || normalized.hasPrefix($0 + "/") }) {
+                snapshot.unreadable += 1
+            } else {
+                try db.retainTotals(for: path)
+            }
+        }
         try refreshTotals(&snapshot, url: url, force: true)
         var finished = Set<String>()
         try db.run("SELECT agent FROM indexed_agents") { finished.insert(SQL.text($0, 0)) }
@@ -209,10 +219,11 @@ public actor DailyTokenIndex {
         var changed = false
         for file in files {
             try Task.checkCancellation()
-            do { if try index(file, in: db) { changed = true } }
+            do { if try index(file, in: db, rejected: &snapshot.unreadable) { changed = true } }
             catch is CancellationError { throw CancellationError() }
             catch {
-                try db.retainTotals(for: file.url.path)
+                try Task.checkCancellation()
+                if error is TokenSourceFailure { try db.retainTotals(for: file.url.path) }
                 snapshot.unreadable += 1
                 failed.insert(file.input.agent)
             }
@@ -236,6 +247,7 @@ public actor DailyTokenIndex {
         }
         try refreshTotals(&snapshot, url: url, force: changed)
         snapshot.indexing = pendingRefreshes.filter { $0.key != pass }.values.reduce(into: []) { $0.formUnion($1) }
+        try Task.checkCancellation()
         return snapshot
     }
 
@@ -278,23 +290,25 @@ public actor DailyTokenIndex {
         return old
     }
 
-    private func index(_ discovered: TokenFile, in db: SQL) throws -> Bool {
+    private func index(_ discovered: TokenFile, in db: SQL, rejected: inout Int) throws -> Bool {
         var file = discovered
         while true {
             try Task.checkCancellation()
             let old = try checkpoint(file, in: db)
             if old?.matches(file) == true { return false }
             let database = file.input.logFormat == nil && file.input != .grok
-            guard let current = TokenFile.inspect(file.url, input: file.input, database: database) else {
-                throw CocoaError(.fileReadNoSuchFile)
-            }
-            file = current
-            if let result = try index(file, after: old, in: db) { return result }
+            do {
+                guard let current = try TokenFile.inspectSource(file.url, input: file.input, database: database) else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                file = current
+            } catch where TokenSourceFailure.isMissing(error) { throw TokenSourceFailure.missing }
+            if let result = try index(file, after: old, in: db, rejected: &rejected) { return result }
             // A concurrent import changed the checkpoint while this file was being parsed.
         }
     }
 
-    private func index(_ file: TokenFile, after old: IndexedFile?, in db: SQL) throws -> Bool? {
+    private func index(_ file: TokenFile, after old: IndexedFile?, in db: SQL, rejected: inout Int) throws -> Bool? {
         if old?.matches(file) == true { return false }
         let appendOnly = !file.compressed && [.codex, .claude, .kimi].contains(file.input)
         let append = old.map { appendOnly && $0.inode == file.inode && $0.size < file.size && $0.offset <= file.size &&
@@ -307,12 +321,17 @@ public actor DailyTokenIndex {
         }
         let samples: [TokenSample]
         let offset: Int64
-        if file.input.logFormat != nil || file.input == .grok {
-            offset = try parser.read(file, startingAt: append ? old?.offset ?? 0 : 0)
-            samples = parser.samples
-        } else {
-            samples = try databaseSamples(file)
-            offset = 0
+        do {
+            if file.input.logFormat != nil || file.input == .grok {
+                offset = try parser.read(file, startingAt: append ? old?.offset ?? 0 : 0)
+                samples = parser.samples
+            } else {
+                samples = try databaseSamples(file, rejected: &parser.rejectedTimestamps)
+                offset = 0
+            }
+        } catch where TokenSourceFailure.isMissing(error) { throw TokenSourceFailure.missing }
+        catch IndexError.sqlite(let code) where code == SQLITE_CORRUPT || code == SQLITE_NOTADB {
+            throw TokenSourceFailure.corrupt
         }
         if let old, old.size == TokenReread.totals || old.size == TokenReread.details {
             let keys = Set(samples.map(\.id))
@@ -321,7 +340,8 @@ public actor DailyTokenIndex {
                 if !keys.contains(SQL.text($0, 0)) { missing = true }
             }
             if missing {
-                guard !samples.isEmpty, try validReplacement(file) else { throw CocoaError(.fileReadCorruptFile) }
+                guard try validReplacement(file) else { throw TokenSourceFailure.corrupt }
+                guard !samples.isEmpty else { throw CocoaError(.fileReadUnknown) }
             }
         }
         try Task.checkCancellation()
@@ -362,16 +382,18 @@ public actor DailyTokenIndex {
                 try db.run("INSERT OR IGNORE INTO changed_keys SELECT key FROM samples WHERE file_id=?", [.integer(fileID)])
             }
             try db.reconcile(agent: file.input.agent, append: append)
+            try Task.checkCancellation()
             try db.run("COMMIT")
         } catch {
             try? db.run("ROLLBACK")
             throw error
         }
+        rejected += parser.rejectedTimestamps
         return !samples.isEmpty || old != nil
     }
 
     private func validReplacement(_ file: TokenFile) throws -> Bool {
-        if file.input.logFormat != nil { return TokenLogParser.validJSONLines(file) }
+        if file.input.logFormat != nil { return try TokenLogParser.validJSONLines(file) }
         let invalid: String
         switch file.input {
         case .cursor: invalid = "SELECT 1 FROM cursorDiskKV WHERE key GLOB 'bubbleId:*' AND NOT json_valid(value) LIMIT 1"
@@ -383,13 +405,14 @@ public actor DailyTokenIndex {
         return valid
     }
 
-    private func databaseSamples(_ file: TokenFile) throws -> [TokenSample] {
+    private func databaseSamples(_ file: TokenFile, rejected: inout Int) throws -> [TokenSample] {
         let db = try SQL(file.url)
         let sql: String
         switch file.input {
         case .cursor:
             sql = """
-                SELECT json_extract(value,'$.bubbleId'),unixepoch(json_extract(value,'$.createdAt')),
+                SELECT json_extract(value,'$.bubbleId'),CASE WHEN json_extract(value,'$.createdAt') GLOB '????-??-??*'
+                    THEN unixepoch(json_extract(value,'$.createdAt')) ELSE json_extract(value,'$.createdAt') END,
                 coalesce(nullif(json_extract(value,'$.tokenCount.totalTokens'),0),
                   coalesce(json_extract(value,'$.tokenCount.inputTokens'),0)+coalesce(json_extract(value,'$.tokenCount.outputTokens'),0))
                 ,json_extract(value,'$.tokenCount.inputTokens'), json_extract(value,'$.tokenCount.cacheReadTokens'),
@@ -399,7 +422,7 @@ public actor DailyTokenIndex {
                 """
         case .opencode:
             sql = """
-                SELECT id,time_created/1000.0,coalesce(nullif(json_extract(data,'$.tokens.total'),0),
+                SELECT id,time_created,coalesce(nullif(json_extract(data,'$.tokens.total'),0),
                   coalesce(json_extract(data,'$.tokens.input'),0)+coalesce(json_extract(data,'$.tokens.output'),0)+
                   coalesce(json_extract(data,'$.tokens.reasoning'),0)+coalesce(json_extract(data,'$.tokens.cache.read'),0)+
                   coalesce(json_extract(data,'$.tokens.cache.write'),0))
@@ -409,7 +432,8 @@ public actor DailyTokenIndex {
                 """
         case .copilot:
             sql = """
-                SELECT session_id || '/' || id,unixepoch(created_at),coalesce(input_tokens,0)+coalesce(output_tokens,0)
+                SELECT session_id || '/' || id,CASE WHEN created_at GLOB '????-??-??*'
+                    THEN unixepoch(created_at) ELSE created_at END,coalesce(input_tokens,0)+coalesce(output_tokens,0)
                 ,input_tokens,0,0,output_tokens,NULL FROM assistant_usage_events
                 """
         default: return []
@@ -417,13 +441,19 @@ public actor DailyTokenIndex {
         var samples: [TokenSample] = []
         try db.run(sql) { row in
             let id = SQL.text(row, 0), tokens = sqlite3_column_int64(row, 2)
-            if !id.isEmpty, sqlite3_column_type(row, 1) != SQLITE_NULL, tokens > 0 {
+            if !id.isEmpty, tokens > 0 {
+                let stamp: Double?
+                if sqlite3_column_type(row, 1) == SQLITE_TEXT {
+                    let text = SQL.text(row, 1)
+                    stamp = Double(text).flatMap(unixSeconds) ?? isoDate(text)?.timeIntervalSince1970
+                } else { stamp = unixSeconds(sqlite3_column_double(row, 1)) }
+                guard let stamp else { rejected += 1; return }
                 let input = sqlite3_column_int64(row, 3), read = sqlite3_column_int64(row, 4)
                 let write = sqlite3_column_int64(row, 5), output = sqlite3_column_int64(row, 6)
                 let parts = file.input == .cursor
                     ? TokenParts.inclusive(input: input, read: read, write: write, output: output, reasoning: nil, total: tokens)
                     : TokenParts(input, read, write, output, total: tokens)
-                samples.append(TokenSample(id: id, time: sqlite3_column_double(row, 1), tokens: tokens,
+                samples.append(TokenSample(id: id, time: stamp, tokens: tokens,
                                            model: SQL.text(row, 7), parts: parts))
             }
         }

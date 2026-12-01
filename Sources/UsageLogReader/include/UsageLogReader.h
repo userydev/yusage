@@ -5,8 +5,10 @@
 
 typedef int (*YUUsageLine)(void *, const uint8_t *, size_t);
 typedef enum { YUCodexLog, YUClaudeLog, YUAntigravityLog, YUKimiLog, YUValidateJSONLines } YULogFormat;
+typedef enum { YUReadOK, YUReadUnavailable, YUReadMissing, YUReadCorrupt, YUReadCancelled } YUReadStatus;
+// Line callbacks return -1 to cancel, 0 for invalid content, 1 to continue.
 // Boundary callback returns 1 for a parsed timestamp, 0 for an invalid envelope, -1 to cancel.
 // Offsets refer to complete lines. Compressed inputs are read from their beginning.
-int yu_read_usage(const char *path, int compressed, int64_t start, YULogFormat format,
+YUReadStatus yu_read_usage(const char *path, int compressed, int64_t start, YULogFormat format,
                   void *context, YUUsageLine on_line, YUUsageLine on_boundary, int64_t *consumed);
 #endif

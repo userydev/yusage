@@ -33,6 +33,14 @@ extension SQL {
     // a span, so repairing a quarter never renumbers subsequent quarters.
     static let quarterStride: Int64 = 1_000_000_000
 
+    static func spanRange(at stamp: Double) throws -> ClosedRange<Int64> {
+        guard let quarter = Int64(exactly: floor(stamp / 900)) else { throw IndexError.sqlite(SQLITE_RANGE) }
+        let (base, overflow) = quarter.multipliedReportingOverflow(by: quarterStride)
+        let (last, endOverflow) = base.addingReportingOverflow(quarterStride - 1)
+        guard !overflow, !endOverflow else { throw IndexError.sqlite(SQLITE_RANGE) }
+        return base...last
+    }
+
     private func writeSpans(_ file: Int64, predicate: String, arguments: [SQLValue], preceding: Int64) throws {
         try run("""
             INSERT INTO request_spans
@@ -50,7 +58,9 @@ extension SQL {
                 SELECT *,max(CASE WHEN boundary OR (ordinal-1)%128=0 OR ordinal=\(preceding+1) THEN ordinal END)
                     OVER (PARTITION BY quarter ORDER BY stamp,key ROWS UNBOUNDED PRECEDING) AS first_ordinal FROM boundaries
             )
-            SELECT file_id,quarter*\(Self.quarterStride)+first_ordinal,min(stamp),max(stamp),model,detailed,rebuild,count(*),
+            SELECT file_id,CASE WHEN quarter BETWEEN 0 AND \((Int64.max - Self.quarterStride + 1) / Self.quarterStride)
+                AND first_ordinal BETWEEN 1 AND \(Self.quarterStride - 1)
+                THEN quarter*\(Self.quarterStride)+first_ordinal END,min(stamp),max(stamp),model,detailed,rebuild,count(*),
                 sum(input),sum(read),sum(write),sum(output),min(context),max(context),group_concat(context,','),
                 max(CASE WHEN ordinal=first_ordinal THEN key END)
             FROM (SELECT * FROM numbered ORDER BY quarter,first_ordinal,stamp,key) GROUP BY quarter,first_ordinal
@@ -76,9 +86,10 @@ extension SQL {
     }
 
     func repairSpans(_ file: Int64, from firstChange: RequestPosition) throws {
-        let quarter = Int64(floor(firstChange.stamp / 900))
-        let base = quarter * Self.quarterStride
-        let range: [SQLValue] = [.integer(file), .integer(base), .integer(base + Self.quarterStride - 1)]
+        let bounds = try Self.spanRange(at: firstChange.stamp)
+        let base = bounds.lowerBound
+        let quarter = base / Self.quarterStride
+        let range: [SQLValue] = [.integer(file), .integer(base), .integer(bounds.upperBound)]
         let before = try duration(around: range)
         var start = RequestPosition(stamp: Double(quarter)*900, key: "")
         var preceding: Int64 = 0

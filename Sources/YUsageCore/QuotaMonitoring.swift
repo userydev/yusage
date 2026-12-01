@@ -66,30 +66,45 @@ public struct QuotaLedger: Codable, Sendable {
                 guard let end = window.resetAt, reading.capturedAt <= end else { continue }
                 let scope = CycleScope(agent: reading.agent, account: reading.account, group: group.id, period: period)
                 var history = cycleHistory?[scope] ?? []
-                // Providers revise the predicted reset while the same window is still active.
-                // Preserve its observed start and peak across those revisions.
-                if let last = history.last, last.end > reading.capturedAt,
-                   abs(end.timeIntervalSince(last.end)) < Double(period.windowMinutes * 30) {
-                    history[history.count - 1].end = end
+                // Recover provenance once for ledgers saved before the flag was persisted.
+                if let last = history.last, last.hasProviderStart == nil, let prior = readings[reading.agent],
+                   sameSource(prior, reading), let previous = prior.groups.first(where: { $0.id == group.id })?.windows[period],
+                   previous.resetAt == last.end, let start = previous.startAt {
+                    history[history.count - 1].start = start
+                    history[history.count - 1].hasProviderStart = true
                 }
-                if history.last?.end != end {
+                let sameCycle = history.last.map { last in
+                    if last.hasProviderStart == true, let a = last.start, let b = window.startAt { return a == b }
+                    return last.end == end || (last.end > reading.capturedAt &&
+                        abs(end.timeIntervalSince(last.end)) < Double(period.windowMinutes * 30))
+                } ?? false
+                if sameCycle {
+                    history[history.count - 1].end = end
+                } else {
                     let previousEnd = history.last?.end
                     if let previousEnd {
                         // An early replacement ended the old interval before its predicted reset.
-                        history[history.count - 1].end = min(previousEnd, reading.capturedAt)
+                        let last = history.count - 1
+                        var boundary = window.startAt ?? reading.capturedAt
+                        if let oldStart = history[last].start, boundary <= oldStart { boundary = reading.capturedAt }
+                        history[last].end = min(previousEnd, boundary)
                         history[history.count - 1].current = false
                     }
                     var cycle = QuotaCycleRecord()
                     cycle.agent = reading.agent
                     cycle.group = group.id
                     cycle.period = period
+                    cycle.hasProviderStart = false
                     cycle.start = previousEnd.flatMap { $0 <= reading.capturedAt ? $0 : nil }
                     cycle.end = end
                     cycle.current = true
                     history.append(cycle)
                 }
                 let i = history.count - 1
-                if let start = window.startAt { history[i].start = start }
+                if let start = window.startAt {
+                    history[i].start = start
+                    history[i].hasProviderStart = true
+                }
                 history[i].peakUsedPercent = max(history[i].peakUsedPercent, window.used)
                 if window.used >= 99.5 && history[i].reachedLimitAt == nil { history[i].reachedLimitAt = reading.capturedAt }
                 cycleHistory?[scope] = history
@@ -154,7 +169,7 @@ public struct QuotaLedger: Codable, Sendable {
     public func heatmap(for reading: QuotaReading?, group: String, period: QuotaPeriod, now: Date) -> [HeatTile] {
         let sample = reading.flatMap { hasComparableAccount($0) ? buckets[key($0, group: group, period: period)] : nil } ?? [:]
         let seconds = period.bucketMinutes * 60
-        let latest = bucketStart(now, seconds: seconds)
+        guard let latest = bucketStart(now, seconds: seconds) else { return [] }
         let total = period.columns * QuotaPeriod.rows
         return (0..<total).map { index in
             let start = latest - (total - 1 - index) * seconds
@@ -216,8 +231,9 @@ public struct QuotaLedger: Codable, Sendable {
         scope(reading) + ":" + group + ":" + period.rawValue
     }
 
-    private func bucketStart(_ time: Date, seconds: Int) -> Int {
-        Int(floor(time.timeIntervalSince1970 / Double(seconds))) * seconds
+    private func bucketStart(_ time: Date, seconds: Int) -> Int? {
+        guard epoch(time.timeIntervalSince1970) != nil else { return nil }
+        return Int(floor(time.timeIntervalSince1970 / Double(seconds))) * seconds
     }
 
     private mutating func addMeasurements(from previous: QuotaReading, to current: QuotaReading) {
@@ -228,8 +244,10 @@ public struct QuotaLedger: Codable, Sendable {
             for (period, window) in group.windows {
                 let seconds = period.bucketMinutes * 60
                 guard gap <= Double(max(900, seconds)), let before = old.windows[period],
-                      before.resetAt == window.resetAt, window.used >= before.used else { continue }
-                let index = bucketStart(current.capturedAt, seconds: seconds)
+                      before.resetAt == window.resetAt,
+                      before.startAt == nil || window.startAt == nil || before.startAt == window.startAt,
+                      window.used >= before.used else { continue }
+                guard let index = bucketStart(current.capturedAt, seconds: seconds) else { continue }
                 let scope = key(current, group: group.id, period: period)
                 buckets[scope, default: [:]][index, default: 0] += window.used - before.used
             }
@@ -246,7 +264,8 @@ public struct QuotaLedger: Codable, Sendable {
                       let due = left.resetAt, let next = arrived.resetAt,
                       due <= current.capturedAt, next > current.capturedAt, next > due,
                       arrived.used < left.used || arrived.used == 0 else { continue }
-                let cycle = windowKey + ":" + String(Int(due.timeIntervalSince1970))
+                guard let timestamp = Int(exactly: due.timeIntervalSince1970.rounded(.towardZero)) else { continue }
+                let cycle = windowKey + ":" + String(timestamp)
                 guard deliveredResets[cycle] == nil else { continue }
                 deliveredResets[cycle] = current.capturedAt
                 let confirmed = CalendarReset(agent: current.agent, period: period, time: due,
@@ -270,6 +289,7 @@ public struct QuotaLedger: Codable, Sendable {
     }
 
     private mutating func prune(now: Date) {
+        guard epoch(now.timeIntervalSince1970) != nil else { return }
         let cutoff = now.addingTimeInterval(-8 * 86_400)
         let oldest = Int(cutoff.timeIntervalSince1970)
         let oldestMonthly = Int(now.timeIntervalSince1970) - 32 * 86_400

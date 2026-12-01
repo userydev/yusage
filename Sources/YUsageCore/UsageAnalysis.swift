@@ -220,6 +220,8 @@ public struct QuotaCycleRecord: Hashable, Codable, Sendable {
     public var agent: Agent = .codex
     public var period: QuotaPeriod = .week
     public var start: Date?
+    /// Absent in older ledgers, which stored inferred and provider starts in the same field.
+    var hasProviderStart: Bool?
     /// Reset time.
     public var end = Date(timeIntervalSince1970: 0)
     public var group: String?

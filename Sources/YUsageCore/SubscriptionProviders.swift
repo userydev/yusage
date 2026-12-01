@@ -34,20 +34,24 @@ enum SubscriptionProvider {
         let windowPeriod: QuotaPeriod?
         if let start, let end, start <= date {
             windowPeriod = period(length: end.timeIntervalSince(start))
-        } else if start == nil, let end, let prior = previous(), prior.account == account, prior.source == source,
-                  let windows = prior.groups.first(where: { $0.id == "subscription" })?.windows,
-                  windows.count == 1, let known = windows.first, let previousEnd = known.value.resetAt {
-            // One endpoint alone cannot identify a weekly vs monthly subscription.
-            windowPeriod = abs(previousEnd.timeIntervalSince(end)) <= 120 ? known.key :
-                (previousEnd <= date ? period(length: end.timeIntervalSince(previousEnd)) : nil)
+        } else if start == nil, !account.isEmpty, !(agent == .grok && account == "local-grok"),
+                  let prior = previous(), prior.agent == agent, prior.account == account, prior.source == source,
+                  let windows = prior.groups.first(where: { $0.id == "subscription" })?.windows, windows.count == 1,
+                  let window = windows.values.first {
+            if let start = window.startAt, let end = window.resetAt {
+                windowPeriod = period(length: end.timeIntervalSince(start))
+            } else {
+                windowPeriod = prior.confirmedSubscriptionPeriod
+            }
         } else { windowPeriod = nil }
         guard let end, date < end, let period = windowPeriod, let used,
               let window = QuotaWindow(used: used, resetAt: end, startAt: start) else {
             return ProbeReport(issue: .noWindows, login: .authenticated)
         }
         let group = QuotaGroup(id: "subscription", name: "订阅额度", windows: [period: window])
-        return ProbeReport(reading: QuotaReading(agent: agent, account: account, source: source, capturedAt: date,
-                                                groups: [group]), login: .authenticated)
+        var reading = QuotaReading(agent: agent, account: account, source: source, capturedAt: date, groups: [group])
+        reading.confirmedSubscriptionPeriod = period
+        return ProbeReport(reading: reading, login: .authenticated)
     }
 
     private static func period(length: TimeInterval) -> QuotaPeriod? {
@@ -105,7 +109,7 @@ enum SubscriptionProvider {
             let text = try? value.decode(String.self)
             let number = (try? value.decode(Double.self)) ?? text.flatMap(Double.init)
             if let number {
-                date = epoch(number > 10_000_000_000 ? number / 1_000 : number)
+                date = unixSeconds(number).map(Date.init(timeIntervalSince1970:))
             } else {
                 date = isoDate(text)
             }

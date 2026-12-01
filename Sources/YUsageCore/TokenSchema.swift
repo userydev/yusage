@@ -26,9 +26,11 @@ struct RequestPosition: Comparable {
 }
 
 extension SQL {
-    static let tokenSchemaVersion = 7
+    static let tokenSchemaVersion = 8
 
-    func prepareTokenSchema() throws {
+    @discardableResult
+    func prepareTokenSchema() throws -> Int {
+        var rejected = 0
         try run("BEGIN IMMEDIATE")
         do {
             var version = 0
@@ -87,6 +89,7 @@ extension SQL {
                         FROM legacy_samples x JOIN sources s ON s.id=x.file_id
                         """)
                     try run("INSERT INTO sample_details SELECT file_id,key,'',tokens,0,0,0,0 FROM samples")
+                    rejected = try repairStoredTimestamps()
                     for agent in Agent.allCases {
                         try run("DELETE FROM changed_keys")
                         try run("INSERT OR IGNORE INTO changed_keys SELECT x.key FROM sources s JOIN samples x ON x.file_id=s.id WHERE agent=?",
@@ -97,7 +100,7 @@ extension SQL {
                     try run("DROP TABLE legacy_samples")
                     try run("DROP TABLE legacy_sources")
                 }
-            } else if version < Self.tokenSchemaVersion {
+            } else if version < 7 {
                 if try !hasColumn("sources", "active_duration") {
                     try run("ALTER TABLE sources ADD COLUMN active_duration REAL NOT NULL DEFAULT 0")
                 }
@@ -114,6 +117,7 @@ extension SQL {
                 // independently on refresh (including files which disappeared between releases).
                 try run("UPDATE sources SET size=\(TokenReread.details) WHERE size>=0")
                 try run("DELETE FROM indexed_agents")
+                rejected = try repairStoredTimestamps()
                 var projects = TokenProjects()
                 var sources: [(Int64, String?)] = []
                 try run("SELECT id,json_extract(metadata,'$.cwd') FROM sources") {
@@ -125,14 +129,73 @@ extension SQL {
                             [project.name.sql, project.key.sql, project.worktree.sql, .integer(file)])
                     try classifyRequests(file)
                 }
+            } else if version == 7 {
+                rejected = try repairStoredTimestamps()
             }
             if version != Self.tokenSchemaVersion { try run("PRAGMA user_version=\(Self.tokenSchemaVersion)") }
 
+            try Task.checkCancellation()
             try run("COMMIT")
+            return rejected
         } catch { try? run("ROLLBACK"); throw error }
     }
 
+    // Earlier versions accepted unscaled numeric clocks during a full import. Repair their
+    // saved samples even when the original source is gone. Healthy checkpoints stay valid.
+    private func repairStoredTimestamps() throws -> Int {
+        let bounds: [SQLValue] = [.real(earliestUsageTimestamp), .real(latestUsageTimestamp)]
+        var bad: [Agent: [(file: Int64, key: String, stamp: Double)]] = [:]
+        try run("""
+            SELECT s.agent,x.file_id,x.key,x.stamp FROM samples x JOIN sources s ON s.id=x.file_id
+            WHERE x.stamp<=? OR x.stamp>=?
+            """, bounds) { row in
+            if let agent = Agent(rawValue: SQL.text(row, 0)) {
+                bad[agent, default: []].append((sqlite3_column_int64(row, 1), SQL.text(row, 2), sqlite3_column_double(row, 3)))
+            }
+        }
+        var rejected = 0
+        for (agent, rows) in bad {
+            try run("DELETE FROM changed_keys")
+            for row in rows {
+                let key: [SQLValue] = [.integer(row.file), .text(row.key)]
+                if let stamp = unixSeconds(row.stamp) {
+                    try run("UPDATE samples SET stamp=? WHERE file_id=? AND key=?", [.real(stamp)] + key)
+                } else {
+                    try run("DELETE FROM samples WHERE file_id=? AND key=?", key)
+                    try run("DELETE FROM sample_details WHERE file_id=? AND key=?", key)
+                    rejected += 1
+                }
+                try run("INSERT OR IGNORE INTO changed_keys VALUES(?)", [.text(row.key)])
+            }
+            try reconcile(agent: agent)
+        }
+
+        var sessions: [(Int64, Double?, Double?)] = []
+        try run("""
+            SELECT id,start,end FROM sources WHERE start<=?1 OR start>=?2 OR end<=?1 OR end>=?2
+            """, bounds) { row in
+            func normalized(_ i: Int32) -> Double? {
+                sqlite3_column_type(row, i) == SQLITE_NULL ? nil : unixSeconds(sqlite3_column_double(row, i))
+            }
+            sessions.append((sqlite3_column_int64(row, 0), normalized(1), normalized(2)))
+        }
+        for (id, start, end) in sessions {
+            // Include all surviving sample bounds, including an earlier valid request that an
+            // out-of-range envelope could previously have hidden.
+            try run("""
+                UPDATE sources SET start=(SELECT min(value) FROM (SELECT ?1 value UNION ALL SELECT ?2
+                    UNION ALL SELECT min(stamp) FROM samples WHERE file_id=?3)),
+                    end=(SELECT max(value) FROM (SELECT ?1 value UNION ALL SELECT ?2
+                    UNION ALL SELECT max(stamp) FROM samples WHERE file_id=?3)) WHERE id=?3
+                """, [start.map(SQLValue.real) ?? .null, end.map(SQLValue.real) ?? .null, .integer(id)])
+            try run("UPDATE sources SET metadata=json_set(metadata,'$.start',start,'$.end',end) WHERE id=? AND metadata IS NOT NULL",
+                    [.integer(id)])
+        }
+        return rejected
+    }
+
     func retainTotals(for path: String) throws {
+        try Task.checkCancellation()
         var source: (Int64, Agent)?
         try run("""
             SELECT id,agent FROM sources WHERE path=? AND size=\(TokenReread.details)
@@ -153,6 +216,7 @@ extension SQL {
                 """, [.integer(id)])
             try reconcile(agent: agent)
             try run("UPDATE sources SET size=\(TokenReread.totals) WHERE id=? AND size=\(TokenReread.details)", [.integer(id)])
+            try Task.checkCancellation()
             try run("COMMIT")
         } catch { try? run("ROLLBACK"); throw error }
     }
@@ -181,7 +245,7 @@ extension SQL {
                     let file = sqlite3_column_int64(row,0)
                     for col: Int32 in [1,3] where sqlite3_column_type(row,col) != SQLITE_NULL {
                         let point = RequestPosition(stamp: sqlite3_column_double(row,col), key: SQL.text(row,col+1))
-                        let quarter = Int64(floor(point.stamp / 900))
+                        let quarter = try Self.spanRange(at: point.stamp).lowerBound
                         neighborhoods[file, default: [:]][quarter] = min(neighborhoods[file]?[quarter] ?? point, point)
                         neighbors.insert(point.key)
                     }

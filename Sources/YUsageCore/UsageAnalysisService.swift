@@ -238,7 +238,7 @@ private struct AnalysisPeriod {
     private var trees: [String: Set<String>] = [:]
     private var activeDays: Set<Date> = []
     private var bucketAt: [Date: Int] = [:]
-    private var slots: [Int64: HourSlot] = [:]
+    private var slots: [Double: HourSlot] = [:]
     private var contextSum: Int64 = 0
     private var prices: [String: ModelTariff] = [:]
     private var unknown: Set<String> = []
@@ -417,7 +417,7 @@ private struct AnalysisPeriod {
     }
 
     private mutating func slot(_ time: Double) -> HourSlot {
-        let key = Int64(floor(time / 900))
+        let key = floor(time / 900)
         if let found = slots[key] { return found }
         let date = Date(timeIntervalSince1970: time), cal = query.calendar
         let day = cal.startOfDay(for: date)
