@@ -286,6 +286,7 @@
 "停下一阵再接着用（Claude Code 默认 5 分钟），缓存就过期了，整段上下文要重新写入；中途换模型也一样。要离开较久，先把进度写下来，回来开新会话。" = "After a break (5 minutes by default in Claude Code), the cache expires and the entire context must be written again. Switching models has the same effect. Before a long break, save progress and start a new session when you return.";
 "其中 %lld 个不到 15 次请求就结束" = "%lld finished in fewer than 15 requests";
 "其他 %lld 个项目" = "%lld other projects";
+"其他 %lld 项" = "%lld more";
 "其余请求，含模型输出" = "Other requests, including model output";
 "内圈 Agent，外圈模型" = "Agents inside, models outside";
 "再显示 8 个" = "Show 8 more";

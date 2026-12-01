@@ -161,15 +161,15 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(AnalysisFormat.shareLabels([99.01, 0.5, 0.49, 0]), ["99%", "1%", "<1%", "0%"])
         XCTAssertEqual(AnalysisFormat.shareLabels([50, 49.2, 0.4, 0.4]), ["50%", "50%", "<1%", "<1%"])
         XCTAssertEqual(AnalysisFormat.shareLabels([99.5, 0.5]), ["100%", "<1%"])
-        XCTAssertEqual(UsageTokenFormat.compact(1_057_680_000, locale: .english, rounding: .toNearestOrAwayFromZero), "1.06B")
+        XCTAssertEqual(UsageTokenFormat.compact(1_057_680_000, locale: .english), "1.06B")
         for peak in [1, 200_000, 970_000, 2_000_000] {
             let ticks = ContextCurve.ticks(peak: peak, height: 189)
             XCTAssertLessThanOrEqual(ticks.count, 5)
             XCTAssertEqual(ticks.first, 0)
             XCTAssertGreaterThanOrEqual(ticks.last ?? 0, peak)
         }
-        XCTAssertEqual(UsageTokenFormat.compact(875_000_000, locale: .simplifiedChinese, fractionDigits: 1, rounding: .toNearestOrAwayFromZero), "8.8亿")
-        XCTAssertEqual(UsageTokenFormat.compact(1_996_000_000, locale: .simplifiedChinese, fractionDigits: 1, rounding: .toNearestOrAwayFromZero), "20亿")
+        XCTAssertEqual(UsageTokenFormat.compact(875_000_000, locale: .simplifiedChinese, fractionDigits: 1), "8.8亿")
+        XCTAssertEqual(UsageTokenFormat.compact(1_996_000_000, locale: .simplifiedChinese, fractionDigits: 1), "20亿")
     }
 
     func testNumberDurationAndLegacyThreshold() throws {

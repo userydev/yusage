@@ -221,8 +221,8 @@ struct UsageCalendarPanel: View {
                 Group {
                     if narrow {
                         ViewThatFits(in: .horizontal) {
-                            Text(UsageTokenFormat.compact(total, locale: locale, fractionDigits: 1, rounding: .toNearestOrAwayFromZero)).fixedSize()
-                            Text(locale.text("约%@", UsageTokenFormat.compact(total, locale: locale, fractionDigits: 0, rounding: .toNearestOrAwayFromZero)))
+                            Text(UsageTokenFormat.compact(total, locale: locale, fractionDigits: 1)).fixedSize()
+                            Text(locale.text("约%@", UsageTokenFormat.compact(total, locale: locale, fractionDigits: 0)))
                         }
                     } else { Text(UsageTokenFormat.compact(total, locale: locale)) }
                 }
@@ -374,7 +374,7 @@ struct UsageCalendarPanel: View {
                 .font(.system(size: 14, weight: .semibold)).accessibilityAddTraits(.isHeader)
             if total > 0 {
                 Text(locale.text("当日已记录 tokens")).font(.caption).foregroundStyle(.secondary).padding(.top, 4)
-                Text(UsageTokenFormat.compact(total, locale: locale, rounding: .toNearestOrAwayFromZero))
+                Text(UsageTokenFormat.compact(total, locale: locale))
                     .font(.system(size: 23, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
                     .accessibilityLabel(locale.text("当日合计 %@", UsageTokenFormat.full(total, locale: locale)))
                     .usageHoverHelp(UsageTokenFormat.full(total, locale: locale))
@@ -471,7 +471,7 @@ struct UsageCalendarPanel: View {
                 Text(agent.name).font(.system(size: 12, weight: .semibold))
             }
             .accessibilityHidden(true)
-            let quantity = Text(UsageTokenFormat.compact(value, locale: locale, rounding: .toNearestOrAwayFromZero))
+            let quantity = Text(UsageTokenFormat.compact(value, locale: locale))
                 .font(.callout).monospacedDigit()
                 .accessibilityLabel(locale.text("%@，%@", agent.name, UsageTokenFormat.full(value, locale: locale)))
                 .usageHoverHelp(UsageTokenFormat.full(value, locale: locale))

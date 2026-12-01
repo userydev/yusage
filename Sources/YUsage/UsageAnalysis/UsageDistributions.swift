@@ -55,21 +55,22 @@ extension UsageDashboard {
         }
     }
     private struct Tile {
-        let label: String, share: UsageProjectShare, other: Bool
+        let label: String, share: UsageProjectShare
+        var shortLabel: String? = nil
     }
     private func tiles(_ r: UsageAnalysisReport) -> [Tile] {
         let sorted = r.projects.filter { $0.amount.value(metric) > 0 }.sorted { $0.amount.value(metric) > $1.amount.value(metric) }
         let named = sorted.filter { $0.project != nil }
-        var list = named.prefix(6).map { Tile(label: projectName($0.project), share: $0, other: false) }
+        var list = named.prefix(6).map { Tile(label: projectName($0.project), share: $0) }
         if named.count > 6 {
             var rest = UsageProjectShare()
             for p in named.dropFirst(6) {
                 rest.amount += p.amount; rest.sessions += p.sessions
                 for (agent,a) in p.byAgent { rest.byAgent[agent,default: UsageAmount()] += a }
             }
-            list.append(Tile(label: locale.text("其他 %lld 个项目", named.count-6), share: rest, other: true))
+            list.append(Tile(label: locale.text("其他 %lld 个项目", named.count-6), share: rest, shortLabel: locale.text("其他 %lld 项", named.count-6)))
         }
-        if let p = sorted.first(where: { $0.project == nil }) { list.append(Tile(label: projectName(nil), share: p, other: false)) }
+        if let p = sorted.first(where: { $0.project == nil }) { list.append(Tile(label: projectName(nil), share: p)) }
         return list.sorted { $0.share.amount.value(metric) > $1.share.amount.value(metric) }
     }
     func projects(_ r: UsageAnalysisReport) -> some View {
@@ -89,16 +90,25 @@ extension UsageDashboard {
                             let mix = AnalysisFormat.shareLabels(agents.map { p.byAgent[$0]?.value(metric) ?? 0 })
                             let breakdown = zip(agents, mix).map { "\($0.name) \($1)" }.joined(separator: " · ")
                             let tip = [tile.label, second, locale.text("%lld 个会话",p.sessions), breakdown,
-                                       p.project == nil && !tile.other ? locale.text("这些 Agent 的日志里没有项目目录") : ""].filter { !$0.isEmpty }.joined(separator: "\n")
+                                       p.project == nil && tile.shortLabel == nil ? locale.text("这些 Agent 的日志里没有项目目录") : ""].filter { !$0.isEmpty }.joined(separator: "\n")
                             Button {
-                                guard !tile.other else { return }
+                                guard tile.shortLabel == nil else { return }
                                 let key = p.project ?? ""
                                 analysis.project = analysis.project == key ? nil : key
                             } label: {
                                 ZStack(alignment: .topLeading) {
                                     RoundedRectangle(cornerRadius: 3).fill(tint)
                                     VStack(alignment: .leading, spacing: 3) {
-                                        if rect.width > 52 && rect.height > 26 { Text(tile.label).fontWeight(.semibold).lineLimit(1).truncationMode(.tail) }
+                                        if rect.width > 52 && rect.height > 26 {
+                                            if let shortLabel = tile.shortLabel {
+                                                ViewThatFits(in: .horizontal) {
+                                                    Text(tile.label).fixedSize()
+                                                    Text(shortLabel).minimumScaleFactor(0.75)
+                                                }.fontWeight(.semibold).lineLimit(1)
+                                            } else {
+                                                Text(tile.label).fontWeight(.semibold).lineLimit(1).truncationMode(.tail)
+                                            }
+                                        }
                                         if rect.width > 64 && rect.height > 36 { note(second).lineLimit(1).minimumScaleFactor(0.75) }
                                     }.padding(5)
                                     HStack(spacing: 0) {
@@ -109,7 +119,7 @@ extension UsageDashboard {
                                         }
                                     }.frame(height: 4).frame(maxHeight: .infinity, alignment: .bottom)
                                 }.frame(width: max(0, rect.width), height: max(0, rect.height)).clipped().contentShape(Rectangle())
-                            }.buttonStyle(.plain).focusable(!tile.other).usageHoverHelp(tip).accessibilityLabel(tip)
+                            }.buttonStyle(.plain).focusable(tile.shortLabel == nil).usageHoverHelp(tip).accessibilityLabel(tip)
                             .offset(x: rect.minX, y: rect.minY)
                         }
                     }
