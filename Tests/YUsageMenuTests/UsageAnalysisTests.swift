@@ -140,7 +140,7 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(s.drill, week)
     }
 
-    func testRefreshAdvancesCurrentComparisonButSkipsHistoricalRange() async throws {
+    func testScanCompletionAdvancesComparisonAndIdleSnapshotsStayDeduplicated() async throws {
         var time = now
         let provider = QueryRecorder()
         let s = UsageAnalysisStore(provider: provider, insights: UsageInsights.make, clock: { time })
@@ -156,10 +156,14 @@ final class UsageAnalysisTests: XCTestCase {
         s.page(1)
         await s.waitForReport()
         time.addTimeInterval(180)
-        s.indexUpdated(snapshot, scanFinished: true)
+        s.indexUpdated(snapshot)
         await s.waitForReport()
         queries = await provider.queries
         XCTAssertEqual(queries.count, 3)
+        s.indexUpdated(snapshot, scanFinished: true)
+        await s.waitForReport()
+        queries = await provider.queries
+        XCTAssertEqual(queries.count, 4)
     }
 
     func testFailedIndexPreservesPartialReportAndRecovers() async throws {
@@ -169,13 +173,119 @@ final class UsageAnalysisTests: XCTestCase {
         await s.waitForReport()
         let amount = s.dashboard.amount
         s.indexUpdated(snapshot, scanFinished: true, failed: true)
-        XCTAssertTrue(s.indexFailed)
+        XCTAssertEqual(s.indexIssue, .failed)
         XCTAssertEqual(s.dashboard.amount, amount)
         await s.waitForReport()
         XCTAssertGreaterThan(s.dashboard.amount.tokens, 0)
         s.indexUpdated(snapshot, scanFinished: true)
         await s.waitForReport()
-        XCTAssertFalse(s.indexFailed)
+        XCTAssertNil(s.indexIssue)
+    }
+
+    func testUnreadableLogsUseOnlyTheFinalCountAndRecover() async {
+        let s = store()
+        var snapshot = DailyTokenSnapshot()
+        snapshot.fileCount = 5
+        snapshot.days = ["2026-11-30": [.codex: 100]]
+        snapshot.unreadable = 2
+        s.indexProgress(snapshot)
+        await s.waitForReport()
+        XCTAssertNil(s.indexIssue)
+        let amount = s.dashboard.amount
+        snapshot.indexed = 5
+        s.indexUpdated(snapshot, scanFinished: true)
+        await s.waitForReport()
+        XCTAssertEqual(s.indexIssue, .unreadable(2))
+        XCTAssertEqual(s.dashboard.amount, amount)
+        XCTAssertGreaterThan(amount.tokens, 0)
+        snapshot.unreadable = 0
+        s.indexUpdated(snapshot, scanFinished: true)
+        await s.waitForReport()
+        XCTAssertNil(s.indexIssue)
+    }
+
+    func testImportProgressCoalescesWithoutCancellingSlowQueryAndAlwaysFinishes() async throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let logs = home.appending(path: ".claude/projects/sample")
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let index = DailyTokenIndex(directory: home.appending(path: "index"), home: home, environment: [:])
+        func progress(_ file: Int) async throws -> DailyTokenSnapshot {
+            let event = #"{"type":"assistant","timestamp":"2026-11-30T10:00:00Z","message":{"id":"r-\#(file)","usage":{"input_tokens":5,"output_tokens":1}}}"#
+            try event.write(to: logs.appending(path: "\(file).jsonl"), atomically: true, encoding: .utf8)
+            var snapshot = try await index.refresh { _ in }
+            snapshot.fileCount = 40 // More files are still being scanned.
+            return snapshot
+        }
+        var time = now
+        let started = expectation(description: "First analysis started")
+        let provider = QueryRecorder(holdFirst: started)
+        let s = UsageAnalysisStore(provider: provider, insights: UsageInsights.make, clock: { time })
+        s.page(1) // Even a historical selection needs the final import result.
+        await fulfillment(of: [started], timeout: 3)
+        var snapshot = DailyTokenSnapshot()
+        snapshot.fileCount = 40
+        s.indexProgress(snapshot)
+        for file in 1...8 {
+            snapshot = try await progress(file)
+            time.addTimeInterval(2.5)
+            s.indexProgress(snapshot)
+        }
+        await provider.releaseFirst()
+        await s.waitForReport()
+        let firstCancelled = await provider.firstCancelled
+        XCTAssertFalse(firstCancelled)
+        var queries = await provider.queries
+        XCTAssertEqual(queries.count, 2)
+        for file in 9...13 {
+            snapshot = try await progress(file)
+            time.addTimeInterval(2.5)
+            s.indexProgress(snapshot)
+            await s.waitForReport()
+        }
+        queries = await provider.queries
+        XCTAssertEqual(queries.count, 2)
+        time.addTimeInterval(2.5)
+        s.indexProgress(snapshot)
+        await s.waitForReport()
+        queries = await provider.queries
+        XCTAssertEqual(queries.count, 3)
+        s.indexUpdated(snapshot, scanFinished: true)
+        await s.waitForReport()
+        queries = await provider.queries
+        XCTAssertEqual(queries.count, 4)
+    }
+
+    func testDisplayedCauseSharesKeepSmallCategoriesInTheDenominator() {
+        var causes: [UsageCause: UsageAmount] = [:]
+        causes[.longContext, default: UsageAmount()].tokens = 492
+        causes[.normal, default: UsageAmount()].tokens = 500
+        causes[.cacheRebuild, default: UsageAmount()].tokens = 4
+        causes[.subagent, default: UsageAmount()].tokens = 4
+        let labels = UsageDashboard.causeShares(causes, metric: .tokens)
+        XCTAssertEqual(labels[.longContext], "49%")
+        XCTAssertEqual(labels[.normal], "50%")
+        XCTAssertEqual(labels[.cacheRebuild], "<1%")
+    }
+
+    func testCauseTrendIncludesUsageWithoutDetailsInTheStack() {
+        var bucket = UsageBucket()
+        var full = UsageAmount()
+        full.tokens = 1_000_000
+        full.cost = 10
+        bucket.byAgent = [.codex: full]
+        var detailed = UsageAmount()
+        detailed.tokens = 100_000
+        detailed.cost = 4
+        bucket.byCause = [.longContext: detailed]
+        for metric in [UsageMetric.cost, .tokens] {
+            let total = full.value(metric)
+            let stack = UsageDashboard.causeStack(bucket, total: total, metric: metric)
+            XCTAssertEqual(stack.last, total - detailed.value(metric))
+            XCTAssertEqual(stack.reduce(0, +), total)
+        }
+        bucket.byCause = [:]
+        XCTAssertEqual(UsageDashboard.causeStack(bucket, total: 1_000_000, metric: .tokens).last, 1_000_000)
     }
 
     private func sameNamedRepositoryStore() async throws -> UsageAnalysisStore {
@@ -448,8 +558,21 @@ final class UsageAnalysisTests: XCTestCase {
 
 private actor QueryRecorder: UsageAnalysisProviding {
     private(set) var queries: [UsageAnalysisQuery] = []
+    private(set) var firstCancelled = false
+    private let holdFirst: XCTestExpectation?
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    init(holdFirst: XCTestExpectation? = nil) { self.holdFirst = holdFirst }
+    func releaseFirst() { continuation?.resume(); continuation = nil }
     func analysis(_ query: UsageAnalysisQuery) async throws -> UsageAnalysisReport {
         queries.append(query)
+        if queries.count == 1, let holdFirst {
+            await withCheckedContinuation { continuation in
+                self.continuation = continuation
+                holdFirst.fulfill()
+            }
+            firstCancelled = Task.isCancelled
+        }
         var r = UsageAnalysisReport()
         r.query = query
         return r

@@ -42,7 +42,7 @@ final class UsageAnalysisInsightTests: XCTestCase {
         report.totals.amount = amount(100)
         report.totals.contextRequests = 20
         report.totals.overThreshold = amount(80, cost: 95)
-        report.causes = [.longContext: amount(15, cost: 14), .cacheRebuild: amount(10), .subagent: amount(5, cost: 4.9)]
+        report.causes = [.longContext: amount(15, cost: 14), .cacheRebuild: amount(10), .subagent: amount(5, cost: 4.9), .normal: amount(70, cost: 71.1)]
         report.sessions = [main,first,second]
         let normal = UsageInsights.make(report: report, metric: .tokens, cycles: [], now: now)
         XCTAssertEqual(normal.map(\.weight), [60,15,10,2.5])
@@ -68,9 +68,24 @@ final class UsageAnalysisInsightTests: XCTestCase {
         XCTAssertEqual(UsageInsights.make(report: report, metric: .tokens, cycles: cycles, now: now), normal)
         report.query.project = nil
         report.sessions = []
-        report.causes = [:]
+        report.causes = [.normal: amount(100)]
         // Over-threshold requests belonging to other causes do not trigger the card.
         XCTAssertEqual(UsageInsights.make(report: report, metric: .tokens, cycles: [], now: now).map(\.kind), [.contextUnderControl(share: 0)])
+    }
+
+    func testInsightSharesUseOnlyClassifiedUsage() {
+        var report = UsageAnalysisReport()
+        report.totals.amount = amount(1_000_000)
+        report.totals.contextRequests = 1
+        let detailed = amount(100_000)
+        var session = UsageSessionSummary()
+        session.byCause = [.longContext: detailed]
+        report.sessions = [session]
+        report.causes = session.byCause
+        XCTAssertEqual(UsageInsights.make(report: report, metric: .tokens, cycles: [], now: now).map(\.kind),
+                       [.longContext(share: 1, amount: detailed, sessions: 1)])
+        report.causes = [:]
+        XCTAssertTrue(UsageInsights.make(report: report, metric: .tokens, cycles: [], now: now).isEmpty)
     }
 
     func testCompleteQuotaGroupsKeepParallelWeeksAndFiveHourWindowsSeparate() throws {

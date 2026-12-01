@@ -8,6 +8,19 @@ enum AnalysisRange: String, CaseIterable {
 enum SessionOrder: String, CaseIterable { case value, context, duration }
 enum TrendGrouping { case agent, cause }
 
+enum IndexReadIssue: Equatable {
+    case failed
+    case unreadable(Int)
+
+    func message(_ locale: AppLocale) -> String {
+        switch self {
+        case .failed: locale.text("未能读完本机日志，数据可能不完整。")
+        case .unreadable(1): locale.text("有 1 个日志暂时读不了")
+        case .unreadable(let count): locale.text("有 %lld 个日志暂时读不了", count)
+        }
+    }
+}
+
 struct AnalysisPeriod: Equatable {
     let display: DateInterval
     let current: DateInterval
@@ -149,7 +162,7 @@ final class UsageAnalysisStore {
     private(set) var report: UsageAnalysisReport? { didSet { dashboard.apply(report) } }
     @ObservationIgnored private var displayedSelection: ReportSelection?
     private(set) var reportIsStale = false
-    private(set) var indexFailed = false
+    private(set) var indexIssue: IndexReadIssue?
     private(set) var reportPeriod: AnalysisPeriod?
     private(set) var quotaSummaries: [QuotaCycleSummary] = []
     private(set) var cycles: [QuotaCycleRecord] = []
@@ -202,25 +215,43 @@ final class UsageAnalysisStore {
 
     private func filtersChanged() { refresh() }
     private var lastRevision: Int?
-    private var hasImportSample = false
-    private var importInProgress = false
     private var lastQueryDay: Date?
+    @ObservationIgnored private var lastProgressQuery: Date?
+    @ObservationIgnored private var queuedProgressRevision: Int?
 
-    /// Keep progress live in the calendar header. Publish a partial analysis at
-    /// first import and a definitive one after the last file commits.
+    func indexProgress(_ snapshot: DailyTokenSnapshot) {
+        // The final snapshot is handled once, by the scan completion callback.
+        guard snapshot.indexed < snapshot.fileCount else { return }
+        guard !snapshot.days.isEmpty else { return }
+        let firstImportSample = lastProgressQuery == nil && !snapshot.indexing.isEmpty
+        guard firstImportSample || snapshot.revision != lastRevision else { return }
+        queuedProgressRevision = snapshot.revision
+        refreshFromProgressIfDue()
+    }
+
+    private func refreshFromProgressIfDue() {
+        guard pending == nil, let revision = queuedProgressRevision else { return }
+        let now = clock()
+        if let lastProgressQuery {
+            guard revision != lastRevision, now.timeIntervalSince(lastProgressQuery) >= 15 else { return }
+        }
+        queuedProgressRevision = nil
+        lastProgressQuery = now
+        lastRevision = revision
+        refresh(debounce: false)
+    }
+
     func indexUpdated(_ snapshot: DailyTokenSnapshot, scanFinished: Bool = false, failed: Bool = false) {
-        let failureChanged = indexFailed != failed
-        if failureChanged { indexFailed = failed }
+        let issue: IndexReadIssue? = failed ? .failed : snapshot.unreadable > 0 ? .unreadable(snapshot.unreadable) : nil
+        let issueChanged = issue != indexIssue
+        if issueChanged { indexIssue = issue }
         let day = calendar.startOfDay(for: clock())
-        let importing = !snapshot.indexing.isEmpty
-        let firstSample = importing && !hasImportSample && !snapshot.days.isEmpty && dashboard.firstRecord == nil
-        let needsReport = firstSample || lastRevision != snapshot.revision || importing != importInProgress || lastQueryDay != day
-        let runningPeriod = scanFinished && period.current.end < period.display.end
-        guard needsReport || failureChanged || runningPeriod || error != nil else { return }
+        queuedProgressRevision = nil
+        lastProgressQuery = nil
+        guard scanFinished || lastRevision != snapshot.revision || lastQueryDay != day ||
+              issueChanged || error != nil else { return }
         lastRevision = snapshot.revision
         lastQueryDay = day
-        hasImportSample = importing && !snapshot.days.isEmpty
-        importInProgress = importing
         refresh()
     }
 
@@ -269,13 +300,20 @@ final class UsageAnalysisStore {
         q.model = model
         q.longContextThreshold = threshold
         pending = Task { [weak self, provider] in
+            guard let self else { return }
+            defer {
+                // A superseded task must leave its replacement in place.
+                if !Task.isCancelled {
+                    self.pending = nil
+                    self.refreshFromProgressIfDue()
+                }
+            }
             do {
                 if debounce { try await Task.sleep(for: .milliseconds(120)) }
-                async let readCycles: Void? = self?.refreshCycles()
+                async let readCycles: Void = self.refreshCycles()
                 let report = try await provider.analysis(q)
                 await readCycles
                 try Task.checkCancellation()
-                guard let self else { return }
                 let cycles = self.cycles
                 let prepared = await prepareAnalysis(report, previous: self.report, cycles: cycles, now: self.clock(), insights: self.makeInsights)
                 try Task.checkCancellation()
@@ -307,16 +345,16 @@ final class UsageAnalysisStore {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                if self?.indexFailed != true {
-                    self?.report = nil
-                    self?.displayedSelection = nil
-                    self?.updateEffective()
+                if self.indexIssue == nil {
+                    self.report = nil
+                    self.displayedSelection = nil
+                    self.updateEffective()
                 }
-                self?.error = error.localizedDescription
+                self.error = error.localizedDescription
             }
         }
     }
-    func waitForReport() async { await pending?.value }
+    func waitForReport() async { while let pending { await pending.value } }
     func waitForDetail() async { await detailTask?.value }
     private func updateInsights() {
         let next = report.map { report in

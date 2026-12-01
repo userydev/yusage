@@ -3,7 +3,7 @@ import YUsageCore
 
 /// Deterministic sample records for dashboard tests and screenshots.
 actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
-    enum State { case normal, indexing, fewDays, noQuota, empty, failed, skewedProjects }
+    enum State { case normal, indexing, fewDays, noQuota, empty, failed, skewedProjects, limitedDetails }
     let state: State
     private let fixedNow: Date?
     private var now: Date { fixedNow ?? .now }
@@ -20,6 +20,33 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
     private static let titles = ["键盘快捷键", "首页骨架屏", "依赖升级", "离线草稿", "界面文案统一", "用量面板原型", "重写同步队列", "优化首页加载"]
 
     private func sessions(day: Date, index: Int, query: UsageAnalysisQuery) -> [UsageSessionSummary] {
+        if state == .limitedDetails {
+            let date = query.calendar.component(.day, from: day)
+            guard index == 0, date == 10 || date == 11 else { return [] }
+            // The 10th is mixed, the 11th has totals only. One tenth is classified.
+            return (date == 10 ? [true, false] : [false]).map { detailed in
+                var s = UsageSessionSummary()
+                s.start = day.addingTimeInterval(detailed ? 3600 : 7200)
+                s.end = s.start.addingTimeInterval(60)
+                s.activeDuration = 60
+                s.id = String(Int(s.start.timeIntervalSince1970))
+                s.requests = 2
+                s.model = "gpt-6.2-sol"
+                s.amount.tokens = date == 10 ? 500_000 : 4_000_000
+                s.amount.pricedTokens = s.amount.tokens
+                s.amount.cost = Double(s.amount.tokens) / 1e6
+                if detailed {
+                    s.contextRequests = 2
+                    s.averageContext = 240_000
+                    s.peakContext = 240_000
+                    s.contextSketch = Array(repeating: s.peakContext, count: 48)
+                    let long = s.peakContext > query.longContextThreshold
+                    s.byCause[long ? .longContext : .normal] = s.amount
+                    if long { s.overThreshold = s.amount; s.firstOverThreshold = 1 }
+                }
+                return s
+            }
+        }
         let agent = Self.agents[index]
         let ordinal = Int(day.timeIntervalSince1970 / 86_400)
         let variation = Int((sin(Double(ordinal * (index+1))) * 1.9).rounded())
@@ -146,6 +173,10 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
                     active = true
                     r.sessions.append(s)
                     r.totals.amount += s.amount
+                    if s.byCause.isEmpty {
+                        r.totals.amountWithoutDetails += s.amount
+                        r.totals.requestsWithoutDetails += s.requests
+                    }
                     r.totals.requests += s.requests
                     r.totals.contextRequests += s.contextRequests
                     weightedContext += Double(s.contextRequests) * s.averageContext
@@ -179,10 +210,14 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
         }
         r.totals.sessions = r.sessions.count
         r.totals.averageContext = weightedContext / Double(max(1, r.totals.contextRequests))
-        let total = r.totals.amount
+        var total = r.totals.amount
+        let missing = r.totals.amountWithoutDetails
+        total.tokens -= missing.tokens
+        total.pricedTokens -= missing.pricedTokens
+        total.cost -= missing.cost
         r.totals.tokenTypes.cacheRead = total.scaled(0.971, cost: 0.75)
         r.totals.tokenTypes.output = total.scaled(0.005, cost: 0.12)
-        r.totals.tokenTypes.uncachedInput = total.scaled(0.017, cost: 0.06)
+        r.totals.tokenTypes.uncachedInput = total.scaled(0.017, cost: 0.06) + missing
         r.totals.tokenTypes.cacheWrite = total.scaled(0.007, cost: 0.07)
         let groups = Dictionary(grouping: r.sessions) { s in
             let d = c.startOfDay(for: s.start)

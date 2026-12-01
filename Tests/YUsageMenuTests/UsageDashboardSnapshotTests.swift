@@ -22,14 +22,15 @@ final class UsageDashboardSnapshotTests: XCTestCase {
         let now = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 11, minute: 4))!
         try seedEvents(files, now: now)
         let states = ["default","default-wide","default-wide-dark","default-medium","default-dark","narrow","session-open","session-open-other","session-open-unassigned","cause-long","year-by-cause","week-drill","tokens",
-                      "solo-codex","solo-model","pending-filter","partial-failure","session-open-tiny","no-intersection","indexing","few-days","no-quota","empty","threshold-40","unpriced","read-error"]
+                      "solo-codex","solo-model","pending-filter","partial-failure","session-open-tiny","no-intersection","indexing","few-days","no-quota","empty","threshold-40","unpriced","read-error","limited-details","unreadable-logs"]
         for en in [false,true] {
-            for name in states where !en || name == "default" || name == "default-wide" || name == "session-open" || name == "partial-failure" {
+            for name in states where !en || name == "default" || name == "default-wide" || name == "session-open" || ["partial-failure", "limited-details", "unreadable-logs"].contains(name) {
                 let width: CGFloat = name.hasPrefix("default-wide") ? 1100 : name == "default-medium" ? 720 : name == "default-dark" ? 640 : name == "narrow" ? 420 : 850
                 let dark = name.hasSuffix("-dark")
                 let mode: UsageAnalysisFixtureProvider.State = switch name {
                 case "few-days": .fewDays
                 case "indexing", "partial-failure": .indexing
+                case "limited-details": .limitedDetails
                 case "session-open-tiny": .skewedProjects
                 case "no-quota": .noQuota
                 case "empty": .empty
@@ -46,6 +47,7 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                 for b in year.buckets {
                     snapshot.days[range.key(b.start)] = b.byAgent.mapValues(\.tokens)
                 }
+                if name == "unreadable-logs" { snapshot.unreadable = 2 }
                 var settings = UsageSettings()
                 settings.language = en ? .english : .simplifiedChinese
                 if name == "threshold-40" { settings.longContextThreshold = 400_000; analysis.threshold = 400_000 }
@@ -54,6 +56,7 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                 let tokens = TokenCalendarStore(files: files, snapshot: snapshot)
                 switch name {
                 case "cause-long": analysis.selectCause(.longContext)
+                case "limited-details": analysis.metric = .tokens; analysis.grouping = .cause
                 case "tokens": analysis.metric = .tokens
                 case "year-by-cause": analysis.changeRange(.year); analysis.grouping = .cause
                 case "week-drill":
@@ -69,8 +72,8 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                 }
                 analysis.refresh(debounce: false)
                 await analysis.waitForReport()
-                if name == "partial-failure" {
-                    analysis.indexUpdated(snapshot, scanFinished: true, failed: true)
+                if name == "partial-failure" || name == "unreadable-logs" {
+                    analysis.indexUpdated(snapshot, scanFinished: true, failed: name == "partial-failure")
                     await analysis.waitForReport()
                     XCTAssertGreaterThan(analysis.dashboard.amount.tokens, 0)
                 }
