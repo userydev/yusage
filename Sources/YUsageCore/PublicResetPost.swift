@@ -1,13 +1,16 @@
 import Foundation
 
 public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
-    case tibo, tiboMirror, usageBar, claudeDevs, varun, geminiReset
+    case tibo, tiboMirror, usageBar, claudeDevs, varun, geminiReset, curated
 
-    public var agent: Agent {
+    public static let polled: [Self] = [.tibo, .tiboMirror, .claudeDevs, .geminiReset, .curated]
+
+    public var agent: Agent? {
         switch self {
         case .tibo, .tiboMirror, .usageBar: .codex
         case .claudeDevs: .claude
         case .varun, .geminiReset: .antigravity
+        case .curated: nil
         }
     }
 
@@ -19,6 +22,7 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
         case .claudeDevs: "ClaudeDevs · X"
         case .varun: "Varun Mohan · X"
         case .geminiReset: "GeminiReset"
+        case .curated: "YUsage 精选"
         }
     }
 
@@ -29,6 +33,7 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
         case .usageBar: URL(string: "https://github.com/abdelrahmanmagdii/usage-tracker#tibo-watch")!
         case .claudeDevs: URL(string: "https://x.com/ClaudeDevs")!
         case .varun: URL(string: "https://x.com/_mohansolo")!
+        case .curated: URL(string: "https://github.com/userydev/yusage/tree/feed")!
         case .geminiReset: URL(string: "https://geminireset.com/methodology/")!
         }
     }
@@ -38,11 +43,16 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
         case .tibo: "1953337039510003712"
         case .claudeDevs: "2024518793679294464"
         case .varun: "1086145626633494528"
-        case .tiboMirror, .usageBar, .geminiReset: nil
+        case .tiboMirror, .usageBar, .geminiReset, .curated: nil
         }
     }
 
     public var usesFxTwitter: Bool { fxTwitterAuthorID != nil }
+
+    public var readingMethod: String? {
+        if self == .curated { return "维护者发布，覆盖全部 Agent" }
+        return usesFxTwitter ? "经 FxTwitter 读取" : nil
+    }
 
     var feedURL: URL {
         switch self {
@@ -52,6 +62,8 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
             URL(string: "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=thsottiaux-bot.eurosky.social&limit=50")!
         case .usageBar:
             URL(string: "https://raw.githubusercontent.com/abdelrahmanmagdii/usage-tracker/main/data/resets.json")!
+        case .curated:
+            URL(string: "https://raw.githubusercontent.com/userydev/yusage/feed/resets.json")!
         case .geminiReset:
             URL(string: "https://geminireset.com/feed.xml")!
         }
@@ -60,7 +72,7 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
     var interval: TimeInterval {
         switch self {
         case .tibo, .claudeDevs, .varun, .geminiReset: 600
-        case .tiboMirror: 900
+        case .tiboMirror, .curated: 900
         case .usageBar: 3_600
         }
     }
@@ -82,7 +94,21 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
     let mirrorSignature: String?
     let legacyID: String?
 
-    public var agent: Agent { source.agent }
+    public let agent: Agent
+    public let category: NoticeCategory
+    public internal(set) var quote: String?
+    var approximate: Bool?
+    var timeZone: TimeZone?
+    var aliases: [URL]?
+    var curatedID: String?
+    public internal(set) var localizedScope: [String: String]?
+    public internal(set) var localizedNote: [String: String]?
+    public internal(set) var localizedRetraction: [String: String]?
+    var calibrated: Bool?
+
+    var urls: Set<URL> { Set(aliases ?? []).union([sourceURL]) }
+    var retraction: String? { localizedRetraction?.displayText }
+
     public var isAnnouncement: Bool { stage == .announced }
     var isOriginalLink: Bool { sourceURL.host == "x.com" }
     var noticeID: String { "public-\(agent.rawValue)-" + opaqueID(sourceURL.absoluteString) }
@@ -90,29 +116,57 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
 
     func isTimely(at now: Date) -> Bool {
         guard publishedAt <= now else { return false }
-        if let deliveryAt, deliveryAt <= now { return false }
-        if now.timeIntervalSince(publishedAt) <= 12 * 3_600 { return true }
-        guard let deliveryAt else { return false }
-        return deliveryAt > now && deliveryAt.timeIntervalSince(now) <= 14 * 86_400
+        if isAnnouncement, let deliveryAt {
+            return deliveryAt >= now.addingTimeInterval(-86_400) && deliveryAt <= now.addingTimeInterval(14 * 86_400)
+        }
+        return now.timeIntervalSince(publishedAt) <= 72 * 3600
     }
 
     func samePost(as other: Self) -> Bool {
-        if sourceURL == other.sourceURL { return true }
-        // The Bluesky bot splits long X posts into parts timestamped seconds apart.
-        return agent == .codex && other.agent == agent && !(isOriginalLink && other.isOriginalLink)
-            && stage == other.stage && mirrorSignature != nil && mirrorSignature == other.mirrorSignature
-            && abs(publishedAt.timeIntervalSince(other.publishedAt)) <= 2
+        guard agent == other.agent else { return false }
+        if !urls.isDisjoint(with: other.urls) || (curatedID != nil && curatedID == other.curatedID) { return true }
+        guard source != .curated, other.source != .curated, !(isOriginalLink && other.isOriginalLink),
+              category == other.category, stage == other.stage else { return false }
+        let delay = abs(publishedAt.timeIntervalSince(other.publishedAt))
+        if delay <= 2, let mirrorSignature, mirrorSignature == other.mirrorSignature { return true }
+        return delay <= 7200 && source != other.source && keywordSignature != nil && keywordSignature == other.keywordSignature
     }
 
-    // Keep the cross-source identity after a row rolls out of the 80-item visible history.
+    private var keywordSignature: String? {
+        guard let mirrorSignature else { return nil }
+        // Ignore word order and articles in a relay, retaining times, qualifiers, plans and model names.
+        let stopWords: Set<Substring> = ["a", "an", "the", "is", "are", "at", "on", "for", "to", "and"]
+        let words = mirrorSignature.split(separator: " ").filter { !stopWords.contains($0) }
+        return words.isEmpty ? nil : words.sorted().joined(separator: " ")
+    }
+
+    // Keep the cross-source identity after a row rolls out of the visible history.
     private func relayKey(second: Int, original: Bool) -> String? {
         mirrorSignature.map { "relay-" + opaqueID("\(author):\(stage.rawValue):\(second):\(original):\($0)") }
     }
     var mirrorKey: String? { relayKey(second: Int(publishedAt.timeIntervalSince1970), original: isOriginalLink) }
+    var identityKeys: [String] {
+        var keys = urls.map { "public-\(agent.rawValue)-" + opaqueID($0.absoluteString) }
+        if let oldNoticeID { keys.append(oldNoticeID) }
+        if let curatedID { keys.append("curated-\(agent.rawValue)-" + opaqueID(curatedID)) }
+        return keys
+    }
+
+    private func signatureBucket(_ bucket: Int, original: Bool) -> String? {
+        guard source != .curated, let keywordSignature else { return nil }
+        return "signature-" + opaqueID("\(agent.rawValue):\(category.rawValue):\(stage.rawValue):\(bucket):\(original):\(keywordSignature)")
+    }
+    var signatureBucket: String? { signatureBucket(Int(publishedAt.timeIntervalSince1970 / 7200), original: isOriginalLink) }
+
     func hasSeenMirror(in seen: [String: Date]) -> Bool {
         guard mirrorSignature != nil else { return false }
         func hasNearby(original: Bool) -> Bool {
-            (-2...2).contains { offset in
+            let bucket = Int(publishedAt.timeIntervalSince1970 / 7200)
+            if (isOriginalLink || original), (-1...1).contains(where: { offset in
+                guard let key = signatureBucket(bucket + offset, original: original), let date = seen[key] else { return false }
+                return abs(publishedAt.timeIntervalSince(date)) <= 7200
+            }) { return true }
+            return (-2...2).contains { offset in
                 guard let key = relayKey(second: Int(publishedAt.timeIntervalSince1970) + offset, original: original) else { return false }
                 return seen[key] != nil
             }
@@ -124,28 +178,65 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
 
     func merged(with old: Self?) -> Self {
         guard let old else { return self }
-        // Prefer a link to the original post; keep the more precise time and scope across copies.
-        let preferOld = old.isOriginalLink != isOriginalLink ? old.isOriginalLink
-            : old.source != source && (old.source.fxTwitterAuthorID != nil || old.source == .tiboMirror)
+        let preferOld: Bool
+        if source == .curated || old.source == .curated {
+            preferOld = source != .curated
+        } else {
+            preferOld = old.isOriginalLink != isOriginalLink ? old.isOriginalLink
+                : old.source != source && (old.source.usesFxTwitter || old.source == .tiboMirror)
+        }
         var best = preferOld ? old : self
         let other = preferOld ? self : old
-        if best.stage == other.stage {
-            best.deliveryAt = best.deliveryAt ?? other.deliveryAt
+        let links = best.urls.union(other.urls).subtracting([best.sourceURL]).sorted { $0.absoluteString < $1.absoluteString }
+        best.aliases = links.isEmpty ? nil : links
+        if best.source == .curated {
+            if old.calibrated == true || best.deliveryAt != other.deliveryAt || best.scope != other.scope
+                || best.timeZone != other.timeZone || (best.approximate ?? false) != (other.approximate ?? false) {
+                best.calibrated = true
+            }
+            best.quote = best.quote ?? other.quote
+        } else if best.stage == other.stage {
+            if best.deliveryAt == nil {
+                best.deliveryAt = other.deliveryAt
+                best.timeZone = other.timeZone
+                best.approximate = other.approximate
+            }
             best.scope = best.scope ?? other.scope
         }
         return best
     }
 
     func notice(id: String, observedAt: Date) -> UsageNotice {
-        let subject = agent == .antigravity ? "额外额度重置" : "重置卡发放"
-        let title = "\(agent.name) \(subject)" + (stage == .announced ? "预告" : "公告")
-        let via = source.usesFxTwitter ? "FxTwitter" : source.label
-        let accountTime = agent == .antigravity ? "个人额度以 /quota 为准" : "个人到账以账户库存为准"
-        let time = deliveryAt.map { "预计 " + $0.formatted(date: .abbreviated, time: .shortened) } ?? timing
-            ?? (stage == .announced ? "具体时间未公布" : accountTime)
-        let body = "@\(author)（\(via)） · \(scope ?? "适用范围未说明") · \(time)"
-        return UsageNotice(id: id, agent: agent, kind: .announcement, title: title, body: body,
+        let subject = category == .quotaReset ? (isAnnouncement ? "计划全员重置" : "全员额度已重置")
+            : (isAnnouncement ? "重置卡发放预告" : "重置卡发放公告")
+        let body = [author.isEmpty ? nil : "@\(author)", scope, localizedNote?.displayText ?? defaultNote]
+            .compactMap { $0 }.joined(separator: " · ")
+        return UsageNotice(id: id, agent: agent, kind: .announcement, title: "\(agent.name) \(subject)", body: body,
                            observedAt: observedAt, sourceURL: sourceURL, publication: self)
+    }
+
+    var defaultNote: String { category == .quotaReset ? "以本机额度读数为准" : "到账以账户库存为准" }
+}
+
+// The old format stored provider identity in the source enum and had no explicit category.
+extension PublicCreditLead {
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let source = try c.decode(PublicResetSource.self, forKey: .source)
+        guard let agent = try c.decodeIfPresent(Agent.self, forKey: .agent) ?? source.agent else {
+            throw DecodingError.keyNotFound(CodingKeys.agent, .init(codingPath: c.codingPath, debugDescription: "Missing curated agent"))
+        }
+        self.init(source: source, sourceURL: try c.decode(URL.self, forKey: .sourceURL),
+                  author: try c.decode(String.self, forKey: .author), publishedAt: try c.decode(Date.self, forKey: .publishedAt),
+                  stage: try c.decode(PublicResetStage.self, forKey: .stage), scope: try c.decodeIfPresent(String.self, forKey: .scope),
+                  deliveryAt: try c.decodeIfPresent(Date.self, forKey: .deliveryAt), timing: try c.decodeIfPresent(String.self, forKey: .timing),
+                  mirrorSignature: try c.decodeIfPresent(String.self, forKey: .mirrorSignature), legacyID: try c.decodeIfPresent(String.self, forKey: .legacyID),
+                  agent: agent, category: try c.decodeIfPresent(NoticeCategory.self, forKey: .category) ?? (agent == .antigravity ? .quotaReset : .cardAnnouncement),
+                  quote: try c.decodeIfPresent(String.self, forKey: .quote), approximate: try c.decodeIfPresent(Bool.self, forKey: .approximate),
+                  timeZone: try c.decodeIfPresent(TimeZone.self, forKey: .timeZone), aliases: try c.decodeIfPresent([URL].self, forKey: .aliases),
+                  curatedID: try c.decodeIfPresent(String.self, forKey: .curatedID), localizedScope: try c.decodeIfPresent([String: String].self, forKey: .localizedScope),
+                  localizedNote: try c.decodeIfPresent([String: String].self, forKey: .localizedNote),
+                  localizedRetraction: try c.decodeIfPresent([String: String].self, forKey: .localizedRetraction), calibrated: try c.decodeIfPresent(Bool.self, forKey: .calibrated))
     }
 }
 
@@ -178,66 +269,84 @@ enum ResetPostParser {
         return nil
     }
 
+    static func validPostTime(_ url: URL, published: Date) -> Bool {
+        guard url.host == "x.com" else { return true }
+        guard let id = UInt64(url.lastPathComponent) else { return false }
+        return abs(published.timeIntervalSince1970 - Double((id >> 22) + 1_288_834_974_657) / 1000) < 2
+    }
+
     static func parse(source: PublicResetSource, url: URL, text: String, published: Date,
                       delivery: Date? = nil, plans: [String] = [], legacyID: String? = nil) -> PublicCreditLead? {
-        guard let origin = origin(url, agent: source.agent), text.utf8.count <= 32_000 else { return nil }
-        if origin.url.host == "x.com" {
-            guard let id = UInt64(origin.url.lastPathComponent) else { return nil }
-            let postTime = Double((id >> 22) + 1_288_834_974_657) / 1_000
-            guard abs(published.timeIntervalSince1970 - postTime) < 2 else { return nil }
-        }
-        let normalized = text.lowercased().replacingOccurrences(of: "’", with: "'")
-        let clauses = normalized.matches(of: /[^.!?\n]+[.!?]?/).map { String($0.output) }
-        if source == .claudeDevs {
-            guard let card = claudeCard(in: clauses) else { return nil }
+        guard let agent = source.agent, let origin = origin(url, agent: agent),
+              validPostTime(origin.url, published: published), text.utf8.count <= 32_000 else { return nil }
+        let post = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        // A billing correction can mention a compensatory card in a later paragraph (or relay part).
+        if agent == .codex, post.matches(#"\b(?:billing (?:mistake|correction|error)|reach your limits \d+% faster|charge you for the difference on past usage)\b"#) { return nil }
+        for sentence in text.matches(of: /[^.!?\n]+[.!?]?/) {
+            let quote = String(sentence.output).trimmingCharacters(in: .whitespacesAndNewlines)
+            let clause = quote.lowercased().replacingOccurrences(of: "’", with: "'")
+            guard !clause.hasSuffix("?"),
+                  !clause.matches(#"\b(?:perhaps|maybe|hopefully|might|hypothetically|if|wish|could|not|never|won't|can't|isn't|aren't|didn't|haven't|hasn't|would|without)\b|\bno (?:more |new |extra |free )?(?:global|full|banked|saved|resets?|plans)\b"#),
+                  let classification = classify(clause: clause, post: post, agent: agent, source: source)
+            else { continue }
+            let (category, stage, action) = classification
+            let time = stage == .announced ? PublicResetTime.parse(clause, published: published, reported: delivery) : nil
+            let scope = agent == .claude && category == .cardAnnouncement ? claudeCard(in: [clause])?.scope :
+                audience(clause: clause, post: post, plans: plans, agent: agent)
             let deadline = /\b(?:use|apply) it(?: any ?time)? (?:before|until|by) ([a-z]+ \d{1,2} at \d{1,2}(?::\d{2})?\s*[ap]m (?:pt|pst|pdt|utc))\b/.ignoresCase()
-            let timing = text.firstMatch(of: deadline).map { "使用截止 " + $0.1 }
-            let scheduled = card.stage == .announced ? scheduledTime(card.clause, published: published, reported: delivery) : nil
+            let timing: String?
+            if agent == .claude, category == .cardAnnouncement, let match = text.firstMatch(of: deadline) {
+                timing = "使用截止 " + match.1
+            } else if clause.contains("after it's done") {
+                timing = "更新完成后，时刻未公布"
+            } else if stage == .announced, let range = clause.range(of: #"\b(?:tomorrow|today|within |in (?:the next |\d)|after |by (?:eod|\d)|at \d).*"#, options: .regularExpression) {
+                timing = "原帖时间 " + String(clause[range].prefix(90))
+            } else { timing = nil }
+            let start = clause.range(of: action, options: .regularExpression)?.lowerBound ?? clause.startIndex
+            let signature = clause[start...].prefix(while: { $0 != "(" })
+                .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
             return PublicCreditLead(source: source, sourceURL: origin.url, author: origin.author, publishedAt: published,
-                stage: card.stage, scope: card.scope, deliveryAt: scheduled, timing: timing, mirrorSignature: nil, legacyID: nil)
+                stage: stage, scope: scope, deliveryAt: time?.date, timing: timing, mirrorSignature: signature,
+                legacyID: legacyID, agent: agent, category: category, quote: String(quote.prefix(200)),
+                approximate: time?.approximate, timeZone: time?.zone)
         }
-        let card = source.agent == .codex
-        let action = card
-            ? #"\b(?:banked|saved) resets?\b"#
-            : #"\b(?:(?:will|going to) (?:issue a |do a )?reset|(?:we(?:'ve| have)? (?:just |also )?|we're (?:also )?)reset(?:ting)?|gone ahead and reset|resetting|reset everyone|rolled out quota resets)\b"#
-        guard let clause = clauses.first(where: { $0.matches(action) && !$0.hasSuffix("?")
-            && !$0.matches(#"\b(?:perhaps|maybe|hopefully|might|hypothetically|if|wish|could|not|never|won't|can't|isn't|aren't)\b|\bno (?:more |new |extra )?(?:banked|saved|resets?|plans)\b"#)
-        }) else { return nil }
+        return nil
+    }
 
-        let stage: PublicResetStage
-        if card {
-            // An explicit future verb wins even when the post says the card "will go live".
+    private static func classify(clause: String, post: String, agent: Agent, source: PublicResetSource)
+        -> (NoticeCategory, PublicResetStage, String)? {
+        let banked = #"\b(?:banked|saved) resets?\b"#
+        let future = #"\b(?:will|tomorrow|tonight|coming|incoming|soon|landing|going to|plan to|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in \d+ (?:hours?|minutes?))\b"#
+        let clock = #"\b\d{1,2}(?::\d{2})?\s*[ap]m\b"#
+        let hasSchedule = clause.matches(future) || clause.matches(clock) || clause.matches(#"\btoday\b"#)
+        if agent == .codex, clause.matches(banked) {
             if clause.matches(#"\b(?:will|'ll|adding|loading|coming|incoming|giving|going to|landing|issuing|tomorrow)\b"#)
                 && !clause.matches(#"\b(?:has been|is now|already) (?:activated|issued|granted|live|online)\b"#) {
-                stage = .announced
-            } else if clause.matches(#"\b(?:online|activated|issued|landed|live|shipped|granted|added)\b|\bwe have\b"#) {
-                stage = .rollout
-            } else if clause.matches(#"\blands?\b"#) {
-                stage = .announced
-            } else { return nil }
-        } else {
-            guard normalized.matches(#"\b(?:quota[s]?|rate limits?)\b"#),
-                  !normalized.matches(#"\bgemini (?:cli|api)\b"#),
-                  !clause.matches(#"\b(?:every|each) (?:\d+ |five |few )?(?:hours?|days?|weeks?|months?)\b|\b(?:normally|regularly|automatically)\b"#),
-                  clause.matches(#"\b(?:quotas?|rate limits?|(?:issue|do) a reset)\b"#),
-                  normalized.contains("antigravity") || normalized.contains("gemini quota") || source == .geminiReset else { return nil }
-            stage = clause.matches(#"\b(?:will|going to) (?:issue a |do a )?reset\b"#) ? .announced : .rollout
+                return (.cardAnnouncement, .announced, banked)
+            }
+            if clause.matches(#"\b(?:online|activated|issued|landed|live|shipped|granted|added)\b|\bwe have\b"#) {
+                return (.cardAnnouncement, .rollout, banked)
+            }
+            return (hasSchedule || clause.matches(#"\blands?\b"#)) ? (.cardAnnouncement, .announced, banked) : nil
         }
-
-        let scope = audience(clause: clause, post: normalized, plans: plans, card: card)
-        // Use only time expressions tied to this reset. A second perk may have a separate expiry.
-        let scheduled = stage == .announced ? scheduledTime(clause, published: published, reported: delivery) : nil
-        let timing: String?
-        if clause.contains("after it's done") { timing = "更新完成后，时刻未公布" }
-        else if stage == .announced, let range = clause.range(of: #"\b(?:tomorrow|today|within |in (?:the next |\d)|after |by (?:eod|\d)|at \d).*"#, options: .regularExpression) {
-            timing = "原帖时间 " + String(clause[range].prefix(90)).trimmingCharacters(in: .whitespaces)
-        } else { timing = nil }
-        let signature = card ? clause.range(of: action, options: .regularExpression).map {
-            String(clause[$0.lowerBound...]).components(separatedBy: "(")[0]
-                .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
-        } : nil
-        return PublicCreditLead(source: source, sourceURL: origin.url, author: origin.author, publishedAt: published,
-            stage: stage, scope: scope, deliveryAt: scheduled, timing: timing, mirrorSignature: signature, legacyID: legacyID)
+        if agent == .claude, let card = claudeCard(in: [clause]) {
+            return (.cardAnnouncement, card.stage, #"\b(?:give|given|giving|grant|reset)\b"#)
+        }
+        guard !clause.matches(#"\b(?:every|each) (?:\d+ |five |few )?(?:hours?|days?|weeks?|months?)\b|\b(?:normally|regularly|automatically|routine)\b"#)
+        else { return nil }
+        if agent == .antigravity {
+            let action = #"\b(?:(?:will|going to) (?:issue a |do a )?reset|(?:we(?:'ve| have)? (?:just |also )?|we're (?:also )?)reset(?:ting)?|gone ahead and reset|resetting|reset everyone|rolled out quota resets)\b"#
+            guard clause.matches(action), post.matches(#"\b(?:quotas?|rate limits?)\b"#),
+                  !post.matches(#"\bgemini (?:cli|api)\b"#), clause.matches(#"\b(?:quotas?|rate limits?|(?:issue|do) a reset)\b"#),
+                  post.matches(#"\b(?:antigravity|agy|gemini quota)\b"#) || source == .geminiReset else { return nil }
+            return (.quotaReset, hasSchedule ? .announced : .rollout, action)
+        }
+        guard !clause.matches(#"\b(?:daily|weekly|monthly)\b"#) else { return nil }
+        let strong = #"\b(?:(?:global|full|everyone's|all users'?) (?:usage |quota |rate limit )?reset|reset(?:ting)? (?:everyone's )?(?:usage|limits|rate limits|quotas?)|(?:limits|usage) (?:have been|will be|are being) reset for (?:everyone|all))\b"#
+        guard clause.matches(strong),
+              hasSchedule || clause.matches(#"\b(?:for (?:everyone|all)|everyone's|all users|just|now|live|done|completed|resetting|reset (?:usage|limits|rate limits|quotas?)|have been|are being)\b"#)
+        else { return nil }
+        return (.quotaReset, hasSchedule ? .announced : .rollout, strong)
     }
 
     private static func claudeCard(in clauses: [String]) -> (clause: String, stage: PublicResetStage, scope: String?)? {
@@ -263,17 +372,13 @@ enum ResetPostParser {
         return (clause, stage, audience)
     }
 
-    private static func scheduledTime(_ clause: String, published: Date, reported: Date?) -> Date? {
-        if let match = clause.firstMatch(of: /\bin (\d{1,3}) (hours?|minutes?)\b/), let count = Int(match.1), count > 0 {
-            return published.addingTimeInterval(Double(count * (match.2.hasPrefix("hour") ? 3_600 : 60)))
+    private static func audience(clause: String, post: String, plans: [String], agent: Agent) -> String? {
+        let card = agent != .antigravity
+        let labels: [String] = switch agent {
+        case .claude: ["Free", "Pro", "Max", "Ultra", "Team", "Enterprise"]
+        case .antigravity: ["Free", "Plus", "Pro", "Ultra"]
+        default: ["Free", "Go", "Plus", "Pro", "Business", "Team", "Enterprise", "Edu"]
         }
-        guard clause.matches(#"\b(?:tomorrow|today)\b|\bat \d{1,2}"#),
-              !clause.matches(#"\b(?:within|before|until|by)\b"#), let reported, reported >= published else { return nil }
-        return reported
-    }
-
-    private static func audience(clause: String, post: String, plans: [String], card: Bool) -> String? {
-        let labels = card ? ["Free", "Go", "Plus", "Pro", "Business", "Team", "Enterprise", "Edu"] : ["Free", "Plus", "Pro", "Ultra"]
         if clause.matches(#"\b(?:except|excluding|only if|eligible|selected|some of|subset)\b"#) { return "适用条件见原帖" }
         if card, post.contains("to all the chatgpt business teams") { return "Business 团队" }
         let plan = "(?:" + labels.joined(separator: "|").lowercased() + #")\b"#
@@ -297,7 +402,7 @@ enum ResetPostParser {
         if !card {
             let models = clause.contains("all models") ? "所有模型" :
                 ["Gemini", "Argon"].filter { clause.matches("\\b\($0.lowercased())\\b") }.joined(separator: "、")
-            if !models.isEmpty { return (audience ?? "计划未说明") + " · " + models }
+            if !models.isEmpty { return audience.map { $0 + " · " + models } ?? models }
         }
         return audience
     }

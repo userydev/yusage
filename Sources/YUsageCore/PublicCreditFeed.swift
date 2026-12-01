@@ -3,9 +3,11 @@ import Foundation
 extension PublicResetSource {
     func decode(_ data: Data) throws -> [PublicCreditLead] {
         switch self {
+        case .curated:
+            return try CuratedResetFeed.validate(data).leads
         case .tibo, .claudeDevs, .varun:
             let payload = try JSONDecoder().decode(Timeline.self, from: data)
-            guard payload.code == 200, let id = fxTwitterAuthorID else { throw ProbeIssue.unavailable }
+            guard payload.code == 200, let id = fxTwitterAuthorID, let agent else { throw ProbeIssue.unavailable }
             let handle = pageURL.lastPathComponent.lowercased()
             return payload.results.items.compactMap { post in
                 guard post.type == "status", post.author?.id == id, post.author?.screen_name?.lowercased() == handle,

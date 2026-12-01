@@ -69,6 +69,6 @@ enum AppLocale {
     }
 
     func noteDate(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(foundation))
+        date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: foundation, timeZone: NSTimeZone.default))
     }
 }

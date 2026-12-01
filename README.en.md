@@ -74,11 +74,13 @@ open .build/YUsage.app
 
 A reset card can restore the quota it covers. The provider specifies which limit it applies to and when it expires. YUsage tracks three kinds of events.
 
-- **Release previews and announcements** come from public feeds and describe rollout timing or eligibility.
+- **Global resets, previews, and card announcements** come from public feeds and describe rollout timing or eligibility.
 - **Scheduled cards and personal arrivals** come from the signed-in account’s card data. Use an available card from the provider’s usage page.
 - **Quota window resets** are confirmed from account readings. Once the reset time passes, it stays pending until YUsage observes a new window and reset usage.
 
-In **Quota Overview → agent row → …**, configure **Quota Reset Alerts** and **Release and Arrival Alerts** separately. For Antigravity, the second setting is **Public Quota and Release Announcements**. YUsage polls an agent’s public feeds when release alerts and quota monitoring are both enabled. An unread release or arrival replaces the agent’s icon with a blinking red ticket when the agent is visible in the menu bar. The ticket stays steady with macOS **Reduce Motion** enabled. Opening the agent’s history restores its icon.
+YUsage reads reset news by default. Open **Messages** below **Quota Overview** to see upcoming resets, filter by agent or unread status, and check source health. A recent unread global reset replaces the visible agent’s icon with a red megaphone. Card news uses a red ticket. A red dot at the far right signals news for another agent. Reduce Motion keeps the marks steady.
+
+In **Quota Overview → agent row → …**, set **Periodic reset alerts** and **Public reset notifications** separately. Enable notifications in **Messages**. Selecting a notification opens the original post and marks it as read. An account event without a link opens that agent’s messages.
 
 ![Codex Reset Card History showing two available cards, the earliest expiration, a past announcement from Tibo via FxTwitter, and a sample personal arrival.](docs/screenshots/cards-en.png)
 
@@ -90,27 +92,26 @@ In **Quota Overview → agent row → …**, configure **Quota Reset Alerts** an
 | Claude Code | `cedar_ember.grants` from `api.anthropic.com/api/oauth/usage?cedar_ember=1` using the local Claude Code sign-in. On HTTP 400 or 403, YUsage retries the usage endpoint without the query parameter. | Available count, scheduled batches, and expiration times when the account exposes this data. An increase in available cards for the same account indicates an arrival. CLI `/usage`, the status line, and Desktop snapshots supply quota data. [Claude’s limit reset guide](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset) |
 | Antigravity | `/quota` and `/credits` from the signed-in Antigravity CLI. | `/quota` gives account quota and `/credits` gives the Google AI credit balance. The public feeds below cover one-off quota resets. |
 
-YUsage refreshes actively monitored quota and card inventory about every three minutes. It reads the Antigravity credit balance about every 15 minutes. The first inventory reading establishes a baseline, and calendar expiration markers use the dates returned by the account. Open an agent’s history for the reading time and source links. [Account response parsers](Sources/YUsageCore/ProviderDecoders.swift) · [Arrival and expiration logic](Sources/YUsageCore/CreditMonitoring.swift) · [Refresh logic](Sources/YUsage/AppStore.swift)
+YUsage refreshes actively monitored quota and card inventory about every three minutes. It reads the Antigravity credit balance about every 15 minutes. The first inventory reading establishes a baseline, and calendar expiration markers use the dates returned by the account. Open Messages for publication times and source links. [Account response parsers](Sources/YUsageCore/ProviderDecoders.swift) · [Arrival and expiration logic](Sources/YUsageCore/CreditMonitoring.swift) · [Refresh logic](Sources/YUsage/AppStore.swift)
 
-### Six public announcement sources
+### Four public sources and YUsage Curated
 
 | Agent | Original account or tracker | Feed YUsage reads | Source type | Typical interval |
 | --- | --- | --- | --- | --- |
 | Codex | [Tibo on X · @thsottiaux](https://x.com/thsottiaux) | [FxTwitter timeline](https://api.fxtwitter.com/2/profile/thsottiaux/statuses?count=20&with_replies=1) | Original account via a third-party relay | 10 minutes |
 | Codex | [Tibo’s Bluesky mirror bot](https://bsky.app/profile/thsottiaux-bot.eurosky.social) | [Bluesky public author feed](https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=thsottiaux-bot.eurosky.social&limit=50) | Automated mirror | 15 minutes |
-| Codex | [UsageBar · Tibo Watch](https://github.com/abdelrahmanmagdii/usage-tracker#tibo-watch) | [GitHub `data/resets.json`](https://raw.githubusercontent.com/abdelrahmanmagdii/usage-tracker/main/data/resets.json) | Third-party index, filtered to entries attributed to Tibo | 60 minutes |
 | Claude Code | [ClaudeDevs on X · @ClaudeDevs](https://x.com/ClaudeDevs) | [FxTwitter timeline](https://api.fxtwitter.com/2/profile/ClaudeDevs/statuses?count=20&with_replies=1) | Original account via a third-party relay | 10 minutes |
-| Antigravity | [Varun Mohan on X · @_mohansolo](https://x.com/_mohansolo) | [FxTwitter timeline](https://api.fxtwitter.com/2/profile/_mohansolo/statuses?count=20&with_replies=1) | Original account via a third-party relay, filtered to one-off quota resets | 10 minutes |
 | Antigravity | [GeminiReset](https://geminireset.com/methodology/) | [GeminiReset RSS](https://geminireset.com/feed.xml) | Third-party tracker, filtered to confirmed or promised resets that cite an original post | 10 minutes |
+| All agents | [YUsage Curated](https://github.com/userydev/yusage/tree/feed) | [resets.json](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json) | Maintainer announcements, corrections and withdrawals | 15 minutes |
 
 - YUsage requests the latest 20 posts including replies from FxTwitter and the latest 50 entries from Bluesky. GeminiReset’s RSS adds Antigravity posts from `@_mohansolo`, `@_anshulr`, or `@antigravity`. Public polling runs without agent account credentials. YUsage merges duplicate announcements and links to the original post when it can verify it. [Public feed configuration](Sources/YUsageCore/PublicResetPost.swift) · [Feed parsers](Sources/YUsageCore/PublicCreditFeed.swift)
 - YUsage checks for feeds due for a refresh about every five minutes. The table lists the usual minimum interval for each feed. Rate limits or upstream outages delay retries. [Polling and retries](Sources/YUsageCore/PublicResetPolling.swift)
-- Public posts normally enter history within 12 hours of publication. A preview with a known future rollout can also enter history within 14 days of rollout. History shows the publication time, eligibility, and original link when available. [Announcement timing rules](Sources/YUsageCore/PublicResetPost.swift) · [Announcement coverage research in Chinese](docs/research/2026-11-28-credit-announcements.md)
+- Reading public feeds contacts FxTwitter, Bluesky, GeminiReset, and GitHub without sending account information. Turn off **Read public reset messages** in the gear menu to stop these requests. Pausing an agent also pauses its sources and curated entries. [Curated feed format and address](docs/feed.md)
 
 <details>
 <summary>Add a release preview from a verified official announcement</summary>
 
-Put `credit-announcements.json` in `~/Library/Application Support/YUsage/`. Use ISO 8601 timestamps, a supported official HTTPS source, and an agent ID such as `codex`, `claude`, or `antigravity`. Future entries appear in the relevant agent’s history. This example shows the file format.
+Put `credit-announcements.json` in `~/Library/Application Support/YUsage/`. Use ISO 8601 timestamps, a supported official HTTPS source, and an agent ID such as `codex`, `claude`, or `antigravity`. Future entries appear in Messages under the relevant agent. This example shows the file format.
 
 ```json
 [
@@ -132,7 +133,7 @@ Put `credit-announcements.json` in `~/Library/Application Support/YUsage/`. Use 
 Quota snapshots, card history, alert settings, and the calendar index live in `~/Library/Application Support/YUsage/` by default. YUsage reads and aggregates token records locally. Account quota queries use the provider’s service or its signed-in CLI. Set `YUSAGE_DATA_DIR` to use a separate YUsage data directory.
 
 - **Check the personal quota source.** Run `.build/YUsage.app/Contents/MacOS/YUsage --probe` to see data sources, reading times, quota windows, and available card counts on your Mac.
-- **Check public feeds.** Run `swift run YUsage --probe-public-feeds` to see the result for each of the six feeds and its latest recognized post.
+- **Check public feeds.** Run `swift run YUsage --probe-public-feeds` to see the result for each of the five feeds and its latest recognized post.
 - **Integrate with a Claude Code status line.** Add `.build/YUsage.app/Contents/MacOS/YUsage --capture-claude-statusline` (using the absolute path) at the front of your existing status line pipeline. It saves the quota reading and passes the original stdin to the next command.
 - **Test and package.** `swift test` covers provider parsing, quota resets, and alert rules. The build script packages an ad-hoc signed app and uses the icon PNGs in the repository. Regenerating the PNGs requires Node.js and Playwright with Chromium. Use `node Artwork/make-icon.cjs --svg` to generate only the SVGs. [Icon generator](Artwork/make-icon.cjs)
 

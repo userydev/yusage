@@ -5,7 +5,7 @@ import YUsageCore
 struct QuotaPanel: View {
     @ObservedObject var store: UsageStore
     let openWorkspace: (WorkspaceRoute) -> Void
-    @State private var expanded: Agent?
+    var fixedNow: Date? = nil
     @Environment(\.colorScheme) private var appearance
 
     private let inset: CGFloat = 16
@@ -32,7 +32,7 @@ struct QuotaPanel: View {
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        overview(width: geometry.size.width, now: timeline.date)
+                        overview(width: geometry.size.width, now: fixedNow ?? timeline.date)
                     }
                     if store.notificationIssue || store.diskIssue {
                         Text(locale.text(store.notificationIssue ? "系统通知暂不可用" : "本机记录暂无法保存"))
@@ -77,15 +77,7 @@ struct QuotaPanel: View {
     }
 
     private var menuSettings: some View {
-        Menu {
-            MenuDisplaySettings(store: store)
-            Divider()
-            Button(locale.text("发送测试通知")) { Task { await store.sendTestNotification() } }
-            Button(locale.text("退出 YUsage")) { NSApp.terminate(nil) }
-        } label: { Image(systemName: "gearshape").frame(width: 26, height: 26) }
-        .pickerStyle(.menu)
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help(locale.text("显示与应用设置")).accessibilityLabel(locale.text("显示与应用设置"))
+        AppSettingsMenu(store: store)
     }
 
     private func modelGroupMenu(_ groups: [QuotaGroup], selected: QuotaGroup, agent: Agent) -> some View {
@@ -104,41 +96,40 @@ struct QuotaPanel: View {
     }
 
     private func balanceButton(_ agent: Agent, value: String) -> some View {
-        Button { toggleRecords(for: agent) } label: {
+        Button { openWorkspace(.messages(agent)) } label: {
             HStack(spacing: 4) {
                 Image(systemName: "ticket")
                 Text(value).lineLimit(1)
             }
             .font(.caption).foregroundStyle(.secondary)
         }
-        .buttonStyle(.plain).help(locale.text("查看%@", recordTitle(agent)))
-        .accessibilityLabel(locale.text("%@ %@，%@", agent.name, recordTitle(agent), value))
-    }
-
-    private func supportsRecords(_ agent: Agent, activity: [UsageNotice]) -> Bool {
-        [.codex, .claude, .antigravity].contains(agent) || store.credit.readings[agent] != nil || !activity.isEmpty
+        .buttonStyle(.plain)
+        .help(locale.text("查看 %@ 消息", agent.name) + (store.credit.readings[agent]?.earliestExpiry.map {
+            locale.text(" · 最早到期 %@", locale.noteDate($0))
+        } ?? ""))
     }
 
     @ViewBuilder
     private func agentUpdates(_ agent: Agent, activity: [UsageNotice], now: Date, ink: Color) -> some View {
-        let unread = activity.filter { store.credit.unread.contains($0.id) }
-        if let message = unread.first {
-            Button { showRecords(for: agent) } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "ticket.fill").foregroundStyle(ticketColor)
-                    Text(message.localizedTitle(in: locale, includesAgent: false)).fontWeight(.semibold)
-                    Spacer(minLength: 2)
-                    Text(unread.count > 1 ? locale.text("%lld 条未读", unread.count) : locale.text("查看记录"))
-                        .font(.caption).foregroundStyle(ticketColor)
-                    Image(systemName: "chevron.right").font(.caption2).foregroundStyle(ticketColor)
+        let available = activity.filter { $0.retraction == nil }
+        let unread = available.filter { store.credit.isUnread($0.id) }
+        if let message = unread.first ?? available.first(where: { $0.schedule(at: now) == .upcoming }) {
+            HStack(spacing: 6) {
+                Image(systemName: message.category == .quotaReset ? "megaphone.fill" : "ticket.fill")
+                    .foregroundStyle(unread.isEmpty ? Color.secondary : ticketColor)
+                (Text(message.localizedTitle(in: locale, includesAgent: false)).fontWeight(.semibold)
+                    + Text(" · " + message.summary(in: locale, at: now)).foregroundColor(.secondary))
+                Spacer(minLength: 2)
+                if message.sourceURL != nil {
+                    Button(locale.text("原帖 ↗")) { store.openNotice(message) }
                 }
-                .font(.system(size: 14)).padding(.horizontal, 8).padding(.vertical, 6)
-                .background(ticketColor.opacity(dark ? 0.15 : 0.075), in: RoundedRectangle(cornerRadius: 4))
-                .contentShape(Rectangle())
+                Button(unread.count > 1 ? locale.text("%lld 条未读 ›", unread.count) : locale.text("查看消息 ›")) {
+                    openWorkspace(.messages(agent))
+                }
             }
-            .buttonStyle(.plain).padding(.top, 4)
-            .help(message.localizedBody(in: locale))
-            .accessibilityLabel(locale.text("%@，查看 %@ 发放记录", message.localizedTitle(in: locale), agent.name))
+            .buttonStyle(.link).font(.callout).padding(8)
+            .background((unread.isEmpty ? Color.secondary : ticketColor).opacity(dark ? 0.16 : 0.08),
+                        in: RoundedRectangle(cornerRadius: 5))
         }
         if let reset = store.quota.lastResets?[agent], now.timeIntervalSince(reset.observedAt) < 43_200 {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -150,7 +141,6 @@ struct QuotaPanel: View {
             }
             .padding(.vertical, 5).accessibilityElement(children: .combine)
         }
-        if expanded == agent { records(agent, activity: activity, now: now) }
     }
 
     private func heatmap(_ tiles: [HeatTile], agent: Agent, period: QuotaPeriod, ink: Color, width: CGFloat) -> some View {
@@ -180,90 +170,19 @@ struct QuotaPanel: View {
                                         locale.text(period.bucketCaption), observed))
     }
 
-    private func agentMenu(_ agent: Agent, quota: Bool, cards: Bool) -> some View {
+    private func agentMenu(_ agent: Agent) -> some View {
         Menu {
-            if quota {
-                Toggle(isOn: Binding(get: { store.settings.resets.contains(agent) }, set: { enabled in
-                    store.setAlerts(enabled, kind: .reset, agent: agent)
-                })) { Label(locale.text("额度重置提醒"), systemImage: "bell") }
-            }
-            if cards {
-                Toggle(isOn: Binding(get: { store.settings.credits.contains(agent) }, set: { enabled in
-                    store.setAlerts(enabled, kind: .announcement, agent: agent)
-                })) { Label(locale.text(agent == .antigravity ? "公开额度与发放公告" : "发放和到账提醒"), systemImage: "bell.badge") }
-                Button(locale.text(expanded == agent ? "收起%@" : "查看%@", recordTitle(agent))) { toggleRecords(for: agent) }
-            }
+            Toggle(isOn: Binding(get: { store.settings.resets.contains(agent) }, set: { enabled in
+                store.setAlerts(enabled, kind: .reset, agent: agent)
+            })) { Label(locale.text("周期重置提醒"), systemImage: "bell") }
+            Toggle(isOn: Binding(get: { store.notificationAuthorization == .allowed && store.publicNotificationsEnabled(agent) }, set: { enabled in
+                store.setAlerts(enabled, kind: .announcement, agent: agent)
+            })) { Label(locale.text("公开重置消息通知"), systemImage: "bell.badge") }
+            Button(locale.text("查看 %@ 消息", agent.name)) { openWorkspace(.messages(agent)) }
             Button(locale.text("Agent 与登录…")) { openWorkspace(.account(agent)) }
         } label: { Image(systemName: "ellipsis").frame(width: 24, height: 20) }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help(locale.text("%@ 提醒与记录", agent.name)).accessibilityLabel(locale.text("%@ 提醒与记录", agent.name))
-    }
-
-    private func records(_ agent: Agent, activity: [UsageNotice], now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(recordTitle(agent)).fontWeight(.semibold)
-                Spacer()
-                Button(locale.text("收起记录")) { expanded = nil }.buttonStyle(.link)
-            }
-            if let reading = store.credit.readings[agent] {
-                let expiry = reading.earliestExpiry.map { locale.text(" · 最早到期 %@", PanelDate.dateAndTime($0)) } ?? ""
-                Text((creditValue(agent, now: now) ?? "") + " · " + PanelDate.dateAndTime(reading.capturedAt) + expiry)
-                    .foregroundStyle(.secondary)
-            }
-            if activity.isEmpty, store.settings.credits.contains(agent), let latest = store.latestPublicPosts[agent] {
-                Link(locale.text("最近公开公告 · %@", PanelDate.dateAndTime(latest.publishedAt)), destination: latest.sourceURL)
-            } else if activity.isEmpty {
-                Text(locale.text(agent == .antigravity ? "暂无公开额度或发放公告" : "暂无发放或到账记录"))
-                    .foregroundStyle(.secondary)
-            }
-            let sources = PublicResetSource.allCases.filter { $0.agent == agent }
-            if !sources.isEmpty {
-                ViewThatFits(in: .horizontal) {
-                    HStack { ForEach(sources, id: \.self) { Link(locale.text($0.label), destination: $0.pageURL) } }
-                    VStack(alignment: .leading) {
-                        ForEach(sources, id: \.self) { Link(locale.text($0.label), destination: $0.pageURL) }
-                    }
-                }
-                let failed = sources.filter { store.failedPublicSources.contains($0) }
-                if store.settings.credits.contains(agent), !failed.isEmpty {
-                    Text(locale.text("等待重试 · %@", locale.list(failed.map { locale.text($0.label) })))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            if agent == .claude {
-                Link(locale.text("Claude 官方重置卡说明"), destination: URL(string: "https://support.claude.com/en/articles/17007452-what-is-a-limit-reset")!)
-            }
-            ForEach(activity) { item in
-                Divider()
-                HStack(alignment: .firstTextBaseline) {
-                    Text(item.localizedTitle(in: locale, includesAgent: false)).fontWeight(.medium)
-                    Spacer()
-                    let time = PanelDate.stamp(item.publication?.publishedAt ?? item.observedAt, relativeTo: now)
-                    Text(item.publication == nil ? time : locale.text(item.sourceURL?.host == "bsky.app" ? "镜像 %@" : "发布 %@", time))
-                        .foregroundStyle(.secondary)
-                }
-                Text(item.localizedBody(in: locale)).foregroundStyle(.secondary)
-                if let url = item.sourceURL {
-                    Link(locale.text(item.publication != nil && url.host == "x.com" ? "查看 X 原帖" : "查看公告"), destination: url)
-                }
-            }
-        }
-        .font(.callout).padding(9).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.secondary.opacity(0.055), in: RoundedRectangle(cornerRadius: 5)).padding(.top, 4)
-    }
-
-    private func showRecords(for agent: Agent) {
-        expanded = agent
-        if store.credit.hasUnread(agent: agent) { store.markRead(agent) }
-    }
-
-    private func toggleRecords(for agent: Agent) {
-        if expanded == agent { expanded = nil } else { showRecords(for: agent) }
-    }
-
-    private func recordTitle(_ agent: Agent) -> String {
-        locale.text(agent == .antigravity ? "积分与发放记录" : "重置卡记录")
     }
 
     private func creditValue(_ agent: Agent, now: Date) -> String? {
@@ -341,13 +260,12 @@ private extension QuotaPanel {
     func overviewAgent(_ agent: Agent, columns: QuotaOverviewColumns, now: Date) -> some View {
         let reading = store.quota.readings[agent]
         let group = store.group(for: agent)
-        let activity = store.credit.activity.filter { $0.agent == agent }
+        let activity = store.credit.messages(at: now).filter { $0.agent == agent }
         let ink = Color(nsColor: agent.ink(dark: dark))
         let stale = reading?.isStale(at: now) == true
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .top, spacing: columns.gap) {
                 overviewIdentity(agent, reading: reading, group: group, ink: ink, now: now,
-                                 hasRecords: supportsRecords(agent, activity: activity),
                                  inlineActions: columns.agentWidth >= 156)
                     .frame(width: columns.agentWidth, alignment: .leading)
                     .padding(.top, 4)
@@ -420,8 +338,8 @@ private extension QuotaPanel {
     }
 
     func overviewIdentity(_ agent: Agent, reading: QuotaReading?, group: QuotaGroup?, ink: Color, now: Date,
-                          hasRecords: Bool, inlineActions: Bool) -> some View {
-        let actions = agentMenu(agent, quota: !agent.periods(in: group).isEmpty, cards: hasRecords)
+                          inlineActions: Bool) -> some View {
+        let actions = agentMenu(agent)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 AgentMark(agent: agent).foregroundStyle(ink)
@@ -535,5 +453,30 @@ enum PanelDate {
         value.locale = Locale(identifier: "en_US_POSIX")
         value.dateFormat = pattern
         return value
+    }
+}
+
+
+struct PublicFeedsToggle: View {
+    @ObservedObject var store: UsageStore
+    var body: some View {
+        Toggle(store.locale.text("读取公开重置消息"), isOn: Binding(get: { store.settings.readsPublicFeeds }, set: store.setPublicFeeds))
+    }
+}
+
+struct AppSettingsMenu: View {
+    @ObservedObject var store: UsageStore
+    private var locale: AppLocale { store.locale }
+    var body: some View {
+        Menu {
+            MenuDisplaySettings(store: store)
+            PublicFeedsToggle(store: store)
+            Divider()
+            Button(locale.text("发送测试通知")) { Task { await store.sendTestNotification() } }
+            Button(locale.text("退出 YUsage")) { NSApp.terminate(nil) }
+        } label: { Image(systemName: "gearshape").frame(width: 26, height: 26) }
+        .pickerStyle(.menu)
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(locale.text("显示与应用设置")).accessibilityLabel(locale.text("显示与应用设置"))
     }
 }

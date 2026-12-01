@@ -36,7 +36,7 @@ final class AppLanguageTests: XCTestCase {
                                  body: "比上次多 2 张，账户尚未返回完整明细", observedAt: .now,
                                  details: .inventoryIncrease(quantity: 2))
         let saved = try JSONDecoder().decode(UsageNotice.self, from: JSONEncoder().encode(notice))
-        XCTAssertEqual(saved.localizedTitle(in: .english), "Codex Reset Card Balance Increased")
+        XCTAssertEqual(saved.localizedTitle(in: .english), "Codex: Reset card balance increased")
         XCTAssertEqual(saved.localizedTitle(in: .simplifiedChinese, includesAgent: false), "可用重置卡增加")
         XCTAssertEqual(saved.localizedBody(in: .english), "Balance increased by 2 cards. Account details are pending.")
         XCTAssertEqual(saved.localizedBody(in: .simplifiedChinese), notice.body)
@@ -63,8 +63,8 @@ final class AppLanguageTests: XCTestCase {
         }
 
         XCTAssertEqual(try notice(timing: "使用截止 Dec 1 at 12pm PT").localizedBody(in: .english),
-                       "@ClaudeDevs (FxTwitter) · Max · Use by Dec 1 at 12pm PT")
+                       "@ClaudeDevs · X · Max · Use by Dec 1 at 12pm PT")
         XCTAssertEqual(try notice(timing: nil).localizedBody(in: .english),
-                       "@ClaudeDevs (FxTwitter) · Max · Check your account for available cards")
+                       "@ClaudeDevs · X · Max · Check your account inventory for card arrivals")
     }
 }

@@ -71,7 +71,7 @@ struct AgentMark: View {
 struct MenuGlyph: Sendable {
     let agent: Agent
     let group: QuotaGroup?
-    let creditMessage: Bool
+    let newsMark: NewsMark?
     let notice: UsageNotice?
 
     var periods: [QuotaPeriod] {
@@ -86,8 +86,17 @@ struct MenuGlyph: Sendable {
 @MainActor
 enum MenuGlyphImage {
     static func make(_ glyphs: [MenuGlyph], palette style: MenuPalette, shape: PixelShape, frame: MenuFrameShape,
-                     now: Date, dark: Bool, motion: Bool, resetOpacity: Double = 1) -> NSImage {
-        let width = glyphs.isEmpty ? 22 : glyphs.reduce(0) { $0 + $1.width } + CGFloat((glyphs.count - 1) * 5)
+                     now: Date, dark: Bool, motion: Bool, resetOpacity: Double = 1, hiddenArrival: Date? = nil) -> NSImage {
+        let glyphWidth = glyphs.isEmpty ? 22 : glyphs.reduce(0) { $0 + $1.width } + CGFloat((glyphs.count - 1) * 5)
+        let dotX = hiddenArrival.map { _ -> CGFloat in
+            guard let last = glyphs.last, let period = last.periods.last else { return 18 + 2 }
+            let window = last.group?.windows[period]
+            let progress = quotaProgress(window, frame: frame)?.copy(strokingWithWidth: 3, lineCap: .butt,
+                                                                    lineJoin: .miter, miterLimit: 10)
+            let rimEdge = quotaBounds.maxX + 0.5
+            return glyphWidth - 24 + max(rimEdge, progress?.boundingBoxOfPath.maxX ?? rimEdge) + 2
+        }
+        let width = dotX.map { $0 + 6 } ?? glyphWidth
         let monochrome = NSColor(white: dark ? 1 : 0, alpha: 1).cgColor
         let drawing = glyphs.map { glyph in
             let palette = style == .black ? [monochrome] : glyph.agent.menuInks(dark: dark).map(\.cgColor)
@@ -109,9 +118,17 @@ enum MenuGlyphImage {
                 }
                 context.fillPath(using: .evenOdd)
             }
+            if let hiddenArrival, let dotX {
+                let age = now.timeIntervalSince(hiddenArrival)
+                let offset = motion && (0..<15).contains(age) ? -2.5 * pow(sin(.pi * age / 1.2), 2) : 0
+                context.setFillColor(alertColor(dark: dark, alpha: 1))
+                context.fillEllipse(in: CGRect(x: dotX, y: 8 + offset, width: 6, height: 6))
+            }
             for (glyph, mask, ink, palette) in drawing {
                 let fade = motion && glyph.notice?.kind == .reset ? resetOpacity : 1
-                if glyph.creditMessage {
+                if glyph.newsMark == .horn {
+                    drawHorn(context, dark: dark, alpha: ticketAlpha)
+                } else if glyph.newsMark == .ticket {
                     drawTicket(context, dark: dark, alpha: ticketAlpha)
                 } else if let mask {
                     context.saveGState()
@@ -134,16 +151,25 @@ enum MenuGlyphImage {
             context.restoreGState()
             return true
         }
-        image.isTemplate = glyphs.isEmpty || (style == .black && !glyphs.contains(where: \.creditMessage))
+        image.isTemplate = hiddenArrival == nil && (glyphs.isEmpty || (style == .black && glyphs.allSatisfy { $0.newsMark == nil }))
         return image
+    }
+
+    private nonisolated static let quotaBounds = CGRect(x: 1.5, y: 1.5, width: 19, height: 19)
+
+    private nonisolated static func quotaRim(_ frame: MenuFrameShape) -> CGPath {
+        frame == .square ? CGPath(rect: quotaBounds, transform: nil) : CGPath(ellipseIn: quotaBounds, transform: nil)
+    }
+
+    private nonisolated static func quotaProgress(_ window: QuotaWindow?, frame: MenuFrameShape) -> CGPath? {
+        guard let remaining = window?.remaining, remaining > 0 else { return nil }
+        return remaining >= 100 ? quotaRim(frame) : perimeter(remaining / 100, in: quotaBounds, frame: frame)
     }
 
     private nonisolated static func drawQuota(
         _ context: CGContext, window: QuotaWindow?, period: QuotaPeriod, shape: PixelShape, frame: MenuFrameShape,
         palette: [CGColor], now: Date, opacity: Double
     ) {
-        let bounds = CGRect(x: 1.5, y: 1.5, width: 19, height: 19)
-        let rim = frame == .square ? CGPath(rect: bounds, transform: nil) : CGPath(ellipseIn: bounds, transform: nil)
         let remaining = window?.resetAt.map { max(0, $0.timeIntervalSince(now)) } ?? 0
         let capacity = period == .fiveHours ? 5 : 7
         let seconds: Double = switch period {
@@ -153,10 +179,8 @@ enum MenuGlyphImage {
         }
         let solid = min(capacity, Int(ceil(remaining / seconds)))
         let hollow = capacity - solid
-        let remainingQuota = (window?.remaining ?? 0) / 100
-        stroke(context, path: rim, width: 1, palette: palette, alpha: window == nil ? 0.24 : 0.44)
-        if remainingQuota > 0 {
-            let progress = remainingQuota >= 1 ? rim : perimeter(remainingQuota, in: bounds, frame: frame)
+        stroke(context, path: quotaRim(frame), width: 1, palette: palette, alpha: window == nil ? 0.24 : 0.44)
+        if let progress = quotaProgress(window, frame: frame) {
             stroke(context, path: progress, width: 3, palette: palette, alpha: opacity)
         }
         for i in 0..<hollow {
@@ -235,9 +259,32 @@ enum MenuGlyphImage {
         context.restoreGState()
     }
 
+    private nonisolated static func alertColor(dark: Bool, alpha: CGFloat) -> CGColor {
+        CGColor(srgbRed: dark ? 1 : 0.86, green: dark ? 0.30 : 0.06, blue: dark ? 0.32 : 0.12, alpha: alpha)
+    }
+
+    private nonisolated static func drawHorn(_ context: CGContext, dark: Bool, alpha: CGFloat) {
+        context.saveGState()
+        context.setStrokeColor(alertColor(dark: dark, alpha: alpha))
+        context.setLineWidth(1.4)
+        context.setLineJoin(.round)
+        context.setLineCap(.round)
+        context.beginPath()
+        context.addLines(between: [CGPoint(x: 0.7, y: 9.5), CGPoint(x: 4, y: 9.5),
+                                   CGPoint(x: 10.8, y: 6.7), CGPoint(x: 10.8, y: 14.7),
+                                   CGPoint(x: 4, y: 12), CGPoint(x: 0.7, y: 12)])
+        context.closePath()
+        context.addLines(between: [CGPoint(x: 3.5, y: 12), CGPoint(x: 4.5, y: 15.3),
+                                   CGPoint(x: 6.5, y: 15.3), CGPoint(x: 5.8, y: 12.8)])
+        context.move(to: CGPoint(x: 13.3, y: 9))
+        context.addQuadCurve(to: CGPoint(x: 13.3, y: 12.3), control: CGPoint(x: 15.2, y: 10.65))
+        context.strokePath()
+        context.restoreGState()
+    }
+
     private nonisolated static func drawTicket(_ context: CGContext, dark: Bool, alpha: CGFloat) {
         context.saveGState()
-        let color = CGColor(srgbRed: dark ? 1 : 0.86, green: dark ? 0.30 : 0.06, blue: dark ? 0.32 : 0.12, alpha: alpha)
+        let color = alertColor(dark: dark, alpha: alpha)
         let points = [CGPoint(x: 0, y: 6), CGPoint(x: 15, y: 6), CGPoint(x: 15, y: 9.5), CGPoint(x: 13, y: 9.5),
                       CGPoint(x: 13, y: 12.5), CGPoint(x: 15, y: 12.5), CGPoint(x: 15, y: 16), CGPoint(x: 0, y: 16),
                       CGPoint(x: 0, y: 12.5), CGPoint(x: 2, y: 12.5), CGPoint(x: 2, y: 9.5), CGPoint(x: 0, y: 9.5)]
