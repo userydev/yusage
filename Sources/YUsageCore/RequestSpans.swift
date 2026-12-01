@@ -25,7 +25,7 @@ extension SQL {
             WITH bands AS (
                 SELECT *,CAST(stamp/900 AS INT) quarter,
                   (context>=50000)+(context>=100000)+(context>100000)+(context>=200000)+(context>200000)
-                    +(context>=400000)+(context>400000)+(context>=600000) band
+                    +(context>=400000)+(context>400000)+(context>=600000)+(context>\(RequestContext.maximum)) band
                 FROM requests WHERE file_id=?
             ), boundaries AS (
                 SELECT *,model IS NOT lag(model) OVER w OR quarter IS NOT lag(quarter) OVER w

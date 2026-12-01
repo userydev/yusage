@@ -96,6 +96,9 @@ final class UsageAnalysisTests: XCTestCase {
         let detail = try XCTUnwrap(s.detail)
         XCTAssertTrue(detail.points.contains { $0.compaction })
         XCTAssertTrue(detail.points.contains { $0.cacheRebuild })
+        XCTAssertEqual(detail.points.filter(\.compaction).count, first.compactions)
+        XCTAssertEqual(detail.points.filter(\.cacheRebuild).count, first.cacheRebuilds)
+        XCTAssertFalse(detail.points.contains { $0.compaction && $0.cacheRebuild })
     }
 
     func testActiveTimeSortingAndElapsedDayAnnotation() {
@@ -151,6 +154,20 @@ final class UsageAnalysisTests: XCTestCase {
         r.query.previous = nil
         XCTAssertEqual(comparison(), "")
     }
+    func testExclusivePercentagesAndReadableChartScales() {
+        XCTAssertEqual(AnalysisFormat.integerShares([46.5, 12, 5.75, 35.75]), [46, 12, 6, 36])
+        XCTAssertEqual(AnalysisFormat.integerShares([1, 1, 1]), [34, 33, 33])
+        XCTAssertEqual(AnalysisFormat.integerShares([0, 0]), [0, 0])
+        for peak in [1, 200_000, 970_000, 2_000_000] {
+            let ticks = ContextCurve.ticks(peak: peak, height: 189)
+            XCTAssertLessThanOrEqual(ticks.count, 5)
+            XCTAssertEqual(ticks.first, 0)
+            XCTAssertGreaterThanOrEqual(ticks.last ?? 0, peak)
+        }
+        XCTAssertEqual(UsageTokenFormat.compact(875_000_000, locale: .simplifiedChinese, fractionDigits: 1, rounding: .toNearestOrAwayFromZero), "8.8亿")
+        XCTAssertEqual(UsageTokenFormat.compact(1_996_000_000, locale: .simplifiedChinese, fractionDigits: 1, rounding: .toNearestOrAwayFromZero), "20亿")
+    }
+
     func testNumberDurationAndLegacyThreshold() throws {
         XCTAssertEqual(AnalysisFormat.percent(1, 4_000), "<1%")
         XCTAssertEqual(AnalysisFormat.percent(0, 4_000), "0%")

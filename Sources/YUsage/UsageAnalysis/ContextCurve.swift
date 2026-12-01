@@ -8,8 +8,21 @@ struct ContextCurve: View {
     let ink: Color, hot: Color, rebuild: Color
     let locale: AppLocale
     let small: Bool
+    var peak: Int = 0
+
+    static func ticks(peak: Int, height: CGFloat) -> [Int] {
+        let intervals = max(1, min(4, Int(height / 36)))
+        let target = max(1, Double(peak) / Double(intervals))
+        let power = pow(10, floor(log10(target)))
+        let multiplier = [1.0, 2, 2.5, 5, 10].first { $0 * power >= target } ?? 10
+        let step = max(1, Int(ceil(multiplier * power)))
+        let top = max(step, ((peak + step - 1) / step) * step)
+        return Array(stride(from: 0, through: top, by: step))
+    }
+
     var body: some View {
-        let maxY = small ? 1_000_000 : max(threshold, points.map(\.context).max() ?? threshold)
+        let ticks = Self.ticks(peak: max(peak, threshold, points.map(\.context).max() ?? 0), height: 130)
+        let maxY = small ? 1_000_000 : ticks.last!
         let top = Double(threshold) / Double(maxY)
         let area = LinearGradient(stops: [
             .init(color: ink.opacity(0.15), location: 0),
@@ -34,7 +47,7 @@ struct ContextCurve: View {
             }.chartYScale(domain: 0...maxY).chartXScale(domain: first...max(first + 1,last))
             .chartYAxis {
                 if !small {
-                    AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
+                    AxisMarks(position: .trailing, values: ticks) { v in
                         AxisGridLine(); AxisValueLabel { if let n = v.as(Int.self) { Text(UsageTokenFormat.compact(Int64(n), locale: locale)).font(.system(size: 9)) } }
                     }
                 }
@@ -44,6 +57,13 @@ struct ContextCurve: View {
                     GeometryReader { geo in
                         if let frame = proxy.plotFrame {
                             let rect = geo[frame]
+                            HStack {
+                                Text(locale.text("第 %lld 次请求", first))
+                                Spacer()
+                                Text(locale.text("第 %lld 次", last))
+                            }.font(.system(size: 9)).foregroundStyle(.secondary)
+                                .frame(width: rect.width, alignment: .leading)
+                                .offset(x: rect.minX, y: rect.maxY + 8)
                             ForEach(points.filter(\.compaction), id: \.index) { point in
                                 if let pos = proxy.position(for: (x: point.index, y: point.context)) {
                                     let x = rect.minX + pos.x, y = rect.minY + pos.y
@@ -59,13 +79,7 @@ struct ContextCurve: View {
                     }.allowsHitTesting(false)
                 }
             }
-            if !small {
-                HStack {
-                    Text(locale.text("第 %lld 次请求", first))
-                    Spacer()
-                    Text(locale.text("第 %lld 次", last))
-                }.font(.system(size: 9)).foregroundStyle(.secondary)
-            }
+            .padding(.bottom, small ? 0 : 22)
         }.accessibilityLabel(locale.text("上下文变化"))
     }
 }

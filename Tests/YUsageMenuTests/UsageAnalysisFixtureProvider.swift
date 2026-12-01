@@ -67,9 +67,12 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
                 s.resumeCommand = (agent == .claude ? "claude --resume " : "codex resume ") + s.id
             }
             s.amount.tokens = Int64(s.averageContext * Double(s.requests))
+            // Grok reports one aggregated usage record per turn.
+            if agent == .grok { s.amount.tokens = Int64(s.requests) * 22_000 }
             s.amount.pricedTokens = agent == .cursor ? 0 : s.amount.tokens
             s.amount.cost = Double(s.amount.pricedTokens) * [0.27, 0.71, 0.51, 0, 0.82][index] / 1e6
             let long = Double(s.contextSketch.filter { $0 > query.longContextThreshold }.reduce(0, +)) / Double(sum)
+            if agent != .grok { s.overThreshold = s.amount.scaled(long) }
             let rebuild = min(0.45, Double(s.cacheRebuilds) * 1.34 / (Double(s.requests) * 0.12 + Double(s.cacheRebuilds) * 1.34))
             let shares: [Double] = s.kind == .subagent ? [0, 1, 0] : [long * (1 - rebuild), 0, rebuild]
             var rest = s.amount
@@ -81,6 +84,15 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
                 rest.cost -= part.cost
             }
             s.byCause[.normal] = rest
+            if agent == .grok {
+                s.byCause = [.normal: s.amount]
+                s.contextSketch = []
+                s.peakContext = 0
+                s.averageContext = 0
+                s.firstOverThreshold = nil
+                s.cacheRebuilds = 0
+                s.compactions = 0
+            } else { s.contextRequests = s.requests }
             return s
         }
     }
@@ -116,7 +128,8 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
                     r.sessions.append(s)
                     r.totals.amount += s.amount
                     r.totals.requests += s.requests
-                    weightedContext += Double(s.requests) * s.averageContext
+                    r.totals.contextRequests += s.contextRequests
+                    weightedContext += Double(s.contextRequests) * s.averageContext
                     if s.kind != .subagent && s.peakContext > q.longContextThreshold { r.totals.longContextSessions += 1 }
                     b.byAgent[agent, default: UsageAmount()] += s.amount
                     b.sessions += 1
@@ -127,7 +140,9 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
                     let sum = Double(s.contextSketch.reduce(0, +))
                     for context in s.contextSketch {
                         let bin = cuts.lastIndex(where: { $0 <= context }) ?? 0
-                        r.contextBins[bin].amount += s.amount.scaled(Double(context) / sum)
+                        let part = s.amount.scaled(Double(context) / sum)
+                        r.contextBins[bin].amount += part
+                        if context > q.longContextThreshold { r.totals.overThreshold += part }
                     }
                     r.rhythm[weekday][c.component(.hour, from: s.start)] += s.amount
                     var a = agents[agent] ?? UsageAgentShare()
@@ -153,7 +168,7 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
             day = c.date(byAdding: .day, value: 1, to: day)!
         }
         r.totals.sessions = r.sessions.count
-        r.totals.averageContext = weightedContext / Double(max(1, r.totals.requests))
+        r.totals.averageContext = weightedContext / Double(max(1, r.totals.contextRequests))
         let total = r.totals.amount
         r.totals.tokenTypes.cacheRead = total.scaled(0.971, cost: 0.75)
         r.totals.tokenTypes.output = total.scaled(0.005, cost: 0.12)
@@ -166,7 +181,8 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
         r.buckets = buckets.values.sorted { $0.start < $1.start }.map { bucket in
             var b = bucket
             let rows = groups[b.start] ?? []
-            b.averageContext = rows.reduce(0) { $0 + $1.averageContext * Double($1.requests) } / Double(max(1, rows.reduce(0) { $0 + $1.requests }))
+            b.contextRequests = rows.reduce(0) { $0 + $1.contextRequests }
+            b.averageContext = rows.reduce(0) { $0 + $1.averageContext * Double($1.contextRequests) } / Double(max(1, b.contextRequests))
             return b
         }
         r.agents = agents.values.sorted { $0.agent.rawValue < $1.agent.rawValue }
@@ -191,17 +207,31 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
         guard let s = latest[id] else { return nil }
         var detail = UsageSessionDetail()
         detail.summary = s
+        guard s.contextRequests > 0 else { return detail }
         for i in 0..<s.requests {
             let position = Double(i) / Double(s.requests - 1) * 47
             let j = Int(position), f = position - Double(j)
             var p = UsageSessionDetail.Point()
             p.index = i + 1
             p.date = s.start.addingTimeInterval(s.end.timeIntervalSince(s.start) * position / 47)
-            p.context = Int(Double(s.contextSketch[j]) * (1-f) + Double(s.contextSketch[min(47, j+1)]) * f)
-            p.cacheRebuild = i > 0 && i * (s.cacheRebuilds + 1) / s.requests != (i - 1) * (s.cacheRebuilds + 1) / s.requests
-            p.compaction = i > 0 && i * (s.compactions + 1) / s.requests != (i - 1) * (s.compactions + 1) / s.requests
+            let before = s.contextSketch[j], after = s.contextSketch[min(47, j + 1)]
+            // Compaction happens between two requests, without interpolated requests on the drop.
+            p.context = after * 5 < before * 3 ? before : Int(Double(before) * (1 - f) + Double(after) * f)
+            p.compaction = detail.points.last.map { p.context * 5 < $0.context * 3 } ?? false
             detail.points.append(p)
         }
+        let drops = detail.points.indices.filter { detail.points[$0].compaction }
+        let margin = max(1, s.requests / 40)
+        let candidates = detail.points.indices.dropFirst().filter { index in
+            drops.allSatisfy { abs($0 - index) > margin }
+        }
+        let rebuilds = min(s.cacheRebuilds, candidates.count)
+        for i in 0..<rebuilds {
+            let index = candidates[(2 * i + 1) * candidates.count / (2 * rebuilds)]
+            detail.points[index].cacheRebuild = true
+        }
+        detail.summary.compactions = drops.count
+        detail.summary.cacheRebuilds = rebuilds
         detail.summary.firstOverThreshold = detail.points.first(where: { $0.context > threshold })?.index
         // The demo has no installed client logs. Materialize only the opened synthetic session.
         try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)

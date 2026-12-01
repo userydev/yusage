@@ -5,12 +5,12 @@ public enum UsageInsights {
         let total = report.totals.amount.value(metric)
         var cards: [UsageInsight] = []
         if total > 0 {
-            let long = report.causes[.longContext] ?? UsageAmount()
+            let long = report.totals.overThreshold
             let share = long.value(metric) / total
             if share >= 0.15 {
-                let sessions = report.sessions.filter { ($0.byCause[.longContext]?.tokens ?? 0) > 0 }
+                let sessions = report.sessions.filter { ($0.byCause[.longContext]?.value(metric) ?? 0) > 0 }
                 cards.append(.init(kind: .longContext(share: share, amount: long, sessions: sessions.count), weight: long.value(metric)))
-            } else {
+            } else if report.totals.contextRequests > 0 {
                 cards.append(.init(kind: .contextUnderControl(share: share), weight: 0))
             }
             let sub = report.causes[.subagent] ?? UsageAmount()

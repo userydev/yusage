@@ -64,6 +64,7 @@ struct UsageDashboard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     note(locale.text("等价 API 费用按各模型的公开 API 标价折算（价格表随版本更新），反映各家额度消耗的相对轻重，不是实际账单；没有公开标价的模型不计入。"))
                     note(locale.text("消耗原因按每次请求归类：先看是不是子代理，再看是不是缓存重建（缓存过期或换模型后整段重新写入），再看上下文是否超过 %@（在设置里可选 10 万、20 万或 40 万），其余算常规。子代理目前只识别 Claude Code；各家日志记录缓存的方式不同，没有缓存记录的按未缓存输入算。", limit))
+                    note(locale.text("Grok 按轮次记录，不计入上下文统计。"))
                 }
             } else { note(locale.text("正在读取本机记录…")) }
         }
@@ -126,6 +127,14 @@ struct UsageDashboard: View {
     func context(_ value: Double) -> String {
         let step = value >= 100_000 ? 10_000.0 : value >= 10_000 ? 1_000.0 : 1.0
         return UsageTokenFormat.compact(Int64((value / step).rounded() * step), locale: locale)
+    }
+    func sessionContext(_ session: UsageSessionSummary, _ value: Double) -> String {
+        session.contextRequests > 0 ? context(value) : "—"
+    }
+    func causeShares(_ amounts: [UsageCause: UsageAmount]) -> [UsageCause: Int] {
+        let keys = UsageCause.allCases
+        let shares = AnalysisFormat.integerShares(keys.map { amounts[$0]?.value(metric) ?? 0 })
+        return Dictionary(uniqueKeysWithValues: zip(keys, shares))
     }
     func amount(_ value: Double, as m: UsageMetric? = nil) -> String { AnalysisFormat.amount(value, metric: m ?? metric, locale: locale) }
     func pct(_ part: Double, _ total: Double = 1) -> String { AnalysisFormat.percent(part, total) }

@@ -300,8 +300,8 @@
 "压缩 %lld 次" = "Compactions: %lld";
 "反映各家额度消耗的相对轻重，不是实际账单" = "Relative quota consumption at API prices, not an actual bill";
 "发现与建议" = "Findings and suggestions";
-"发请求时上下文已超过 %@" = "Context already exceeded %@ at request time";
-"只含有项目目录的会话，同一仓库的工作树合在一起" = "Sessions with project directories. Worktrees of the same repository are combined.";
+"上下文超过 %@，不含子代理和缓存重建" = "Context above %@, excluding subagents and cache rebuilds";
+"同仓库的工作树合并，缺少目录的会话归入「未关联项目」" = "Worktrees of the same repository are combined. Sessions without a directory appear under Unassigned.";
 "只有 %@ 的费用来自上下文超过 %@ 的请求。" = "Only %@ of cost came from requests with more than %@ context.";
 "只有 %@ 的 Token 来自上下文超过 %@ 的请求。" = "Only %@ of tokens came from requests with more than %@ context.";
 "只有 %lld 天数据，先按小时看" = "%lld days of data, grouped by hour";
@@ -459,3 +459,8 @@
 "%lld 次请求没有分项明细，按未缓存输入算" = "Requests without a breakdown are counted as uncached input (%lld).";
 "实际用时 %@" = "Active for %@";
 "未记录模型" = "Model not recorded";
+"Grok 按轮次记录，不计入上下文统计。" = "Grok records usage per turn and is excluded from context statistics.";
+"没有可用的单次请求上下文记录。" = "No per-request context measurements are available.";
+"图中显示有上下文记录且费用最高的 400 个会话" = "Showing the 400 highest-cost sessions with context records.";
+"图中显示有上下文记录且 Token 最多的 400 个会话" = "Showing the 400 highest-token sessions with context records.";
+"约%@" = "≈%@";

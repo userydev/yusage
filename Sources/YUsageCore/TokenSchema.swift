@@ -5,13 +5,20 @@ extension Optional where Wrapped == String {
     var sql: SQLValue { map(SQLValue.text) ?? .null }
 }
 
+enum RequestContext {
+    static let maximum = 2_000_000
+    static func eligible(agent: Agent, size: Int) -> Bool { agent != .grok && size <= maximum }
+}
+
 extension SQL {
+    static let tokenSchemaVersion = 6
+
     func prepareTokenSchema() throws {
         try run("BEGIN IMMEDIATE")
         do {
             var version = 0
             try run("PRAGMA user_version") { version = Int(sqlite3_column_int($0, 0)) }
-            if version != 5 {
+            if version != 5 && version != Self.tokenSchemaVersion {
                 for table in ["sample_details", "token_sample_details", "token_turn_models", "requests", "samples",
                               "sources", "thread_titles", "title_checkpoint", "request_spans", "indexed_agents"] {
                     try run("DROP TABLE IF EXISTS \(table)")
@@ -44,7 +51,6 @@ extension SQL {
                 try run("CREATE TABLE title_checkpoint(path TEXT PRIMARY KEY,inode INTEGER,size INTEGER,modified REAL,offset INTEGER,tail TEXT)")
                 try run("CREATE TABLE indexed_agents(agent TEXT PRIMARY KEY) WITHOUT ROWID")
                 try createSpanTable()
-                try run("PRAGMA user_version=5")
             } else if try needsSessionBackfill() {
                 try run("ALTER TABLE sources ADD COLUMN active_duration REAL NOT NULL DEFAULT 0")
                 var projects = TokenProjects()
@@ -60,6 +66,13 @@ extension SQL {
                     try updateActiveDuration(file)
                 }
             }
+            if version == 5 {
+                // Reclassify stored requests and spans even when the original logs have gone away.
+                var files: [Int64] = []
+                try run("SELECT DISTINCT file_id FROM requests") { files.append(sqlite3_column_int64($0, 0)) }
+                for file in files { try classifyRequests(file) }
+            }
+            if version != Self.tokenSchemaVersion { try run("PRAGMA user_version=\(Self.tokenSchemaVersion)") }
             try run("CREATE TEMP TABLE IF NOT EXISTS changed_keys(key TEXT PRIMARY KEY) WITHOUT ROWID")
             try run("COMMIT")
         } catch { try? run("ROLLBACK"); throw error }
@@ -96,14 +109,24 @@ extension SQL {
             SELECT agent,key,file_id,stamp,tokens,model,input,read,write,output,detailed,input+read+write,0 FROM ranked WHERE rank=1
             """, arg)
         try collectOwners()
-        for file in affected {
-            let f: [SQLValue] = [.integer(file)]
-            try run("""
-                UPDATE requests SET rebuild=(context>30000 AND input+write>context/2
-                    AND key<>(SELECT key FROM requests WHERE file_id=? ORDER BY stamp,key LIMIT 1))
-                WHERE file_id=?
-                """, f + f)
-            try rebuildSpans(file)
-        }
+        for file in affected { try classifyRequests(file) }
+    }
+
+    private func classifyRequests(_ file: Int64) throws {
+        // A drop is observed on the first request after compaction. Compare adjacent
+        // requests in the whole session before applying any date or model filter.
+        try run("""
+            WITH ordered AS MATERIALIZED (
+                SELECT agent,key,context,lag(context) OVER (ORDER BY stamp,key) AS prior,
+                       input+write AS fresh
+                FROM requests WHERE file_id=?1
+            )
+            UPDATE requests AS r SET rebuild=(
+                o.agent<>'grok' AND o.context BETWEEN 30001 AND \(RequestContext.maximum)
+                AND o.fresh>o.context/2 AND o.prior IS NOT NULL
+                AND (o.prior>\(RequestContext.maximum) OR o.context*5>=o.prior*3))
+            FROM ordered AS o WHERE r.agent=o.agent AND r.key=o.key
+            """, [.integer(file)])
+        try rebuildSpans(file)
     }
 }

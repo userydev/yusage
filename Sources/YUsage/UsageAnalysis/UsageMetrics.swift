@@ -13,6 +13,20 @@ enum AnalysisFormat {
         if share > 0 && share < 0.5 { return "<1%" }
         return String(Int(share.rounded())) + "%"
     }
+    /// Largest remainders receive the remaining percentage points. Ties keep display order.
+    static func integerShares(_ values: [Double]) -> [Int] {
+        let total = values.reduce(0, +)
+        guard total > 0 else { return Array(repeating: 0, count: values.count) }
+        let exact = values.map { 100 * $0 / total }
+        var shares = exact.map { Int($0.rounded(.down)) }
+        let order = shares.indices.sorted {
+            let a = exact[$0] - Double(shares[$0]), b = exact[$1] - Double(shares[$1])
+            return a == b ? $0 < $1 : a > b
+        }
+        for index in order.prefix(100 - shares.reduce(0, +)) { shares[index] += 1 }
+        return shares
+    }
+
     static func precisePercent(_ value: Double, _ total: Double, locale: AppLocale) -> String {
         let share = total > 0 ? 100 * value / total : 0
         return share.formatted(.number.precision(.fractionLength(1)).locale(locale.foundation)) + "%"
@@ -58,12 +72,13 @@ extension UsageDashboard {
         let keys = ["等价 API 费用", "Token", "会话", "平均上下文"]
         let t = r.totals, p = r.previousTotals
         let values = [t.amount.cost, Double(t.amount.tokens), Double(t.sessions), t.averageContext]
-        let prior = [p?.amount.cost, p.map { Double($0.amount.tokens) }, p.map { Double($0.sessions) }, p?.averageContext]
+        let prior = [p?.amount.cost, p.map { Double($0.amount.tokens) }, p.map { Double($0.sessions) }, p.flatMap { $0.contextRequests > 0 ? $0.averageContext : nil }]
         let unpriced = t.amount.tokens > 0 && t.amount.cost == 0
-        let formatted = [unpriced ? locale.text("无标价") : "≈ " + amount(values[0], as: .cost), amount(values[1], as: .tokens), r.indexing.isEmpty ? t.sessions.formatted() : locale.text("统计中"), t.averageContext > 0 ? context(t.averageContext) : "—"]
+        let formatted = [unpriced ? locale.text("无标价") : "≈ " + amount(values[0], as: .cost), amount(values[1], as: .tokens), r.indexing.isEmpty ? t.sessions.formatted() : locale.text("统计中"), t.contextRequests > 0 ? context(t.averageContext) : "—"]
+        let longSessions = analysis.sessionCount(for: .longContext)
         let explanations = [t.amount.tokens == 0 ? locale.text("暂无可计价用量") : locale.text("已计价 %@ 的用量", pct(Double(t.amount.pricedTokens), Double(t.amount.tokens))),
                             t.amount.tokens == 0 ? locale.text("缓存读取 —") : locale.text("缓存读取占 %@", AnalysisFormat.precisePercent(Double(t.tokenTypes.cacheRead.tokens), Double(t.amount.tokens), locale: locale)),
-                            t.longContextSessions > 0 ? locale.text("%lld 个上下文超过 %@", t.longContextSessions, limit) : locale.text("没有超过 %@ 的会话", limit),
+                            longSessions > 0 ? locale.text("%lld 个上下文超过 %@", longSessions, limit) : locale.text("没有超过 %@ 的会话", limit),
                             locale.text("每次请求平均带的上下文")]
         let tokenHelp = AnalysisFormat.tokenHelp(explanations[1], missingDetails: t.requestsWithoutDetails, locale: locale)
         let cols = narrow ? 2 : 4
@@ -80,14 +95,16 @@ extension UsageDashboard {
                                 }
                             }
                             Text(formatted[i]).font(.system(size: 22, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.72)
-                            note(i == 0 && unpriced ? locale.text("所选模型没有公开标价") : AnalysisFormat.comparison(r, current: values[i], prior: prior[i], cost: i == 0, label: locale.text(analysis.period.comparison), locale: locale))
-                            if i == 2 && t.longContextSessions > 0 { link(explanations[i]) { jump(.longContext) } }
+                            note(i == 3 && t.contextRequests == 0 ? "" : i == 0 && unpriced ? locale.text("所选模型没有公开标价") : AnalysisFormat.comparison(r, current: values[i], prior: prior[i], cost: i == 0, label: locale.text(analysis.period.comparison), locale: locale))
+                            if i == 2 && longSessions > 0 { link(explanations[i]) { jump(.longContext) } }
                             else { note(explanations[i]) }
                             Chart(Array(r.buckets.enumerated()), id: \.offset) { idx, b in
                                 let sum = b.byAgent.values.reduce(UsageAmount(), +)
                                 let v = [sum.cost, Double(sum.tokens), Double(b.sessions), b.averageContext][i]
-                                AreaMark(x: .value("x", idx), y: .value("y", v)).foregroundStyle(Color.accentColor.opacity(0.12))
-                                LineMark(x: .value("x", idx), y: .value("y", v)).lineStyle(.init(lineWidth: 1.25)).foregroundStyle(Color.accentColor)
+                                if i != 3 || b.contextRequests > 0 {
+                                    AreaMark(x: .value("x", idx), y: .value("y", v)).foregroundStyle(Color.accentColor.opacity(0.12))
+                                    LineMark(x: .value("x", idx), y: .value("y", v)).lineStyle(.init(lineWidth: 1.25)).foregroundStyle(Color.accentColor)
+                                }
                             }.chartXAxis(.hidden).chartYAxis(.hidden).frame(height: 26).accessibilityLabel(locale.text(keys[i]))
                         }
                         .padding(.leading, col == 0 ? 0 : 12).padding(.trailing, col == cols-1 ? 0 : 12)
@@ -107,12 +124,13 @@ extension UsageDashboard {
             else if r.totals.amount.tokens == 0 { note(locale.text("这段时间没有用量。")) }
             else {
                 let cards = analysis.insights
+                let shares = causeShares(r.causes)
                 let cols = pageWidth < 540 ? 1 : 2
                 ForEach(0..<((cards.count + cols - 1) / cols), id: \.self) { row in
                     HStack(alignment: .top, spacing: 8) {
                         ForEach(0..<cols, id: \.self) { col in
                             let i = row * cols + col
-                            if i < cards.count { card(cards[i]).frame(width: (width - CGFloat(cols-1)*8)/CGFloat(cols), alignment: .leading) }
+                            if i < cards.count { card(cards[i], shares: shares).frame(width: (width - CGFloat(cols-1)*8)/CGFloat(cols), alignment: .leading) }
                         }
                     }.fixedSize(horizontal: false, vertical: true)
                 }
@@ -120,7 +138,7 @@ extension UsageDashboard {
             }
         }
     }
-    private func card(_ insight: UsageInsight) -> some View {
+    private func card(_ insight: UsageInsight, shares: [UsageCause: Int]) -> some View {
         let title: String, body: String, foot: String, action: String, icon: String, ink: Color
         let perform: () -> Void
         func estimate(_ a: UsageAmount) -> String { locale.text(metric == .cost ? "折算约 %@" : "%@ Token", amount(a.value(metric))) }
@@ -134,21 +152,21 @@ extension UsageDashboard {
             title = locale.text("上下文控制得不错")
             body = locale.text(metric == .cost ? "只有 %@ 的费用来自上下文超过 %@ 的请求。" : "只有 %@ 的 Token 来自上下文超过 %@ 的请求。", pct(share), limit)
             foot = ""; action = ""; perform = {}; icon = "checkmark.circle"; ink = .green
-        case let .subagents(share, a, _, median, short):
-            title = locale.text("子代理占 %@", pct(share))
+        case let .subagents(_, a, _, median, short):
+            title = locale.text("子代理占 %@", "\(shares[.subagent, default: 0])%")
             body = locale.text("每个子代理开局就要读约 %@ 上下文（本机中位数）。几次请求就结束的小活不值得单开；主会话已经很长时，交给子代理反而更省。", context(Double(median)))
             foot = short > 0 ? locale.text("其中 %lld 个不到 15 次请求就结束", short) : estimate(a)
             action = locale.text("看 %lld 个子代理 ›", analysis.sessionCount(for: .subagent)); perform = { jump(.subagent) }
             icon = "arrow.triangle.branch"; ink = shade(.subagent)
-        case let .cacheRebuilds(n, share, a, _):
-            title = locale.text(metric == .cost ? "缓存重建 %lld 次，占费用 %@" : "缓存重建 %lld 次，占 Token %@", n, pct(share))
+        case let .cacheRebuilds(n, _, a, _):
+            title = locale.text(metric == .cost ? "缓存重建 %lld 次，占费用 %@" : "缓存重建 %lld 次，占 Token %@", n, "\(shares[.cacheRebuild, default: 0])%")
             body = locale.text("停下一阵再接着用（Claude Code 默认 5 分钟），缓存就过期了，整段上下文要重新写入；中途换模型也一样。要离开较久，先把进度写下来，回来开新会话。")
             foot = estimate(a); action = locale.text("看 %lld 个会话 ›", analysis.sessionCount(for: .cacheRebuild)); perform = { jump(.cacheRebuild) }
             icon = "arrow.clockwise"; ink = shade(.cacheRebuild)
         case let .longestSession(s):
             let active = duration(s.activeDuration)
             title = locale.text("用时最长的会话：累计 %@", active)
-            body = locale.text("「%@」从 %@ 开始，累计用了 %@（不算停下超过 30 分钟的时间），%lld 次请求，平均上下文 %@。换了任务就开新会话，上下文从头算。", sessionTitle(s), stamp(s.start), active, s.requests, context(s.averageContext))
+            body = locale.text("「%@」从 %@ 开始，累计用了 %@（不算停下超过 30 分钟的时间），%lld 次请求，平均上下文 %@。换了任务就开新会话，上下文从头算。", sessionTitle(s), stamp(s.start), active, s.requests, sessionContext(s, s.averageContext))
             foot = estimate(s.amount); action = locale.text("打开这个会话 ›")
             perform = { analysis.openSession(s.id); scroll(.row(s.id)) }; icon = "clock"; ink = .accentColor
         case let .quotaTight(agent, period, n, hits, wait, spare, peak):

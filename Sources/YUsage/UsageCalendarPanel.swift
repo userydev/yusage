@@ -218,9 +218,16 @@ struct UsageCalendarPanel: View {
                 .foregroundStyle(current ? Color.primary : .secondary)
                 .lineLimit(1).minimumScaleFactor(0.75)
             if total > 0 {
-                Text(UsageTokenFormat.compact(total, locale: locale, fractionDigits: narrow ? 0 : 2))
+                Group {
+                    if narrow {
+                        ViewThatFits(in: .horizontal) {
+                            Text(UsageTokenFormat.compact(total, locale: locale, fractionDigits: 1, rounding: .toNearestOrAwayFromZero)).fixedSize()
+                            Text(locale.text("约%@", UsageTokenFormat.compact(total, locale: locale, fractionDigits: 0, rounding: .toNearestOrAwayFromZero)))
+                        }
+                    } else { Text(UsageTokenFormat.compact(total, locale: locale)) }
+                }
                     .font(.system(size: 9)).foregroundStyle(.secondary).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(narrow ? 1 : 0.72)
+                    .lineLimit(1).minimumScaleFactor(narrow ? 0.9 : 0.72)
                     .accessibilityLabel(UsageTokenFormat.full(total, locale: locale))
                     .usageHoverHelp(UsageTokenFormat.full(total, locale: locale))
             }
@@ -380,26 +387,25 @@ struct UsageCalendarPanel: View {
         // The ledger returns chronological events. Keep the order of first appearance.
         var seen = Set<ResetGroup>()
         let groups = events.resets.map(ResetGroup.init).filter { seen.insert($0).inserted }
-        let eventWidth: CGFloat = events.resets.count > 2 ? 194 : 150
-        let eventColumns = compact && groups.count > 1 ? max(1, Int((cardWidth + 16) / 202)) : 1
+        let wideEvents = events.resets.count + events.expirations.count > 2
+        let columns = wideEvents ? max(1, Int((cardWidth + 12) / 172)) : 1
+        let itemWidth = wideEvents ? (cardWidth - CGFloat(columns - 1) * 12) / CGFloat(columns) : nil
+        let eventLayout = wideEvents ? AnyLayout(AnalysisFlow(spacing: 12)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+        let resetHeading = Text(locale.text("额度重置")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        let expiryHeading = Text(locale.text("重置卡到期")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
         let eventList = VStack(alignment: .leading, spacing: 5) {
-            if !events.resets.isEmpty {
-                Text(locale.text("额度重置")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
-                    ForEach(0..<((groups.count + eventColumns - 1) / eventColumns), id: \.self) { row in
-                        GridRow {
-                            ForEach(0..<eventColumns, id: \.self) { column in
-                                let i = row * eventColumns + column
-                                if groups.indices.contains(i) {
-                                    resetDetails(groups[i], records: resets[groups[i]] ?? [])
-                                }
-                            }
-                        }
-                    }
+            if wideEvents {
+                HStack {
+                    if !groups.isEmpty { resetHeading }
+                    if !events.expirations.isEmpty { expiryHeading }
                 }
             }
-            if !events.expirations.isEmpty {
-                Text(locale.text("重置卡到期")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            eventLayout {
+                if !wideEvents && !groups.isEmpty { resetHeading }
+                ForEach(groups, id: \.self) { group in
+                    resetDetails(group, records: resets[group] ?? []).frame(width: itemWidth, alignment: .leading)
+                }
+                if !wideEvents && !events.expirations.isEmpty { expiryHeading }
                 ForEach(events.expirations, id: \.self) { expiry in
                     HStack(alignment: .top, spacing: 6) {
                         expiryMark.font(.system(size: 12)).frame(width: 14, height: 14).accessibilityHidden(true)
@@ -410,7 +416,7 @@ struct UsageCalendarPanel: View {
                             let status = expiry.time <= now ? "原定到期 %@" : expiry.scheduled ? "计划到期 %@" : "到期 %@"
                             Text(locale.text(status, time)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                         }
-                    }
+                    }.frame(width: itemWidth, alignment: .leading)
                 }
             }
         }
@@ -444,12 +450,15 @@ struct UsageCalendarPanel: View {
             }
         }
         let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
-        return layout {
-            summary.frame(width: compact ? nil : 150, alignment: .leading)
-            let agentWidth = compact ? cardWidth : cardWidth - 168 - (hasEvents ? eventWidth + 18 : 0)
-            let columns = max(1, min(sorted.count, Int((agentWidth + 18) / 168)))
-            agentList(columns).frame(maxWidth: .infinity, alignment: .leading)
-            if hasEvents { eventList.frame(width: compact ? nil : eventWidth, alignment: .leading) }
+        return VStack(alignment: .leading, spacing: 12) {
+            layout {
+                summary.frame(width: compact ? nil : 150, alignment: .leading)
+                let agentWidth = compact ? cardWidth : cardWidth - 168 - (hasEvents && !wideEvents ? 168 : 0)
+                let columns = max(1, min(sorted.count, Int((agentWidth + 18) / 168)))
+                agentList(columns).frame(maxWidth: .infinity, alignment: .leading)
+                if hasEvents && !wideEvents { eventList.frame(width: compact ? nil : 150, alignment: .leading) }
+            }
+            if wideEvents { eventList.frame(maxWidth: .infinity, alignment: .leading) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 

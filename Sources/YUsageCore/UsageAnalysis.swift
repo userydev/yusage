@@ -71,8 +71,12 @@ public struct UsageTotals: Hashable, Sendable {
     public var tokenTypes = UsageTokenTypes()
     public var sessions = 0
     public var requests = 0
-    /// Mean context per request (uncached input + cache read + cache write), weighted by request.
+    /// Number of requests with an individual, measurable context.
+    public var contextRequests = 0
+    /// Mean input context, weighted only by eligible requests.
     public var averageContext: Double = 0
+    /// Amount from every eligible request strictly above the query threshold, regardless of cause.
+    public var overThreshold = UsageAmount()
     /// main/script sessions whose peak context exceeded the threshold.
     public var longContextSessions = 0
     public var activeDays = 0
@@ -85,6 +89,8 @@ public struct UsageBucket: Hashable, Sendable {
     public var byAgent: [Agent: UsageAmount] = [:]
     public var byCause: [UsageCause: UsageAmount] = [:]
     public var sessions = 0
+    /// Number of requests with an individual, measurable context.
+    public var contextRequests = 0
     public var averageContext: Double = 0
     public init() {}
 }
@@ -145,9 +151,11 @@ public struct UsageSessionSummary: Identifiable, Hashable, Sendable {
     /// Whole-session sum of consecutive request gaps of at most 30 minutes, in seconds.
     public var activeDuration: TimeInterval = 0
     public var requests = 0
+    public var contextRequests = 0
     public var averageContext: Double = 0
     public var peakContext = 0
     public var amount = UsageAmount()
+    public var overThreshold = UsageAmount()
     public var byCause: [UsageCause: UsageAmount] = [:]
     public var cacheRebuilds = 0
     /// Context dropped by more than 40 % between consecutive requests.

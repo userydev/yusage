@@ -109,9 +109,76 @@ final class UsageAnalysisTests: XCTestCase {
         }
         try await checkSummary()
         let db = try SQL(home.appending(path: "index/daily-tokens.sqlite"), write: true)
+        try db.run("PRAGMA user_version=5")
         try db.run("ALTER TABLE sources DROP COLUMN active_duration")
         try db.run("UPDATE sources SET project='stale-alias' WHERE path=?", [.text(file.path)])
         try await checkSummary()
+    }
+
+    func testCompactionAndContextEligibilitySurviveMigrationAndRangeFilters() async throws {
+        let home = try folder()
+        let file = home.appending(path: ".claude/projects/test/session.jsonl")
+        // Fresh input would qualify as a rebuild unless the same request follows compaction.
+        let contexts = [500_000, 200_000, 120_000, 2_000_001, 200_001, 2_000_000, 1_500_000]
+        let rows = contexts.enumerated().map { i, size in
+            let input = (i == 4 || i == 5) ? 1 : size
+            return #"{"type":"assistant","timestamp":"2024-05-06T00:00:0\#(i)Z","message":{"id":"r\#(i)","usage":{"input_tokens":\#(input),"cache_read_input_tokens":\#(size-input),"output_tokens":1}}}"#
+        }
+        try write(rows.joined(separator: "\n"), to: file)
+        let index = DailyTokenIndex(directory: home.appending(path: "index"), home: home, environment: [:])
+        let service = UsageAnalysisService(index: index, files: UsageFiles(directory: home))
+        _ = try await index.refresh { _ in }
+        var q = query()
+        q.longContextThreshold = 200_000
+        let r = try await service.analysis(q)
+        let s = try XCTUnwrap(r.sessions.first)
+        let valid = contexts.filter { $0 <= 2_000_000 }
+        XCTAssertEqual(r.totals.amount.tokens, Int64(contexts.reduce(0,+) + contexts.count))
+        XCTAssertEqual(s.contextRequests, valid.count)
+        XCTAssertEqual(s.peakContext, 2_000_000)
+        XCTAssertEqual(r.totals.averageContext, Double(valid.reduce(0,+)) / Double(valid.count))
+        XCTAssertEqual(s.averageContext, r.totals.averageContext)
+        XCTAssertEqual(r.buckets.first { $0.sessions > 0 }?.averageContext, s.averageContext)
+        XCTAssertEqual(r.contextBins.map(\.amount.tokens).reduce(0,+), Int64(valid.reduce(0,+) + valid.count))
+        XCTAssertEqual(r.causes[.normal]?.tokens, 200_001 + 2_000_002)
+        XCTAssertEqual(r.causes[.cacheRebuild]?.tokens, 120_001 + 1_500_001)
+        XCTAssertEqual(r.totals.overThreshold.tokens, 500_001 + 200_002 + 2_000_001 + 1_500_001)
+        XCTAssertEqual(s.overThreshold, r.totals.overThreshold)
+        let detail = try await service.sessionDetail(id: s.id, threshold: q.longContextThreshold)
+        XCTAssertEqual(detail?.points.map(\.index), [1, 2, 3, 5, 6, 7])
+        XCTAssertEqual(detail?.points.filter(\.compaction).map(\.index), [2])
+        XCTAssertEqual(detail?.points.filter(\.cacheRebuild).map(\.index), [3, 7])
+
+        // A v5 database may have marked the drop as a rebuild. Querying only the
+        // lower request still uses its predecessor outside the displayed interval.
+        let db = try SQL(home.appending(path: "index/daily-tokens.sqlite"), write: true)
+        try db.run("UPDATE requests SET rebuild=1 WHERE context=200000")
+        try db.run("PRAGMA user_version=5")
+        q.interval = DateInterval(start: day(6).addingTimeInterval(1), duration: 1)
+        let slice = try await service.analysis(q)
+        XCTAssertEqual(slice.totals.requests, 1)
+        XCTAssertEqual(slice.causes[.normal]?.tokens, 200_001)
+        XCTAssertNil(slice.causes[.cacheRebuild])
+    }
+
+    func testGrokTurnTotalsCountAsUsageWithoutContextOrHealthyContextAdvice() async throws {
+        let (index, service) = try setup(try folder())
+        _ = try await index.refresh { _ in }
+        var q = query()
+        q.agent = .grok
+        let r = try await service.analysis(q)
+        let s = try XCTUnwrap(r.sessions.first)
+        XCTAssertGreaterThan(s.requests, 0)
+        XCTAssertEqual(r.causes, [.normal: r.totals.amount])
+        XCTAssertEqual(r.totals.contextRequests, 0)
+        XCTAssertEqual(s.contextRequests, 0)
+        XCTAssertEqual(s.peakContext, 0)
+        XCTAssertNil(s.openingContext)
+        XCTAssertTrue(r.contextBins.allSatisfy { $0.amount.tokens == 0 })
+        XCTAssertEqual(r.totals.overThreshold.tokens, 0)
+        let detail = try await service.sessionDetail(id: s.id, threshold: 1)
+        XCTAssertEqual(detail?.points.count, 0)
+        XCTAssertTrue(UsageInsights.make(report: r, metric: .tokens, cycles: [], now: day(9)).isEmpty)
     }
 
     func testLogsMetadataDedupAmountsAndDetails() async throws {
@@ -330,7 +397,7 @@ final class UsageAnalysisTests: XCTestCase {
             }
             try db.run("PRAGMA user_version=\(version)")
             _ = try await index.refresh { _ in }
-            try db.run("PRAGMA user_version") { XCTAssertEqual(sqlite3_column_int($0,0), 5) }
+            try db.run("PRAGMA user_version") { XCTAssertEqual(Int(sqlite3_column_int($0,0)), SQL.tokenSchemaVersion) }
             try db.run("SELECT count(*) FROM sqlite_master WHERE name IN ('token_sample_details','token_turn_models')") {
                 XCTAssertEqual(sqlite3_column_int($0,0), 0)
             }

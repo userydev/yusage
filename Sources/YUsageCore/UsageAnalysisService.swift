@@ -78,7 +78,7 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
             detail.summary = summary
             var previous: Int?
             let important = period.importantPoints
-            let normal = summary.requests - important
+            let normal = summary.contextRequests - important
             let keepImportant = min(400, important)
             let keepNormal = min(400 - keepImportant, normal)
             var rowIndex = 0, eventIndex = 0, ordinaryIndex = 0
@@ -86,6 +86,7 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
             try db.run("SELECT stamp,context,rebuild FROM requests WHERE file_id=? ORDER BY stamp,key", [.integer(file)]) {
                 rowIndex += 1
                 let context = $0.int(1), rebuild = $0.int(2) != 0
+                guard RequestContext.eligible(agent: summary.agent, size: context) else { previous = nil; return }
                 let compaction = previous.map { compacts($0, context) } ?? false
                 previous = context
                 if rebuild || compaction {
@@ -122,12 +123,13 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
         try db.run("BEGIN")
         var version: Int32 = 0
         try db.run("PRAGMA user_version") { version = sqlite3_column_int($0, 0) }
-        if version == 5, try db.needsSessionBackfill() {
+        if version == 5 {
             try db.run("COMMIT")
             try SQL(url, write: true).prepareTokenSchema()
             try db.run("BEGIN")
+            version = Int32(SQL.tokenSchemaVersion)
         }
-        let result = try body(version == 5 ? db : nil)
+        let result = try body(version == SQL.tokenSchemaVersion ? db : nil)
         try db.run("COMMIT")
         return result
     }
@@ -165,15 +167,17 @@ private struct SessionAccumulator {
     var contexts: [Int] = []
     var models: [String: Int64] = [:]
     var importantPoints = 0
+    var previousContext: Int?
     var sum: Int64 = 0
     var bucket = -1
 
-    mutating func append(context: Int, threshold: Int, rebuild: Bool) {
-        let compaction = contexts.last.map { compacts($0, context) } ?? false
+    mutating func append(context: Int, index: Int, threshold: Int, rebuild: Bool) {
+        let compaction = previousContext.map { compacts($0, context) } ?? false
         if compaction { row.compactions += 1 }
         if compaction || rebuild { importantPoints += 1 }
+        previousContext = context
         contexts.append(context)
-        if context > threshold && row.firstOverThreshold == nil { row.firstOverThreshold = contexts.count }
+        if context > threshold && row.firstOverThreshold == nil { row.firstOverThreshold = index }
     }
 }
 
@@ -199,7 +203,6 @@ private struct AnalysisPeriod {
     private var activeDays: Set<Date> = []
     private var bucketAt: [Date: Int] = [:]
     private var slots: [Int64: HourSlot] = [:]
-    private var bucketRequests: [Int]
     private var contextSum: Int64 = 0
     private var prices: [String: ModelPrice] = [:]
     private var unknown: Set<String> = []
@@ -219,7 +222,6 @@ private struct AnalysisPeriod {
             bin.upper = i + 1 < limits.count ? limits[i + 1] : nil
             return bin
         }
-        bucketRequests = []
         if !detail {
             var day = query.calendar.startOfDay(for: range.start)
             if query.unit == .week {
@@ -231,7 +233,6 @@ private struct AnalysisPeriod {
                 bucket.start = day
                 bucketAt[day] = buckets.count
                 buckets.append(bucket)
-                bucketRequests.append(0)
                 guard let next = query.calendar.date(byAdding: .day, value: query.unit == .week ? 7 : 1, to: day), next > day else { break }
                 day = next
             }
@@ -278,7 +279,7 @@ private struct AnalysisPeriod {
                 s.parentSessionID = r.optionalText(9)
                 s.workingDirectory = r.optionalText(11)
                 s.subagentsSpawned = r.int(12)
-                s.openingContext = sqlite3_column_type(r, 13) == SQLITE_NULL ? nil : r.int(13)
+                s.openingContext = sqlite3_column_type(r, 13) != SQLITE_NULL && RequestContext.eligible(agent: agent, size: r.int(13)) ? r.int(13) : nil
                 s.logURL = URL(fileURLWithPath: s.id)
                 sources[sqlite3_column_int64(r, 0)] = (s, r.optionalText(10))
             }
@@ -306,8 +307,8 @@ private struct AnalysisPeriod {
             }
         finish(comparison: comparison)
         totals.activeDays = activeDays.count
-        if totals.requests > 0 { totals.averageContext = Double(contextSum) / Double(totals.requests) }
-        for i in buckets.indices where bucketRequests[i] > 0 { buckets[i].averageContext /= Double(bucketRequests[i]) }
+        if totals.contextRequests > 0 { totals.averageContext = Double(contextSum) / Double(totals.contextRequests) }
+        for i in buckets.indices where buckets[i].contextRequests > 0 { buckets[i].averageContext /= Double(buckets[i].contextRequests) }
         for (name, paths) in trees { projects[name]?.worktrees = paths.count }
     }
 
@@ -317,7 +318,7 @@ private struct AnalysisPeriod {
         if current.row.kind != .subagent && current.row.peakContext > query.longContextThreshold { totals.longContextSessions += 1 }
         if !comparison {
             current.row.contextSketch = sampleEvenly(current.contexts, limit: 48)
-            current.row.averageContext = Double(current.sum) / Double(current.row.requests)
+            current.row.averageContext = Double(current.sum) / Double(max(1, current.row.contextRequests))
             let dominant = current.models.max { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }?.key
             current.row.model = dominant == "" ? nil : dominant
             sessions.append(current.row)
@@ -374,29 +375,38 @@ private struct AnalysisPeriod {
         }
         guard a && m && p else { return }
         let n = r.int(5), minContext = r.int(10), peak = r.int(11)
-        let rebuild = r.int(4) != 0
+        let eligible = RequestContext.eligible(agent: agent, size: peak)
+        let rebuild = eligible && r.int(4) != 0
         let cause: UsageCause
-        if current.row.kind == .subagent { cause = .subagent }
+        if !eligible { cause = .normal }
+        else if current.row.kind == .subagent { cause = .subagent }
         else if rebuild { cause = .cacheRebuild }
         else if minContext > query.longContextThreshold { cause = .longContext }
         else { cause = .normal }
         let context = sum.tokens - output.tokens
         current.row.requests += n
-        current.row.peakContext = max(current.row.peakContext, peak)
+        if eligible {
+            current.row.contextRequests += n
+            current.row.peakContext = max(current.row.peakContext, peak)
+        } else {
+            current.previousContext = nil
+        }
         if !comparison {
-            current.sum += context
+            if eligible { current.sum += context }
+            if eligible && minContext > query.longContextThreshold { current.row.overThreshold += sum }
             current.row.amount += sum
             current.row.byCause[cause, default: UsageAmount()] += sum
             if rebuild { current.row.cacheRebuilds += n }
             current.models[model, default: 0] += sum.tokens
-            if n == 1 { current.append(context: minContext, threshold: query.longContextThreshold, rebuild: rebuild) }
-            else if let chars = sqlite3_column_text(r, 12) {
+            var index = current.row.requests - n + 1
+            if eligible && n == 1 { current.append(context: minContext, index: index, threshold: query.longContextThreshold, rebuild: rebuild) }
+            else if eligible, let chars = sqlite3_column_text(r, 12) {
                 var value = 0
                 for byte in UnsafeBufferPointer(start: chars, count: Int(sqlite3_column_bytes(r, 12))) {
-                    if byte == 44 { current.append(context: value, threshold: query.longContextThreshold, rebuild: rebuild); value = 0 }
+                    if byte == 44 { current.append(context: value, index: index, threshold: query.longContextThreshold, rebuild: rebuild); index += 1; value = 0 }
                     else { value = value * 10 + Int(byte - 48) }
                 }
-                current.append(context: value, threshold: query.longContextThreshold, rebuild: rebuild)
+                current.append(context: value, index: index, threshold: query.longContextThreshold, rebuild: rebuild)
             }
         }
         guard !detail else { return }
@@ -409,16 +419,22 @@ private struct AnalysisPeriod {
         totals.tokenTypes.cacheWrite += write
         totals.tokenTypes.output += output
         if r.int(3) == 0 { totals.requestsWithoutDetails += n; totals.amountWithoutDetails += sum }
-        contextSum += context
+        if eligible {
+            totals.contextRequests += n
+            contextSum += context
+            buckets[time.bucket].averageContext += Double(context)
+            buckets[time.bucket].contextRequests += n
+            if minContext > query.longContextThreshold { totals.overThreshold += sum }
+        }
         buckets[time.bucket].byAgent[agent, default: UsageAmount()] += sum
         buckets[time.bucket].byCause[cause, default: UsageAmount()] += sum
-        buckets[time.bucket].averageContext += Double(context)
-        bucketRequests[time.bucket] += n
         if time.bucket != current.bucket { buckets[time.bucket].sessions += 1; current.bucket = time.bucket }
         if !comparison {
             causes[cause, default: UsageAmount()] += sum
-            let bin = bins.lastIndex { $0.lower <= minContext } ?? 0
-            bins[bin].amount += sum
+            if eligible {
+                let bin = bins.lastIndex { $0.lower <= minContext } ?? 0
+                bins[bin].amount += sum
+            }
             rhythm[time.weekday][time.hour] += sum
         }
     }

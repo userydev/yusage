@@ -46,10 +46,11 @@ extension UsageDashboard {
     func causes(_ r: UsageAnalysisReport) -> some View {
         let totals = UsageCause.allCases.map { r.causes[$0]?.value(metric) ?? 0 }
         let sum = totals.reduce(0, +), selected = analysis.cause
+        let shares = causeShares(r.causes)
         let slices = zip(UsageCause.allCases, totals).compactMap { c, v -> RingSlice? in
             guard v > 0 else { return nil }
             return RingSlice(id: c.rawValue, value: v, color: shade(c).opacity(selected == nil || selected == c ? 1 : 0.22),
-                             hint: causeName(c) + " · " + amount(v) + " · " + pct(v, sum), select: { analysis.toggleCause(c) })
+                             hint: causeName(c) + " · " + amount(v) + " · " + "\(shares[c, default: 0])%", select: { analysis.toggleCause(c) })
         }
         let size: CGFloat = columnWidth < 330 ? 86 : 118
         return VStack(alignment: .leading, spacing: 10) {
@@ -72,7 +73,7 @@ extension UsageDashboard {
                     ZStack {
                         AnalysisRing(slices: slices, inner: 0.69, outer: 1, label: locale.text("消耗原因占比"))
                         VStack(spacing: 1) {
-                            Text(selected.map { pct(r.causes[$0]?.value(metric) ?? 0, sum) } ?? amount(sum)).font(.system(size: 15, weight: .semibold))
+                            Text(selected.map { "\(shares[$0, default: 0])%" } ?? amount(sum)).font(.system(size: 15, weight: .semibold))
                             note(selected.map(causeName) ?? locale.text("合计"))
                         }.frame(width: size * 0.65).allowsHitTesting(false)
                     }.frame(width: size, height: size)
@@ -86,7 +87,7 @@ extension UsageDashboard {
                                         Text(causeName(c)).fontWeight(.semibold)
                                         Spacer(minLength: 2)
                                         Text(amount(v))
-                                        note(pct(v, sum))
+                                        note("\(shares[c, default: 0])%")
                                     }.font(.system(size: 11))
                                     note(definition(c)).padding(.leading, 12)
                                 }.contentShape(Rectangle())
@@ -100,7 +101,7 @@ extension UsageDashboard {
     func swatch(_ color: Color) -> some View { RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8) }
     func definition(_ c: UsageCause) -> String {
         switch c {
-        case .longContext: locale.text("发请求时上下文已超过 %@", limit)
+        case .longContext: locale.text("上下文超过 %@，不含子代理和缓存重建", limit)
         case .subagent: locale.text("子代理的请求，开局就带着一段上下文")
         case .cacheRebuild: locale.text("缓存过期或换模型后整段重新写入")
         case .normal: locale.text("其余请求，含模型输出")
@@ -110,9 +111,10 @@ extension UsageDashboard {
         let bins = r.contextBins, threshold = analysis.threshold
         let maxY = axisMax((bins.map { $0.amount.value(metric) }.max() ?? 0) * 1.15)
         let cut = Double(bins.firstIndex(where: { $0.lower >= threshold }) ?? bins.count) - 0.5
-        let high = bins.filter { $0.lower >= threshold }.reduce(0) { $0 + $1.amount.value(metric) }
+        let high = r.totals.overThreshold.value(metric)
         let labels = locale == .english ? ["<50K","50–100K","100–200K","200–400K","400–600K",">600K"] : ["<5","5–10","10–20","20–40","40–60",">60"]
         let types = r.totals.tokenTypes
+        let typeShares = AnalysisFormat.integerShares([types.cacheRead, types.output, types.uncachedInput, types.cacheWrite].map { $0.value(metric) })
         return VStack(alignment: .leading, spacing: 8) {
             heading("按上下文长度", locale.text("每次请求带多长的上下文，单位万"))
             Chart {
@@ -148,8 +150,8 @@ extension UsageDashboard {
             }.frame(height: 115).padding(.bottom, 15).accessibilityLabel(locale.text("按上下文长度"))
             AnalysisFlow(spacing: 6) {
                 note(locale.text("按 token 类型："))
-                ForEach(Array(zip(["缓存读取","输出","未缓存输入","缓存写入"], [types.cacheRead,types.output,types.uncachedInput,types.cacheWrite])), id: \.0) { k, a in
-                    note(locale.text(k) + " " + pct(a.value(metric), r.totals.amount.value(metric)))
+                ForEach(Array(zip(["缓存读取","输出","未缓存输入","缓存写入"], typeShares)), id: \.0) { k, a in
+                    note(locale.text(k) + " \(a)%")
                 }
             }
         }
@@ -181,7 +183,7 @@ extension UsageDashboard {
             next = analysis.calendar.date(byAdding: .day, value: p.weekly ? 7 : 1, to: next)!
         }
         let totals = buckets.map { $0.byAgent.values.reduce(UsageAmount(), +).value(metric) }
-        let previous = r.previousBuckets.map { $0.byAgent.values.reduce(UsageAmount(), +).value(metric) }
+        let previous = r.previousComplete ? r.previousBuckets.map { $0.byAgent.values.reduce(UsageAmount(), +).value(metric) } : []
         let maxY = axisMax(max(totals.max() ?? 0, previous.max() ?? 0))
         let availableAgents = r.agents.filter { $0.amount.value(metric) > 0 }
         let parts = analysis.grouping == .cause ? UsageCause.allCases.map { (causeName($0), shade($0)) } : availableAgents.map { ($0.agent.name, color($0.agent)) }
@@ -192,7 +194,7 @@ extension UsageDashboard {
         let selectedIndex = days.firstIndex { selected >= $0.start && selected < bucketEnd($0.start) }
         let firstRecord = r.earliestRecord.values.min()
         let firstRecordedIndex = firstRecord.flatMap { first in days.firstIndex { first < bucketEnd($0.start) } }
-        let labels = trendLabels(days: days, weekly: p.weekly)
+        let labels = trendLabels(days: days, weekly: p.weekly, end: r.query.interval.end)
         func values(_ b: UsageBucket) -> [Double] {
             analysis.grouping == .cause ? UsageCause.allCases.map { b.byCause[$0]?.value(metric) ?? 0 } : availableAgents.map { b.byAgent[$0.agent]?.value(metric) ?? 0 }
         }
@@ -260,7 +262,7 @@ extension UsageDashboard {
             }
         }
     }
-    private func trendLabels(days: [UsageBucket], weekly: Bool) -> [(index: Int, text: String)] {
+    private func trendLabels(days: [UsageBucket], weekly: Bool, end: Date) -> [(index: Int, text: String)] {
         let calendar = analysis.calendar
         var result: [(index: Int, text: String)] = []
         var lastMonth: Int?
@@ -268,6 +270,14 @@ extension UsageDashboard {
             let date = bucket.start
             let label: String
             if weekly {
+                let weekEnd = calendar.date(byAdding: .day, value: 7, to: date)!
+                if i == days.count - 1 && end < weekEnd {
+                    let included = end > date ? end.addingTimeInterval(-0.001) : date
+                    let gap = narrow ? 4 : 3
+                    result.removeAll { i - $0.index < gap }
+                    result.append((i, "\(calendar.component(.month, from: included))/\(calendar.component(.day, from: included))"))
+                    continue
+                }
                 let end = calendar.date(byAdding: .day, value: 6, to: date)!
                 let month = calendar.component(.month, from: end)
                 guard lastMonth != month else { continue }
