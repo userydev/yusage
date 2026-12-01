@@ -51,7 +51,9 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
             report.causes = current.causes
             var previous: AnalysisPeriod?
             if let range = query.previous {
-                var period = AnalysisPeriod(query, range: range)
+                var comparisonQuery = query
+                comparisonQuery.project = current.selectedProject
+                var period = AnalysisPeriod(comparisonQuery, range: range)
                 try period.read(db, comparison: true)
                 report.previousTotals = period.totals
                 report.previousBuckets = period.buckets
@@ -107,10 +109,10 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
             let keepNormal = min(399 - keepImportant, normal)
             var rowIndex = 0, eventIndex = 0, ordinaryIndex = 0
             var eventKept = 0, ordinaryKept = 0
-            try db.run("SELECT stamp,context,rebuild FROM requests WHERE file_id=? ORDER BY stamp,key", [.integer(file)]) {
+            try db.run("SELECT stamp,context,rebuild,detailed FROM requests WHERE file_id=? ORDER BY stamp,key", [.integer(file)]) {
                 rowIndex += 1
                 let context = $0.int(1), rebuild = $0.int(2) != 0
-                guard RequestContext.eligible(agent: summary.agent, size: context) else { previous = nil; return }
+                guard $0.int(3) != 0, RequestContext.eligible(agent: summary.agent, size: context) else { previous = nil; return }
                 let compaction = previous.map { compacts($0, context) } ?? false
                 previous = context
                 if rowIndex != peak.request {
@@ -149,7 +151,7 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
         try db.run("BEGIN")
         var version: Int32 = 0
         try db.run("PRAGMA user_version") { version = sqlite3_column_int($0, 0) }
-        if version == 5 {
+        if (3..<Int32(SQL.tokenSchemaVersion)).contains(version) {
             try db.run("COMMIT")
             try SQL(url, write: true).prepareTokenSchema()
             try db.run("BEGIN")
@@ -238,16 +240,18 @@ private struct AnalysisPeriod {
     private var bucketAt: [Date: Int] = [:]
     private var slots: [Int64: HourSlot] = [:]
     private var contextSum: Int64 = 0
-    private var prices: [String: ModelPrice] = [:]
+    private var prices: [String: ModelTariff] = [:]
     private var unknown: Set<String> = []
     private var current = SessionAccumulator()
     var importantPoints: Int { current.importantPoints }
     var peak: (request: Int, offset: Int, isEvent: Bool) { current.peak }
+    private(set) var selectedProject: String?
     private var projectCounted = false
     private var worktree: String?
 
     init(_ query: UsageAnalysisQuery, range: DateInterval, detail: Bool = false) {
         self.query = query
+        selectedProject = query.project
         self.range = range
         self.detail = detail
         let limits = [0, 50_000, 100_000, 200_000, 400_000, 600_000]
@@ -282,17 +286,32 @@ private struct AnalysisPeriod {
         let threshold = Int64(query.longContextThreshold)
         // A partial span or a custom threshold needs original requests for that one file.
         var raw = Set<Int64>()
-        try db.run("""
-            SELECT DISTINCT file_id FROM request_spans WHERE \(spanFilter)
-              AND (first<? OR last>=? OR (low<=? AND high>?))
-            """, args + [.real(start), .real(end), .integer(threshold), .integer(threshold)]) { raw.insert(sqlite3_column_int64($0, 0)) }
+        if [100_000, 200_000, 400_000].contains(threshold) {
+            // The built-in thresholds already split spans. Only the two partial quarters
+            // at the ends of a report can need raw rows.
+            if file == nil {
+                for edge in [start, end] {
+                    let quarter = floor(edge / 900) * 900
+                    if quarter < edge {
+                        try db.run("SELECT DISTINCT file_id FROM request_spans WHERE first>=? AND first<? AND last>=?",
+                                   [.real(quarter), .real(edge), .real(edge)]) { raw.insert(sqlite3_column_int64($0, 0)) }
+                    }
+                }
+            }
+        } else {
+            try db.run("""
+                SELECT DISTINCT file_id FROM request_spans WHERE \(spanFilter)
+                  AND (first<? OR last>=? OR (low<=? AND high>?))
+                """, args + [.real(start), .real(end), .integer(threshold), .integer(threshold)]) { raw.insert(sqlite3_column_int64($0, 0)) }
+        }
 
+        var names: [String: String] = [:]
         var sources: [Int64: (UsageSessionSummary, String?)] = [:]
         try db.run("""
             SELECT s.id,path,agent,kind,coalesce(t.title,s.title),project,start,end,resume_id,parent,worktree,
               json_extract(metadata,'$.cwd'),
               CASE WHEN agent='claude' AND kind='main' THEN
-                (SELECT count(*) FROM sources child WHERE child.agent='claude' AND child.parent=s.resume_id) ELSE 0 END,s.opening_context,s.active_duration
+                (SELECT count(*) FROM sources child WHERE child.agent='claude' AND child.parent=s.resume_id) ELSE 0 END,s.opening_context,s.active_duration,s.project_key
             FROM sources s LEFT JOIN thread_titles t ON s.agent='codex' AND t.id=s.resume_id
             WHERE \(file == nil ? "s.request_end>=? AND s.request_start<?" : "s.id=?")
             """, file.map { [.integer($0)] } ?? [.real(start), .real(end)]) { r in
@@ -303,11 +322,12 @@ private struct AnalysisPeriod {
                 s.kind = UsageSessionKind(rawValue: SQL.text(r, 3)) ?? .main
                 s.title = r.optionalText(4)
                 s.project = r.optionalText(5)
+                s.projectKey = r.optionalText(15) ?? s.project
+                if let key = s.projectKey, let name = s.project { names[key] = name }
                 s.start = r.date(6)
                 s.end = r.date(7)
                 s.activeDuration = sqlite3_column_double(r, 14)
-                if s.kind != .subagent, let id = r.optionalText(8), !id.isEmpty,
-                   id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }) {
+                if s.kind != .subagent, let id = r.optionalText(8), id.utf8.count == 36, UUID(uuidString: id) != nil {
                     if agent == .codex { s.resumeCommand = "codex resume " + id }
                     if agent == .claude { s.resumeCommand = "claude --resume " + id }
                 }
@@ -318,17 +338,52 @@ private struct AnalysisPeriod {
                 s.logURL = URL(fileURLWithPath: s.id)
                 sources[sqlite3_column_int64(r, 0)] = (s, r.optionalText(10))
             }
+        for group in Dictionary(grouping: names.keys, by: { names[$0]! }).values where group.count > 1 {
+            let paths = group.map { key -> [Substring] in
+                var parts = key.split(separator: "/")
+                if parts.last == ".git" { parts.removeLast() }
+                return parts
+            }
+            var depth = 2
+            var labels = paths.map { $0.suffix(depth).joined(separator: "/") }
+            while Set(labels).count < group.count && depth < (paths.map(\.count).max() ?? 0) {
+                depth += 1
+                labels = paths.map { $0.suffix(depth).joined(separator: "/") }
+            }
+            let unique = Set(labels).count == group.count
+            for (key, label) in zip(group, labels) { names[key] = unique ? label : key }
+        }
+        // Existing menu clients pass the displayed label. Resolve it once before aggregating.
+        if let filter = query.project, names[filter] == nil,
+           let match = names.first(where: { $0.value == filter }) { selectedProject = match.key }
+        // Visit each matching session in primary-key order. Its quarter-addressed spans
+        // can be streamed directly, without sorting the whole report into a temporary table.
+        let rows: String, rowArgs: [SQLValue]
+        if let file {
+            rows = "FROM request_spans WHERE file_id=? ORDER BY seq"
+            rowArgs = [.integer(file)]
+        } else {
+            rows = """
+                FROM sources s CROSS JOIN request_spans r ON r.file_id=s.id
+                WHERE s.request_end>=?1 AND s.request_start<?2 AND r.last>=?1 AND r.first<?2
+                  AND r.seq>=CAST(floor(?1/900) AS INTEGER)*\(SQL.quarterStride)
+                  AND r.seq<(CAST(floor(?2/900) AS INTEGER)+1)*\(SQL.quarterStride)
+                ORDER BY s.id,r.seq
+                """
+            rowArgs = [.real(start), .real(end)]
+        }
         var previousID: Int64?
         try db.run("""
             SELECT file_id,first,model,detailed,rebuild,n,input,read,write,output,low,high,contexts
-            FROM request_spans WHERE \(spanFilter) ORDER BY file_id,seq
-            """, args) { row in
+            \(rows)
+            """, rowArgs) { row in
                 try Task.checkCancellation()
                 let id = sqlite3_column_int64(row, 0)
-                guard let source = sources[id] else { return }
                 if previousID != id {
+                    guard let source = sources[id] else { return }
                     finish(comparison: comparison)
                     current = SessionAccumulator(row: source.0)
+                    if let key = current.row.projectKey { current.row.project = names[key] }
                     projectCounted = false
                     worktree = source.1
                     previousID = id
@@ -374,16 +429,21 @@ private struct AnalysisPeriod {
     }
 
     private mutating func consume(_ r: OpaquePointer, comparison: Bool) {
-        let agent = current.row.agent, project = current.row.project ?? "", model = SQL.text(r, 2)
+        let agent = current.row.agent, project = current.row.projectKey ?? "", model = SQL.text(r, 2)
         let a = query.agent == nil || query.agent == agent
         let m = query.model == nil || query.model == model
-        let p = query.project == nil || query.project == project
+        let p = selectedProject == nil || selectedProject == project
         guard (m && p) || (a && p) || (a && m) else { return }
-        var price = prices[model]
-        if price == nil && !unknown.contains(model) {
-            price = ModelPrices.price(for: model)
-            if let price { prices[model] = price } else { unknown.insert(model) }
+        var tariff = prices[model]
+        if tariff == nil && !unknown.contains(model) {
+            tariff = ModelPrices.tariff(for: model)
+            if let tariff { prices[model] = tariff } else { unknown.insert(model) }
         }
+        // A total below the threshold is enough to establish the short tier even without a breakdown.
+        let detailed = r.int(3) != 0, minContext = r.int(10), peak = r.int(11)
+        let stamp = sqlite3_column_double(r, 1)
+        let measured = detailed || peak <= (tariff?.promptLimit ?? 0)
+        let price = tariff?.price(at: stamp, context: measured ? minContext : nil)
         func amount(_ col: Int32, _ rate: Double?) -> UsageAmount {
             var value = UsageAmount()
             value.tokens = sqlite3_column_int64(r, col)
@@ -399,6 +459,7 @@ private struct AnalysisPeriod {
             if projects[project] == nil {
                 var share = UsageProjectShare()
                 share.project = current.row.project
+                share.projectKey = current.row.projectKey
                 projects[project] = share
             }
             projects[project]?.amount += sum
@@ -410,8 +471,8 @@ private struct AnalysisPeriod {
             }
         }
         guard a && m && p else { return }
-        let n = r.int(5), minContext = r.int(10), peak = r.int(11)
-        let eligible = RequestContext.eligible(agent: agent, size: peak)
+        let n = r.int(5)
+        let eligible = detailed && RequestContext.eligible(agent: agent, size: peak)
         let rebuild = eligible && r.int(4) != 0
         let cause: UsageCause
         if !eligible { cause = .normal }
@@ -431,7 +492,7 @@ private struct AnalysisPeriod {
             if eligible { current.sum += context }
             if eligible && minContext > query.longContextThreshold { current.row.overThreshold += sum }
             current.row.amount += sum
-            current.row.byCause[cause, default: UsageAmount()] += sum
+            if detailed { current.row.byCause[cause, default: UsageAmount()] += sum }
             if rebuild { current.row.cacheRebuilds += n }
             current.models[model, default: 0] += sum.tokens
             var index = current.row.requests - n + 1
@@ -446,7 +507,7 @@ private struct AnalysisPeriod {
             }
         }
         guard !detail else { return }
-        let time = slot(sqlite3_column_double(r, 1))
+        let time = slot(stamp)
         activeDays.insert(time.day)
         totals.requests += n
         totals.amount += sum
@@ -463,10 +524,10 @@ private struct AnalysisPeriod {
             if minContext > query.longContextThreshold { totals.overThreshold += sum }
         }
         buckets[time.bucket].byAgent[agent, default: UsageAmount()] += sum
-        buckets[time.bucket].byCause[cause, default: UsageAmount()] += sum
+        if detailed { buckets[time.bucket].byCause[cause, default: UsageAmount()] += sum }
         if time.bucket != current.bucket { buckets[time.bucket].sessions += 1; current.bucket = time.bucket }
         if !comparison {
-            causes[cause, default: UsageAmount()] += sum
+            if detailed { causes[cause, default: UsageAmount()] += sum }
             if eligible {
                 let bin = bins.lastIndex { $0.lower <= minContext } ?? 0
                 bins[bin].amount += sum

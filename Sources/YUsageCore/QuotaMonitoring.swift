@@ -89,6 +89,7 @@ public struct QuotaLedger: Codable, Sendable {
                     history.append(cycle)
                 }
                 let i = history.count - 1
+                if let start = window.startAt { history[i].start = start }
                 history[i].peakUsedPercent = max(history[i].peakUsedPercent, window.used)
                 if window.used >= 99.5 && history[i].reachedLimitAt == nil { history[i].reachedLimitAt = reading.capturedAt }
                 cycleHistory?[scope] = history

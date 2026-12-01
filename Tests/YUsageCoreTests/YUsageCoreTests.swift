@@ -100,6 +100,18 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(Agent.cursor.periods(in: group), [.week])
         XCTAssertEqual(group.windows[.week]?.remaining, 72.5)
         XCTAssertEqual(group.windows[.week]?.resetAt, end)
+        var ledger = QuotaLedger()
+        _ = ledger.record(try XCTUnwrap(report.reading), now: start)
+        let saved = try JSONDecoder().decode(QuotaLedger.self, from: JSONEncoder().encode(ledger))
+        XCTAssertEqual(saved.quotaCycles().first?.start, start)
+        XCTAssertEqual(saved.readings[.cursor]?.groups.first?.windows[.week]?.startAt, start)
+        let nextEnd = end.addingTimeInterval(7 * 86_400)
+        let endOnly = Data(#"{"billingCycleEnd":\#(nextEnd.timeIntervalSince1970),"planUsage":{"percentUsed":2}}"#.utf8)
+        let next = try SubscriptionProvider.cursor(endOnly, account: "fixture-account", at: end, previous: report.reading)
+        _ = ledger.record(try XCTUnwrap(next.reading), now: end)
+        XCTAssertEqual(ledger.quotaCycles().last?.start, end)
+        let other = try SubscriptionProvider.cursor(endOnly, account: "another-account", at: end, previous: report.reading)
+        XCTAssertNil(other.reading)
     }
 
     func testGrokBillingRetainsWeeklyAndMonthlyPeriods() throws {
@@ -128,6 +140,12 @@ final class YUsageCoreTests: XCTestCase {
         }
         XCTAssertEqual(Agent.grok.periods(in: monthGroup), [.month])
         XCTAssertEqual(monthGroup.windows[.month]?.remaining, 89)
+        var ledger = QuotaLedger()
+        let old = try XCTUnwrap(SubscriptionProvider.grok(monthly, at: monthEnd.addingTimeInterval(-1)).reading)
+        _ = ledger.record(old, now: old.capturedAt)
+        let current = try XCTUnwrap(report.reading)
+        _ = ledger.record(current, now: current.capturedAt)
+        XCTAssertEqual(ledger.quotaCycles().first { $0.period == .week }?.start, isoDate("2026-11-24T05:43:24.472Z"))
     }
 
     func testCursorCycleIncludesStartAndExcludesEnd() throws {

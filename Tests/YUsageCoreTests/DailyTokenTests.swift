@@ -355,3 +355,85 @@ private actor FirstRefreshGate {
         return true
     }
 }
+
+extension DailyTokenTests {
+    func testOversizeTitleIndexSkipsAcrossRefreshesAndResumesAfterNewline() async throws {
+        let home = try folder(), directory = home.appending(path: "index")
+        let valid = #"{"id":"one","thread_name":"First"}"#
+        let title = try write(valid + "\n" + String(repeating: "x", count: 4_000_000), in: home, at: ".codex/session_index.jsonl")
+        let index = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        let db = try SQL(directory.appending(path: "daily-tokens.sqlite"))
+        try db.run("SELECT skipping,offset,size FROM title_checkpoint") {
+            XCTAssertEqual(sqlite3_column_int($0,0), 1)
+            XCTAssertEqual(sqlite3_column_int64($0,1), sqlite3_column_int64($0,2))
+        }
+        try append(#"{"id":"bad","thread_name":"Still the same line"}"# + "\n" + #"{"id":"two","thread_name":"Second"}"#, to: title)
+        _ = try await index.refresh { _ in }
+        var ids: [String] = []
+        try db.run("SELECT id FROM thread_titles ORDER BY id") { ids.append(SQL.text($0,0)) }
+        XCTAssertEqual(ids, ["one","two"])
+    }
+
+    func testCorruptLastEnvelopePreservesTaskCompletion() async throws {
+        for terminator in ["","\n"] {
+            let home = try folder(), dir = home.appending(path: "index")
+            let text = response("r", day: 5, tokens: 12)
+                + #"{"type":"event_msg","timestamp":"2024-05-09T12:34:56Z","payload":{"type":"task_complete"}}"# + "\n"
+                + #"{"timestamp":"2024-05-10T12:00:00Z","payload":"# + terminator
+            let file = try write(text, in: home, at: ".codex/sessions/rollout-tail.jsonl")
+            let index = DailyTokenIndex(directory: dir, home: home, environment: [:])
+            _ = try await index.refresh { _ in }
+            let service = UsageAnalysisService(index: index, files: UsageFiles(directory: home))
+            let detail = try await service.sessionDetail(id: file.path, threshold: 200_000)
+            XCTAssertEqual(detail?.summary.end, isoDate("2024-05-09T12:34:56Z"))
+        }
+    }
+
+    func testTailRepairMatchesCleanIndexIncludingEqualStampsAndLateCorrections() async throws {
+        let home = try folder(), incremental = home.appending(path: "incremental")
+        func row(_ i: Int, _ second: Int, input: Int = 40_000) -> String {
+            let time = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: Double(1_700_000_000 + second)))
+            return #"{"type":"assistant","timestamp":"\#(time)","message":{"id":"r\#(String(format: "%04d", i))","usage":{"input_tokens":\#(input),"output_tokens":1}}}"# + "\n"
+        }
+        let initial = (1...300).map { row($0, $0) }.joined()
+        let source = try write(initial, in: home, at: ".claude/projects/p/session.jsonl")
+        let index = DailyTokenIndex(directory: incremental, home: home, environment: [:])
+        _ = try await index.refresh { _ in }
+        let db = try SQL(incremental.appending(path: "daily-tokens.sqlite"), write: true)
+        try db.run("CREATE TABLE span_deletions(seq INTEGER)")
+        try db.run("CREATE TRIGGER trace_deletes AFTER DELETE ON request_spans BEGIN INSERT INTO span_deletions VALUES(old.seq); END")
+        try append(row(301, 300), to: source)
+        _ = try await index.refresh { _ in }
+        try db.run("SELECT count(*) FROM span_deletions") { XCTAssertEqual(sqlite3_column_int($0,0), 1) }
+        try append(row(302, 900) + row(303, 2700) + row(304, 4501), to: source)
+        _ = try await index.refresh { _ in }
+        try append(row(305, 200) + row(200, 195, input: 60_000), to: source)
+        let actual = try await index.refresh { _ in }
+        let clean = home.appending(path: "clean")
+        let expected = try await DailyTokenIndex(directory: clean, home: home, environment: [:]).refresh { _ in }
+        XCTAssertEqual(actual.days, expected.days)
+        try db.run("ATTACH DATABASE ? AS clean", [.text(clean.appending(path: "daily-tokens.sqlite").path)])
+        for (table, fields) in [("requests","*"), ("request_spans","*"),
+                                ("sources","request_start,request_end,opening_context,active_duration")] {
+            for (lhs, rhs) in [("main","clean"),("clean","main")] {
+                try db.run("SELECT count(*) FROM (SELECT \(fields) FROM \(lhs).\(table) EXCEPT SELECT \(fields) FROM \(rhs).\(table))") {
+                    XCTAssertEqual(sqlite3_column_int($0,0), 0, table)
+                }
+            }
+        }
+    }
+
+    func testRefreshPairsExternalCommitWithItsCalendar() async throws {
+        let home = try folder(), directory = home.appending(path: "index")
+        try write(response("first", day: 5, tokens: 9), in: home, at: ".codex/sessions/rollout-one.jsonl")
+        let index = DailyTokenIndex(directory: directory, home: home, environment: [:])
+        let before = try await index.refresh { _ in }
+        let after = try await index.refresh { _ in
+            let db = try! SQL(directory.appending(path: "daily-tokens.sqlite"), write: true)
+            try! db.run("UPDATE requests SET tokens=18 WHERE key='first'")
+        }
+        XCTAssertGreaterThan(after.revision, before.revision)
+        XCTAssertEqual(after.days["2024-05-05"]?[.codex], 18)
+    }
+}

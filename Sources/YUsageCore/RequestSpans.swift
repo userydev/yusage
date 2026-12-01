@@ -1,3 +1,4 @@
+import Foundation
 import SQLite3
 
 extension SQL {
@@ -7,39 +8,94 @@ extension SQL {
         try run("""
             CREATE TABLE request_spans(file_id INTEGER,seq INTEGER,first REAL,last REAL,model TEXT, detailed INTEGER,
                 rebuild INTEGER,n INTEGER,input INTEGER,read INTEGER,write INTEGER,output INTEGER,
-                low INTEGER,high INTEGER,contexts TEXT,PRIMARY KEY(file_id,seq)) WITHOUT ROWID
+                low INTEGER,high INTEGER,contexts TEXT,first_key TEXT,PRIMARY KEY(file_id,seq)) WITHOUT ROWID
             """)
         try run("CREATE INDEX span_time ON request_spans(first,last)")
     }
 
     func rebuildSpans(_ file: Int64) throws {
+        try run("DELETE FROM request_spans WHERE file_id=?", [.integer(file)])
+        try writeSpans(file, predicate: "", arguments: [], preceding: 0)
+        try updateBounds(file)
+        try updateActiveDuration(file)
+    }
+
+    func updateBounds(_ file: Int64) throws {
         try run("""
             UPDATE sources SET request_start=(SELECT min(stamp) FROM requests WHERE file_id=?1),
                 request_end=(SELECT max(stamp) FROM requests WHERE file_id=?1),
-                opening_context=(SELECT context FROM requests WHERE file_id=?1 ORDER BY stamp,key LIMIT 1)
+                opening_context=(SELECT CASE WHEN detailed THEN context END FROM requests WHERE file_id=?1 ORDER BY stamp,key LIMIT 1)
             WHERE id=?1
             """, [.integer(file)])
-        try run("DELETE FROM request_spans WHERE file_id=?", [.integer(file)])
+    }
+
+    // Sequence numbers reserve a range per quarter. Its first request ordinal identifies
+    // a span, so repairing a quarter never renumbers subsequent quarters.
+    static let quarterStride: Int64 = 1_000_000_000
+
+    private func writeSpans(_ file: Int64, predicate: String, arguments: [SQLValue], preceding: Int64) throws {
         try run("""
             INSERT INTO request_spans
             WITH bands AS (
-                SELECT *,CAST(stamp/900 AS INT) quarter,
+                SELECT *,CAST(floor(stamp/900) AS INT) quarter,
                   (context>=50000)+(context>=100000)+(context>100000)+(context>=200000)+(context>200000)
-                    +(context>=400000)+(context>400000)+(context>=600000)+(context>\(RequestContext.maximum)) band
-                FROM requests WHERE file_id=?
+                    +(context>272000)+(context>=400000)+(context>400000)+(context>=600000)+(context>\(RequestContext.maximum)) band
+                FROM requests WHERE file_id=? \(predicate)
             ), boundaries AS (
-                SELECT *,model IS NOT lag(model) OVER w OR quarter IS NOT lag(quarter) OVER w
-                    OR band IS NOT lag(band) OVER w OR rebuild IS NOT lag(rebuild) OVER w
+                SELECT *,row_number() OVER w + \(preceding) ordinal,
+                    model IS NOT lag(model) OVER w OR band IS NOT lag(band) OVER w OR rebuild IS NOT lag(rebuild) OVER w
                     OR detailed IS NOT lag(detailed) OVER w AS boundary
-                FROM bands WINDOW w AS (ORDER BY stamp,key)
+                FROM bands WINDOW w AS (PARTITION BY quarter ORDER BY stamp,key)
             ), numbered AS (
-                SELECT *,sum(boundary) OVER (ORDER BY stamp,key ROWS UNBOUNDED PRECEDING) seq FROM boundaries
+                SELECT *,max(CASE WHEN boundary OR (ordinal-1)%128=0 OR ordinal=\(preceding+1) THEN ordinal END)
+                    OVER (PARTITION BY quarter ORDER BY stamp,key ROWS UNBOUNDED PRECEDING) AS first_ordinal FROM boundaries
             )
-            SELECT file_id,seq,min(stamp),max(stamp),model,detailed,rebuild,count(*),sum(input),sum(read),sum(write),sum(output),
-                min(context),max(context),group_concat(context,',')
-            FROM (SELECT * FROM numbered ORDER BY seq,stamp,key) GROUP BY seq
-            """, [.integer(file)])
-        try updateActiveDuration(file)
+            SELECT file_id,quarter*\(Self.quarterStride)+first_ordinal,min(stamp),max(stamp),model,detailed,rebuild,count(*),
+                sum(input),sum(read),sum(write),sum(output),min(context),max(context),group_concat(context,','),
+                max(CASE WHEN ordinal=first_ordinal THEN key END)
+            FROM (SELECT * FROM numbered ORDER BY quarter,first_ordinal,stamp,key) GROUP BY quarter,first_ordinal
+            """, [.integer(file)] + arguments)
+    }
+
+    // Within a quarter all gaps are active. Only the two outside gaps can exceed 30 minutes.
+    private func duration(around range: [SQLValue]) throws -> Double {
+        var points: [Double] = []
+        try run("""
+            SELECT
+              (SELECT last FROM request_spans WHERE file_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT 1),
+              (SELECT first FROM request_spans WHERE file_id=?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq LIMIT 1),
+              (SELECT last FROM request_spans WHERE file_id=?1 AND seq BETWEEN ?2 AND ?3 ORDER BY seq DESC LIMIT 1),
+              (SELECT first FROM request_spans WHERE file_id=?1 AND seq>?3 ORDER BY seq LIMIT 1)
+            """, range) { row in
+                for i: Int32 in 0..<4 where sqlite3_column_type(row,i) != SQLITE_NULL { points.append(sqlite3_column_double(row,i)) }
+            }
+        return zip(points, points.dropFirst()).reduce(0) { sum, pair in
+            let gap = pair.1 - pair.0
+            return sum + (gap <= 1800 ? gap : 0)
+        }
+    }
+
+    func repairSpans(_ file: Int64, from firstChange: RequestPosition) throws {
+        let quarter = Int64(floor(firstChange.stamp / 900))
+        let base = quarter * Self.quarterStride
+        let range: [SQLValue] = [.integer(file), .integer(base), .integer(base + Self.quarterStride - 1)]
+        let before = try duration(around: range)
+        var start = RequestPosition(stamp: Double(quarter)*900, key: "")
+        var preceding: Int64 = 0
+        try run("SELECT seq,first,first_key FROM request_spans WHERE file_id=? AND seq BETWEEN ? AND ? ORDER BY seq DESC LIMIT 1", range) { r in
+            let tail = RequestPosition(stamp: sqlite3_column_double(r,1), key: SQL.text(r,2))
+            // Keep the preceding span for a possible merge if its successor's first request changed.
+            if tail < firstChange {
+                preceding = sqlite3_column_int64(r,0) - base - 1
+                start = tail
+            }
+        }
+        try run("DELETE FROM request_spans WHERE file_id=? AND seq BETWEEN ? AND ?",
+                [.integer(file), .integer(base + preceding + 1), range[2]])
+        try writeSpans(file, predicate: "AND (stamp,key)>=(?,?) AND stamp<?",
+                       arguments: [.real(start.stamp), .text(start.key), .real(Double(quarter+1)*900)], preceding: preceding)
+        let delta = try duration(around: range) - before
+        try run("UPDATE sources SET active_duration=active_duration+? WHERE id=?", [.real(delta), .integer(file)])
     }
 
     func updateActiveDuration(_ file: Int64) throws {

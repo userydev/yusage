@@ -87,8 +87,8 @@ final class UsageAnalysisVerificationTests: XCTestCase {
         try db.rebuildSpans(1)
         try db.run("""
             INSERT INTO request_spans
-              SELECT s.id,r.seq,r.first+s.start-t.start,r.last+s.start-t.start,r.model,r.detailed,r.rebuild,r.n,
-                     r.input,r.read,r.write,r.output,r.low,r.high,r.contexts
+              SELECT s.id,r.seq+CAST((s.start-t.start)/900 AS INTEGER)*\(SQL.quarterStride),r.first+s.start-t.start,r.last+s.start-t.start,r.model,r.detailed,r.rebuild,r.n,
+                     r.input,r.read,r.write,r.output,r.low,r.high,r.contexts,s.id||substr(r.first_key,instr(r.first_key,'/'))
               FROM sources s CROSS JOIN request_spans r JOIN sources t ON t.id=r.file_id WHERE r.file_id=1 AND s.id>1
             """)
         try db.run("COMMIT")

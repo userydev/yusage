@@ -34,6 +34,7 @@ struct TokenSession: Codable {
 }
 
 struct TokenProject {
+    var key: String? = nil
     let name: String?
     let worktree: String?
 }
@@ -60,7 +61,8 @@ struct TokenProjects {
         var result = TokenProject(name: nil, worktree: nil)
         while directory.path != "/" {
             if let common = gitDirectory(at: directory) {
-                result = TokenProject(name: repositoryName(common), worktree: missingTree ?? directory.path)
+                let repository = repositoryIdentity(common)
+                result = TokenProject(key: repository.key, name: repository.name, worktree: missingTree ?? directory.path)
                 break
             }
             directory.deleteLastPathComponent()
@@ -94,12 +96,12 @@ struct TokenProjects {
         return nil
     }
 
-    private func repositoryName(_ common: URL) -> String {
+    private func repositoryIdentity(_ common: URL) -> (key: String, name: String) {
         var git = common
         var visited = Set<String>()
         while visited.insert(git.standardizedFileURL.path).inserted,
-              let remote = origin(git.appending(path: "config")) {
-            let repository = git.deletingLastPathComponent()
+              let remote = remoteURL(git.appending(path: "config")) {
+            let repository = git.lastPathComponent == ".git" ? git.deletingLastPathComponent() : git
             let local: URL?
             if remote.hasPrefix("file://") {
                 local = URL(string: remote)
@@ -108,80 +110,128 @@ struct TokenProjects {
             } else {
                 local = nil
             }
-            if let local, let next = gitDirectory(at: local.standardizedFileURL) {
-                git = next
-                continue
+            if let local {
+                let root = local.standardizedFileURL
+                if let next = gitDirectory(at: root) { git = next; continue }
+                if FileManager.default.fileExists(atPath: root.appending(path: "HEAD").path) {
+                    git = root
+                    continue
+                }
+                git = root.pathExtension == "git" ? root : root.appending(path: ".git")
+                break
             }
-            if let last = remote.split(whereSeparator: { $0 == "/" || $0 == ":" }).last {
-                return last.hasSuffix(".git") ? String(last.dropLast(4)) : String(last)
-            }
-            break
+            // Remove credentials, transport and default ports. Repository paths can be case-sensitive.
+            let address: String
+            if remote.contains("://") { address = remote }
+            else if let colon = remote.firstIndex(of: ":") {
+                address = "ssh://" + remote[..<colon] + "/" + remote[remote.index(after: colon)...]
+            } else { break }
+            guard let parts = URLComponents(string: address), let host = parts.host?.lowercased() else { break }
+            var path = parts.path.split(separator: "/").joined(separator: "/")
+            if path.hasSuffix(".git") { path.removeLast(4) }
+            guard let name = path.split(separator: "/").last else { break }
+            let defaults = ["ssh": 22, "http": 80, "https": 443, "git": 9418]
+            let port = parts.port.flatMap { $0 == defaults[parts.scheme ?? ""] ? nil : ":\($0)" } ?? ""
+            let canonical = host == "github.com" ? path.lowercased() : path
+            return (host + port + "/" + canonical, String(name))
         }
-        return git.deletingLastPathComponent().lastPathComponent
+        let local = git.standardizedFileURL.resolvingSymlinksInPath()
+        let name = local.lastPathComponent == ".git" ? local.deletingLastPathComponent().lastPathComponent : local.deletingPathExtension().lastPathComponent
+        return (local.path, name)
     }
 
     private func line(_ url: URL) -> String? {
         boundedData(url, maximum: 128_000).flatMap { String(data: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func origin(_ config: URL) -> String? {
-        var inOrigin = false
+    private func remoteURL(_ config: URL) -> String? {
+        var section = "", fallback: String?
         for raw in (line(config) ?? "").split(whereSeparator: \.isNewline) {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("[") { inOrigin = line.lowercased() == "[remote \"origin\"]"; continue }
+            if line.hasPrefix("[") { section = line.lowercased(); continue }
             let pair = line.split(separator: "=", maxSplits: 1)
-            if inOrigin, pair.count == 2, pair[0].trimmingCharacters(in: .whitespaces).lowercased() == "url" {
-                return pair[1].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            if section.hasPrefix("[remote \""), pair.count == 2, pair[0].trimmingCharacters(in: .whitespaces).lowercased() == "url" {
+                let value = pair[1].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                guard !value.isEmpty else { continue }
+                if section == "[remote \"origin\"]" { return value }
+                fallback = fallback ?? value
             }
         }
-        return nil
+        return fallback
     }
 }
 
+private struct TitleCheckpoint: Equatable {
+    let inode, size, offset: Int64
+    let modified: Double
+    let tail: String
+    let skipping: Bool
+}
+
 extension SQL {
-    /// Commit only complete lines so a writer can finish the last record between refreshes.
+    private func titleCheckpoint(_ path: String) throws -> TitleCheckpoint? {
+        var result: TitleCheckpoint?
+        try run("SELECT inode,size,offset,modified,tail,skipping FROM title_checkpoint WHERE path=?", [.text(path)]) { r in
+            result = TitleCheckpoint(inode: sqlite3_column_int64(r, 0), size: sqlite3_column_int64(r, 1),
+                                     offset: sqlite3_column_int64(r, 2), modified: sqlite3_column_double(r, 3),
+                                     tail: SQL.text(r, 4), skipping: sqlite3_column_int(r, 5) != 0)
+        }
+        return result
+    }
+
     func updateTitles(_ url: URL) throws {
+        let old = try titleCheckpoint(url.path)
         guard let file = TokenFile.inspect(url, input: .codex, database: false),
+              !(old?.inode == file.inode && old?.size == file.size && old?.modified == file.modified),
               let stream = try? FileHandle(forReadingFrom: url) else { return }
         defer { try? stream.close() }
+        let append = old.map { $0.inode == file.inode && $0.size < file.size && !$0.tail.isEmpty &&
+            $0.tail == TokenFile.fingerprint(url, size: $0.size) } ?? false
+        var offset = append ? old!.offset : 0
+        var skipping = append && old!.skipping
+        try stream.seek(toOffset: UInt64(offset))
+        var pending = Data(), titles: [String: String] = [:]
+        struct Title: Decodable { let id, thread_name: String }
+        let decoder = JSONDecoder()
+        func decodeLine() {
+            if !skipping, let row = try? decoder.decode(Title.self, from: pending) { titles[row.id] = row.thread_name }
+        }
+        var position = offset
+        while position < file.size {
+            try Task.checkCancellation()
+            guard let chunk = try stream.read(upToCount: Int(min(256 * 1024, file.size - position))), !chunk.isEmpty else { return }
+            var start = chunk.startIndex
+            while start < chunk.endIndex {
+                let newline = chunk[start...].firstIndex(of: 10)
+                let end = newline ?? chunk.endIndex
+                if !skipping {
+                    if pending.count + end - start <= 256 * 1024 { pending.append(chunk[start..<end]) }
+                    else { pending.removeAll(); skipping = true }
+                }
+                let next = newline.map { $0 + 1 } ?? end
+                position += Int64(next - start)
+                if newline != nil {
+                    decodeLine()
+                    pending.removeAll(keepingCapacity: true)
+                    skipping = false
+                    offset = position
+                } else if skipping { offset = position }
+                start = next
+            }
+        }
+        decodeLine()
+        let tail = TokenFile.fingerprint(url, size: file.size)
         try run("BEGIN IMMEDIATE")
         do {
-            var offset: Int64 = 0
-            var unchanged = false
-            try run("SELECT inode,size,modified,offset,tail FROM title_checkpoint WHERE path=?", [.text(url.path)]) { r in
-                if sqlite3_column_int64(r, 0) == file.inode, sqlite3_column_int64(r, 1) <= file.size {
-                    unchanged = sqlite3_column_int64(r, 1) == file.size && sqlite3_column_double(r, 2) == file.modified
-                    let oldSize = sqlite3_column_int64(r, 1)
-                    if unchanged || (oldSize < file.size && oldSize > 0 && SQL.text(r, 4) == TokenFile.fingerprint(url, size: oldSize)) {
-                        offset = sqlite3_column_int64(r, 3)
-                    }
+            // A competing reader may already have published a newer checkpoint.
+            if try titleCheckpoint(url.path) == old {
+                if !append { try run("DELETE FROM thread_titles") }
+                for (id, title) in titles {
+                    try run("INSERT OR REPLACE INTO thread_titles VALUES(?,?)", [.text(id), .text(title)])
                 }
-            }
-            if !unchanged {
-                if offset == 0 { try run("DELETE FROM thread_titles") }
-                try stream.seek(toOffset: UInt64(offset))
-                var pending = Data()
-                struct Title: Decodable { let id, thread_name: String }
-                let decoder = JSONDecoder()
-                var remaining = file.size - offset
-                while remaining > 0, let chunk = try stream.read(upToCount: Int(min(256 * 1024, remaining))), !chunk.isEmpty {
-                    remaining -= Int64(chunk.count)
-                    pending.append(chunk)
-                    var start = pending.startIndex
-                    for end in pending.indices where pending[end] == 10 {
-                        if let row = try? decoder.decode(Title.self, from: pending[start..<end]) {
-                            try run("INSERT OR REPLACE INTO thread_titles VALUES(?,?)", [.text(row.id), .text(row.thread_name)])
-                        }
-                        offset += Int64(end - start + 1)
-                        start = end + 1
-                    }
-                    pending.removeSubrange(pending.startIndex..<start)
-                }
-                if let row = try? decoder.decode(Title.self, from: pending) {
-                    try run("INSERT OR REPLACE INTO thread_titles VALUES(?,?)", [.text(row.id), .text(row.thread_name)])
-                }
-                try run("INSERT OR REPLACE INTO title_checkpoint VALUES(?,?,?,?,?,?)",
-                        [.text(url.path), .integer(file.inode), .integer(file.size), .real(file.modified), .integer(offset), .text(TokenFile.fingerprint(url, size: file.size))])
+                try run("INSERT OR REPLACE INTO title_checkpoint(path,inode,size,modified,offset,tail,skipping) VALUES(?,?,?,?,?,?,?)",
+                        [.text(url.path), .integer(file.inode), .integer(file.size), .real(file.modified), .integer(offset),
+                         .text(tail), .integer(skipping ? 1 : 0)])
             }
             try run("COMMIT")
         } catch { try? run("ROLLBACK"); throw error }
