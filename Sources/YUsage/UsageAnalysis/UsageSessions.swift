@@ -98,7 +98,7 @@ extension UsageDashboard {
     private func sessionRow(_ s: UsageSessionSummary, report: DashboardReport, needsDate: Bool) -> some View {
         let opened = analysis.expanded == s.id
         let value = analysis.value(s)
-        let shares = causeShares(s.byCause)
+        let shares = Self.causeShares(s.byCause, metric: metric)
         let part = analysis.cause.map { locale.text("占本会话 %@", shares[$0, default: "0%"]) }
             ?? AnalysisFormat.precisePercent(value, report.amount.value(metric), locale: locale)
         return VStack(alignment: .leading, spacing: 5) {
@@ -171,7 +171,7 @@ extension UsageDashboard {
     }
     private func detail(_ d: UsageSessionDetail) -> some View {
         let s = d.summary
-        let shares = causeShares(s.byCause)
+        let shares = Self.causeShares(s.byCause, metric: metric)
         let facts = [(locale.text("时长"), AnalysisFormat.sessionDuration(s, locale: locale)), (locale.text("请求"), s.requests.formatted()),
                      (locale.text("平均 / 峰值上下文"), sessionContext(s, s.averageContext) + " / " + sessionContext(s, Double(s.peakContext))), (locale.text("模型"), modelName(s.model))]
         return VStack(alignment: .leading, spacing: 8) {

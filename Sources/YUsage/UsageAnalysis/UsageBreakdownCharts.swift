@@ -45,8 +45,8 @@ struct AnalysisRing: View {
 extension UsageDashboard {
     func causes(_ r: DashboardReport) -> some View {
         let totals = UsageCause.allCases.map { r.causes[$0]?.value(metric) ?? 0 }
-        let sum = totals.reduce(0, +), selected = analysis.cause
-        let shares = causeShares(r.causes)
+        let sum = r.causes.classifiedTotal(for: metric), selected = analysis.cause
+        let shares = Self.causeShares(r.causes, metric: metric)
         let slices = zip(UsageCause.allCases, totals).compactMap { c, v -> RingSlice? in
             guard v > 0 else { return nil }
             return RingSlice(id: c.rawValue, value: v, color: shade(c).opacity(selected == nil || selected == c ? 1 : 0.22),
@@ -68,8 +68,9 @@ extension UsageDashboard {
                 } label: { Text(locale.text("超长线 %@", limit)).font(.system(size: 10)) }
                 .fixedSize().menuStyle(.borderlessButton).disabled(analysis.reportIsStale)
             }
-            note(locale.text("点一类筛选下面的会话"))
-            if sum == 0 { note(locale.text("没有用量。")) }
+            coverageNote(r)
+            if sum > 0 { note(locale.text("点一类筛选下面的会话")) }
+            if sum == 0 { note(locale.text(r.amount.value(metric) > 0 ? "没有可分类的用量。" : "没有用量。")) }
             else {
                 layout {
                     ZStack {
@@ -182,6 +183,11 @@ extension UsageDashboard {
         }
     }
 
+    static func causeStack(_ bucket: UsageBucket, total: Double, metric: UsageMetric) -> [Double] {
+        let classified = UsageCause.allCases.map { bucket.byCause[$0]?.value(metric) ?? 0 }
+        return classified + [max(0, total - classified.reduce(0, +))]
+    }
+
     func trend(_ r: DashboardReport) -> some View {
         let p = analysis.reportPeriod ?? analysis.period
         var buckets = r.buckets
@@ -194,7 +200,10 @@ extension UsageDashboard {
         let previous = r.previousBuckets.map { $0.byAgent.values.reduce(UsageAmount(), +).value(metric) }
         let maxY = axisMax(max(totals.max() ?? 0, previous.max() ?? 0))
         let availableAgents = r.agents.filter { $0.amount.value(metric) > 0 }
-        let parts = analysis.grouping == .cause ? UsageCause.allCases.map { (causeName($0), shade($0)) } : availableAgents.map { ($0.agent.name, color($0.agent)) }
+        let parts: [(String, Color)] = switch analysis.grouping {
+        case .cause: UsageCause.allCases.map { (causeName($0), shade($0)) } + [(locale.text("未分类"), .gray)]
+        case .agent: availableAgents.map { ($0.agent.name, color($0.agent)) }
+        }
         let days = buckets, calendar = analysis.calendar
         func bucketEnd(_ day: Date) -> Date {
             calendar.date(byAdding: .day, value: p.weekly ? 7 : 1, to: day)!
@@ -203,10 +212,11 @@ extension UsageDashboard {
         let firstRecord = r.firstRecord
         let firstRecordedIndex = firstRecord.flatMap { first in days.firstIndex { first < bucketEnd($0.start) } }
         let labels = trendLabels(days: days, weekly: p.weekly, end: p.current.end)
-        func values(_ b: UsageBucket) -> [Double] {
-            analysis.grouping == .cause ? UsageCause.allCases.map { b.byCause[$0]?.value(metric) ?? 0 } : availableAgents.map { b.byAgent[$0.agent]?.value(metric) ?? 0 }
+        let stacks = zip(days, totals).map { bucket, total in
+            analysis.grouping == .cause
+                ? Self.causeStack(bucket, total: total, metric: metric)
+                : availableAgents.map { bucket.byAgent[$0.agent]?.value(metric) ?? 0 }
         }
-        let stacks = days.map(values)
         let title = locale.text(p.weekly ? "每周%@" : "每天%@", metricName)
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
