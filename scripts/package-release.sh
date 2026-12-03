@@ -6,7 +6,11 @@ sh "$project_dir/scripts/build-app.sh" --arch arm64 --arch x86_64
 
 bundle="$project_dir/.build/YUsage.app"
 version="$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$bundle/Contents/Info.plist")"
-/usr/bin/lipo -verify_arch arm64 x86_64 "$bundle/Contents/MacOS/YUsage"
+architectures="$(/usr/bin/lipo -archs "$bundle/Contents/MacOS/YUsage")"
+case "$architectures" in
+    'arm64 x86_64'|'x86_64 arm64') ;;
+    *) printf 'Expected arm64 and x86_64 in YUsage, got %s\n' "$architectures" >&2; exit 1 ;;
+esac
 /usr/bin/codesign --verify --strict "$bundle"
 
 mkdir -p -- "$project_dir/dist"
