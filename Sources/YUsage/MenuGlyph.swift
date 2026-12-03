@@ -74,36 +74,51 @@ struct MenuGlyph: Sendable {
     let newsMark: NewsMark?
     let notice: UsageNotice?
 
-    var periods: [QuotaPeriod] {
+    func periods(compact: Bool, preferredPeriod: QuotaPeriod? = nil) -> [QuotaPeriod] {
         let configured = agent.periods(in: group)
-        return configured.isEmpty ? [.week] : configured
+        guard let preferredPeriod, let first = configured.first else {
+            return compact ? Array(configured.prefix(2)) : configured
+        }
+        if configured.contains(preferredPeriod) { return [preferredPeriod] }
+        if preferredPeriod == .week, configured.contains(.month) { return [.month] }
+        return [first]
     }
 
     static let markWidth: CGFloat = 18
-    var width: CGFloat { Self.markWidth + CGFloat(periods.count * 24) }
 }
 
 @MainActor
 enum MenuGlyphImage {
     static func make(_ glyphs: [MenuGlyph], palette style: MenuPalette, shape: PixelShape, frame: MenuFrameShape,
                      now: Date, dark: Bool, motion: Bool, resetOpacity: Double = 1, hiddenArrival: Date? = nil,
-                     drawsDot: Bool = true) -> NSImage {
-        let glyphWidth = glyphs.isEmpty ? 22 : glyphs.reduce(0) { $0 + $1.width } + CGFloat((glyphs.count - 1) * 5)
-        let dotX = hiddenArrival.map { _ -> CGFloat in
-            guard let last = glyphs.last, let period = last.periods.last else { return 18 + 2 }
-            let window = last.group?.windows[period]
+                     drawsDot: Bool = true, compact: Bool = false, preferredPeriod: QuotaPeriod? = nil) -> NSImage {
+        let markWidth = compact ? 0 : MenuGlyph.markWidth
+        let spacing: CGFloat = compact ? 22 : 24
+        let quotaInset: CGFloat = compact ? 1 : 0
+        let quotaScale: CGFloat = compact ? 20.0 / 22.0 : 1
+        let monochrome = NSColor(white: dark ? 1 : 0, alpha: 1).cgColor
+        let drawing = glyphs.map { glyph in
+            let periods = glyph.periods(compact: compact, preferredPeriod: preferredPeriod)
+            let palette = style == .black ? [monochrome] : glyph.agent.menuInks(dark: dark).map(\.cgColor)
+            let ink = style == .black ? monochrome : glyph.agent.ink(dark: dark).cgColor
+            return (glyph: glyph, periods: periods.isEmpty ? [.week] : periods,
+                    mask: compact ? nil : AgentArtwork.masks[glyph.agent], ink: ink, palette: palette)
+        }
+        let groupWidth = drawing.reduce(CGFloat(0)) { $0 + markWidth + CGFloat($1.periods.count) * spacing }
+        let glyphWidth = drawing.isEmpty ? 22 : groupWidth + CGFloat((drawing.count - 1) * 5)
+        let dot = hiddenArrival.map { _ -> CGRect in
+            if compact { return CGRect(x: glyphWidth - 5, y: 2, width: 4, height: 4) }
+            guard let last = drawing.last, let period = last.periods.last else {
+                return CGRect(x: 20, y: 8, width: 6, height: 6)
+            }
+            let window = last.glyph.group?.windows[period]
             let progress = quotaProgress(window, frame: frame)?.copy(strokingWithWidth: 3, lineCap: .butt,
                                                                     lineJoin: .miter, miterLimit: 10)
             let rimEdge = quotaBounds.maxX + 0.5
-            return glyphWidth - 24 + max(rimEdge, progress?.boundingBoxOfPath.maxX ?? rimEdge) + 2
+            let x = glyphWidth - spacing + max(rimEdge, progress?.boundingBoxOfPath.maxX ?? rimEdge) + 2
+            return CGRect(x: x, y: 8, width: 6, height: 6)
         }
-        let width = dotX.map { $0 + 6 } ?? glyphWidth
-        let monochrome = NSColor(white: dark ? 1 : 0, alpha: 1).cgColor
-        let drawing = glyphs.map { glyph in
-            let palette = style == .black ? [monochrome] : glyph.agent.menuInks(dark: dark).map(\.cgColor)
-            let ink = style == .black ? monochrome : glyph.agent.ink(dark: dark).cgColor
-            return (glyph: glyph, mask: AgentArtwork.masks[glyph.agent], ink: ink, palette: palette)
-        }
+        let width = compact ? glyphWidth : dot?.maxX ?? glyphWidth
         let ticketAlpha = !motion || Int(now.timeIntervalSince1970).isMultiple(of: 2) ? 1.0 : 0.32
         let image = NSImage(size: NSSize(width: width, height: 22), flipped: false) { @Sendable _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
@@ -119,17 +134,12 @@ enum MenuGlyphImage {
                 }
                 context.fillPath(using: .evenOdd)
             }
-            if drawsDot, let hiddenArrival, let dotX {
-                let age = now.timeIntervalSince(hiddenArrival)
-                let offset = motion && (0..<15).contains(age) ? -2.5 * pow(sin(.pi * age / 1.2), 2) : 0
-                context.setFillColor(alertColor(dark: dark, alpha: 1))
-                context.fillEllipse(in: CGRect(x: dotX, y: 8 + offset, width: 6, height: 6))
-            }
-            for (glyph, mask, ink, palette) in drawing {
+            context.saveGState()
+            for (glyph, periods, mask, ink, palette) in drawing {
                 let fade = motion && glyph.notice?.kind == .reset ? resetOpacity : 1
-                if glyph.newsMark == .horn {
+                if !compact && glyph.newsMark == .horn {
                     drawHorn(context, dark: dark, alpha: ticketAlpha)
-                } else if glyph.newsMark == .ticket {
+                } else if !compact && glyph.newsMark == .ticket {
                     drawTicket(context, dark: dark, alpha: ticketAlpha)
                 } else if let mask {
                     context.saveGState()
@@ -141,18 +151,30 @@ enum MenuGlyphImage {
                     context.fill(rect)
                     context.restoreGState()
                 }
-                context.translateBy(x: MenuGlyph.markWidth, y: 0)
-                for period in glyph.periods {
+                context.translateBy(x: markWidth, y: 0)
+                for period in periods {
+                    context.saveGState()
+                    context.translateBy(x: 0, y: quotaInset)
+                    context.scaleBy(x: quotaScale, y: quotaScale)
                     drawQuota(context, window: glyph.group?.windows[period], period: period, shape: shape, frame: frame,
                               palette: palette, now: now, opacity: fade)
-                    context.translateBy(x: 24, y: 0)
+                    context.restoreGState()
+                    context.translateBy(x: spacing, y: 0)
                 }
                 context.translateBy(x: 5, y: 0)
             }
             context.restoreGState()
+            if drawsDot, let hiddenArrival, let dot {
+                let age = now.timeIntervalSince(hiddenArrival)
+                let offset = !compact && motion && (0..<15).contains(age) ? -2.5 * pow(sin(.pi * age / 1.2), 2) : 0
+                context.setFillColor(alertColor(dark: dark, alpha: 1))
+                context.fillEllipse(in: dot.offsetBy(dx: 0, dy: offset))
+            }
+            context.restoreGState()
             return true
         }
-        image.isTemplate = hiddenArrival == nil && (glyphs.isEmpty || (style == .black && glyphs.allSatisfy { $0.newsMark == nil }))
+        let showsNewsMarks = !compact && glyphs.contains { $0.newsMark != nil }
+        image.isTemplate = hiddenArrival == nil && (glyphs.isEmpty || (style == .black && !showsNewsMarks))
         return image
     }
 

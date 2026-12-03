@@ -1,7 +1,7 @@
 import Foundation
 
 public enum MenuMode: String, CaseIterable, Codable, Identifiable, Sendable {
-    case pinned, rotate, events
+    case pinned, rotate, events, followApps
 
     public var id: Self { self }
     public var name: String {
@@ -9,6 +9,7 @@ public enum MenuMode: String, CaseIterable, Codable, Identifiable, Sendable {
         case .pinned: "自选常驻"
         case .rotate: "单格轮询"
         case .events: "事件优先"
+        case .followApps: "跟随应用"
         }
     }
 }
@@ -52,15 +53,17 @@ public struct MenuSelection {
 
     public func agents(
         mode: MenuMode, pinned: [Agent], pendingEvent: Agent?,
-        eligible: [Agent] = Agent.allCases.filter(\.monitorsQuota)
+        eligible: [Agent] = Agent.allCases.filter(\.monitorsQuota), runningBundleIdentifiers: Set<String> = []
     ) -> [Agent] {
-        if let frontmost, eligible.contains(frontmost) { return [frontmost] }
+        if mode != .followApps, let frontmost, eligible.contains(frontmost) { return [frontmost] }
         guard let first = eligible.first else { return [] }
         let favorites = pinned.filter(eligible.contains)
         switch mode {
         case .pinned: return favorites.isEmpty ? [first] : favorites
         case .rotate: return [eligible[cycleIndex % eligible.count]]
         case .events: return [pendingEvent.flatMap { eligible.contains($0) ? $0 : nil } ?? favorites.first ?? first]
+        case .followApps:
+            return eligible.filter { $0.desktopBundleIdentifier.map(runningBundleIdentifiers.contains) == true }
         }
     }
 }

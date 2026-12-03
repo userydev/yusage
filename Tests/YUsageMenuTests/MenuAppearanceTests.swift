@@ -9,11 +9,14 @@ final class MenuAppearanceTests: XCTestCase {
         var settings = try JSONDecoder().decode(UsageSettings.self, from: legacy)
         XCTAssertEqual(settings.selectedMenuPalette, .color)
         XCTAssertEqual(settings.selectedMenuFrame, .square)
+        XCTAssertEqual(settings.menuQuotaDisplay, .together)
         settings.menuPalette = .black
         settings.menuFrame = .round
+        settings.menuQuotaDisplay = .alternate
         let restored = try JSONDecoder().decode(UsageSettings.self, from: JSONEncoder().encode(settings))
         XCTAssertEqual(restored.selectedMenuPalette, .black)
         XCTAssertEqual(restored.selectedMenuFrame, .round)
+        XCTAssertEqual(restored.menuQuotaDisplay, .alternate)
         XCTAssertEqual(restored.shape, .bead)
         XCTAssertEqual(restored.mode, .rotate)
         XCTAssertEqual(restored.pinned, [.claude])
@@ -101,6 +104,64 @@ final class MenuAppearanceTests: XCTestCase {
     }
 
     @MainActor
+    func testSeparateQuotaIconFitsTwoCellsIncludingTheNewsDot() throws {
+        let now = Date(timeIntervalSince1970: 20)
+        let window = try XCTUnwrap(QuotaWindow(used: 0, resetAt: nil))
+        let layouts: [([QuotaPeriod], CGFloat)] = [([.month], 22), ([.fiveHours, .week, .month], 44)]
+        for (periods, width) in layouts {
+            let windows = Dictionary(uniqueKeysWithValues: periods.map { ($0, window) })
+            let group = QuotaGroup(id: "test", name: "Test", windows: windows)
+            let glyph = MenuGlyph(agent: .cursor, group: group, newsMark: .ticket, notice: nil)
+            func image(arrival: Date?) -> NSImage {
+                MenuGlyphImage.make([glyph], palette: .black, shape: .square, frame: .square,
+                                    now: now, dark: false, motion: false, hiddenArrival: arrival, compact: true)
+            }
+            let quota = image(arrival: nil)
+            XCTAssertEqual(quota.size, NSSize(width: width, height: 22))
+            XCTAssertTrue(quota.isTemplate)
+            let alert = image(arrival: now)
+            XCTAssertEqual(alert.size, quota.size)
+            XCTAssertFalse(alert.isTemplate)
+            let rep = try bitmap(alert)
+            let scale = CGFloat(rep.pixelsHigh) / alert.size.height
+            let left = try XCTUnwrap(rep.colorAt(x: 0, y: rep.pixelsHigh / 2))
+            XCTAssertGreaterThan(left.alphaComponent, 0.9)
+            let dot = try XCTUnwrap(rep.colorAt(x: Int((width - 3) * scale), y: Int(4 * scale))?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(dot.redComponent, dot.greenComponent + 0.5)
+        }
+    }
+
+    @MainActor
+    func testQuotaRotationUsesOneCellPerAgentInBothLayouts() {
+        let codex = MenuGlyph(agent: .codex, group: nil, newsMark: nil, notice: nil)
+        let claude = MenuGlyph(agent: .claude, group: nil, newsMark: nil, notice: nil)
+        func width(_ glyphs: [MenuGlyph], compact: Bool, period: QuotaPeriod? = nil) -> CGFloat {
+            MenuGlyphImage.make(glyphs, palette: .black, shape: .square, frame: .square,
+                                now: .now, dark: false, motion: false, compact: compact, preferredPeriod: period).size.width
+        }
+        XCTAssertEqual(width([codex, claude], compact: false), 137)
+        XCTAssertEqual(width([codex], compact: true), 44)
+        for period in [QuotaPeriod.fiveHours, .week] {
+            XCTAssertEqual(codex.periods(compact: false, preferredPeriod: period), [period])
+            XCTAssertEqual(codex.periods(compact: true, preferredPeriod: period), [period])
+            XCTAssertEqual(width([codex, claude], compact: false, period: period), 89)
+            XCTAssertEqual(width([codex], compact: true, period: period), 22)
+        }
+    }
+
+    func testQuotaRotationKeepsMonthlyQuotaVisible() throws {
+        let window = try XCTUnwrap(QuotaWindow(used: 0, resetAt: nil))
+        let monthly = QuotaGroup(id: "monthly", name: "Monthly", windows: [.month: window])
+        let glyph = MenuGlyph(agent: .grok, group: monthly, newsMark: nil, notice: nil)
+        XCTAssertEqual(glyph.periods(compact: false, preferredPeriod: .fiveHours), [.month])
+        XCTAssertEqual(glyph.periods(compact: true, preferredPeriod: .week), [.month])
+        let mixed = QuotaGroup(id: "mixed", name: "Mixed", windows: [.fiveHours: window, .month: window])
+        let cursor = MenuGlyph(agent: .cursor, group: mixed, newsMark: nil, notice: nil)
+        XCTAssertEqual(cursor.periods(compact: false, preferredPeriod: .fiveHours), [.fiveHours])
+        XCTAssertEqual(cursor.periods(compact: false, preferredPeriod: .week), [.month])
+    }
+
+    @MainActor
     func testHiddenDotSpacingMotionAndExpiry() throws {
         let glyph = MenuGlyph(agent: .codex, group: nil, newsMark: nil, notice: nil)
         let start = Date(timeIntervalSince1970: 20)
@@ -110,11 +171,12 @@ final class MenuAppearanceTests: XCTestCase {
         }
         let resting = image(0, motion: false)
         XCTAssertFalse(resting.isTemplate)
-        XCTAssertEqual(resting.size.width, glyph.width - 3 + 2 + 6)
+        let glyphWidth = MenuGlyph.markWidth + CGFloat(glyph.periods(compact: false).count * 24)
+        XCTAssertEqual(resting.size.width, glyphWidth - 3 + 2 + 6)
         let rep = try bitmap(resting)
         let scale = CGFloat(rep.pixelsWide) / resting.size.width
         let mid = rep.pixelsHigh / 2
-        let rimEnd = Int((glyph.width - 3) * scale)
+        let rimEnd = Int((glyphWidth - 3) * scale)
         let dotStart = rimEnd + Int(2 * scale)
         XCTAssertGreaterThan(try XCTUnwrap(rep.colorAt(x: rimEnd - 1, y: mid)).alphaComponent, 0)
         for x in rimEnd..<dotStart {

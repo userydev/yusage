@@ -28,7 +28,7 @@ struct MessagesPanel: View {
                             }
                     }
                     .accessibilityLabel(locale.text("消息来源")).help(locale.text("消息来源"))
-                    AppSettingsMenu(store: store)
+                    AppSettingsButton(store: store)
                 }
                 .buttonStyle(.plain).padding(.horizontal, 16).padding(.vertical, 9)
                 Divider()

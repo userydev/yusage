@@ -542,7 +542,7 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertTrue(try PublicResetSource.usageBar.decode(feed).filter { $0.isTimely(at: start.addingTimeInterval(72 * 3600 + 1)) }.isEmpty)
     }
 
-    func testFrontmostDesktopAgentTakesPrecedenceOverEveryMenuMode() {
+    func testFrontmostDesktopAgentTakesPrecedenceInCombinedMenuModes() {
         var selection = MenuSelection()
         let supported: [(String, Agent)] = [
             ("com.openai.codex", .codex),
@@ -552,7 +552,7 @@ final class YUsageCoreTests: XCTestCase {
         ]
         for (bundle, agent) in supported {
             XCTAssertTrue(selection.setFrontmost(bundleIdentifier: bundle, now: start))
-            for mode in MenuMode.allCases {
+            for mode in [MenuMode.pinned, .rotate, .events] {
                 XCTAssertEqual(selection.agents(mode: mode, pinned: [.claude, .codex], pendingEvent: .codex), [agent])
             }
         }
@@ -561,10 +561,26 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(selection.agents(mode: .events, pinned: [.claude, .codex], pendingEvent: .antigravity), [.antigravity])
     }
 
+    func testFollowAppsShowsOnlyRunningMonitoredDesktopAgents() throws {
+        var selection = MenuSelection()
+        selection.setFrontmost(bundleIdentifier: Agent.codex.desktopBundleIdentifier, now: start)
+        let codex = try XCTUnwrap(Agent.codex.desktopBundleIdentifier)
+        let claude = try XCTUnwrap(Agent.claude.desktopBundleIdentifier)
+        let cursor = try XCTUnwrap(Agent.cursor.desktopBundleIdentifier)
+        let eligible: [Agent] = [.codex, .claude, .antigravity, .grok]
+        func visible(_ running: Set<String>) -> [Agent] {
+            selection.agents(mode: .followApps, pinned: [.antigravity], pendingEvent: .grok,
+                             eligible: eligible, runningBundleIdentifiers: running)
+        }
+        XCTAssertEqual(visible([codex, claude, cursor]), [.codex, .claude])
+        XCTAssertEqual(visible([claude, cursor]), [.claude])
+        XCTAssertEqual(visible([cursor]), [])
+    }
+
     func testDisabledAgentIsExcludedFromForegroundAndFallbacks() {
         var selection = MenuSelection()
         selection.setFrontmost(bundleIdentifier: "com.todesktop.230313mzl4w4u92", now: start)
-        for mode in MenuMode.allCases {
+        for mode in [MenuMode.pinned, .rotate, .events] {
             XCTAssertEqual(selection.agents(mode: mode, pinned: [.cursor], pendingEvent: .cursor, eligible: [.grok]), [.grok])
             XCTAssertTrue(selection.agents(mode: mode, pinned: [.cursor], pendingEvent: .cursor, eligible: []).isEmpty)
         }

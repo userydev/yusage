@@ -16,9 +16,16 @@ enum MenuFrameShape: String, CaseIterable, Codable, Identifiable, Sendable {
     var name: String { self == .square ? "方形" : "圆形" }
 }
 
+enum MenuQuotaDisplay: String, CaseIterable, Codable, Identifiable {
+    case together, alternate
+    var id: Self { self }
+    var name: String { self == .together ? "同时显示" : "每 5 秒轮换" }
+}
+
 struct UsageSettings: Codable {
     var shape: PixelShape = .square
     var mode: MenuMode = .pinned
+    var menuQuotaDisplay: MenuQuotaDisplay = .together
     var pinned: [Agent] = [.codex, .claude]
     var group: [Agent: String] = [:]
     var resets: Set<Agent> = []
@@ -44,6 +51,7 @@ struct UsageSettings: Codable {
     }
     private enum CodingKeys: String, CodingKey {
         case shape, mode, pinned, group, resets, publicFeeds, mutedPublicNotifications, paused, menuPalette, menuFrame, language
+        case menuQuotaDisplay
         case storedLongContextThreshold = "longContextThreshold"
     }
     private enum LegacyKey: CodingKey { case credits }
@@ -54,6 +62,7 @@ struct UsageSettings: Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         shape = try c.decodeIfPresent(PixelShape.self, forKey: .shape) ?? shape
         mode = try c.decodeIfPresent(MenuMode.self, forKey: .mode) ?? mode
+        menuQuotaDisplay = try c.decodeIfPresent(MenuQuotaDisplay.self, forKey: .menuQuotaDisplay) ?? menuQuotaDisplay
         pinned = try c.decodeIfPresent([Agent].self, forKey: .pinned) ?? pinned
         group = try c.decodeIfPresent([Agent: String].self, forKey: .group) ?? group
         resets = try c.decodeIfPresent(Set<Agent>.self, forKey: .resets) ?? resets
@@ -338,6 +347,7 @@ final class UsageStore: ObservableObject {
     func setShape(_ shape: PixelShape) { settings.shape = shape; saveSettings() }
     func setMenuPalette(_ palette: MenuPalette) { settings.menuPalette = palette; saveSettings() }
     func setMenuFrame(_ frame: MenuFrameShape) { settings.menuFrame = frame; saveSettings() }
+    func setMenuQuotaDisplay(_ display: MenuQuotaDisplay) { settings.menuQuotaDisplay = display; saveSettings() }
     func setLanguage(_ language: AppLanguage) { settings.language = language; saveSettings(); notifications.registerActions(locale: locale) }
     func setMode(_ mode: MenuMode) { settings.mode = mode; saveSettings() }
 

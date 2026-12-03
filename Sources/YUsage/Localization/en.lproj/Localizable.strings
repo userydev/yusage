@@ -21,6 +21,14 @@
 "自选常驻" = "Pinned";
 "单格轮询" = "Rotate";
 "事件优先" = "Events";
+"跟随应用" = "Follow Apps";
+"关于 %@" = "About %@";
+"选中的 Agent 额度集中显示在一个 YUsage 菜单栏项里。受监控的 Agent 在前台时，优先显示它的额度。" = "Quotas for your pinned agents share one YUsage menu bar item. A monitored agent in the foreground takes priority.";
+"1. 选中「跟随应用」，打开要跟随的桌面应用，并在「Agent 与登录」中确认已启用额度监控。\n2. 悬停在菜单栏的额度图标上，确认它对应哪个 Agent。\n3. 按住 ⌘，把额度图标拖到对应应用原有菜单栏图标的右侧，再松开。\n\n应用退出后，对应的额度图标会收起。" = "1. Select Follow Apps, open the desktop app, and confirm that its quota monitoring is enabled in Agents & Sign-in.\n2. Hover over the quota icon in the menu bar to see which agent it belongs to.\n3. Hold ⌘ and drag the quota icon immediately to the right of the app’s own menu bar icon, then release.\n\nThe quota icon disappears when the app quits.";
+"按住 ⌘ 将额度图标拖到对应应用图标右边" = "Hold ⌘ and drag each quota icon next to its app";
+"额度显示" = "Quota Display";
+"同时显示" = "Show Both";
+"每 5 秒轮换" = "Alternate Every 5 Seconds";
 "常驻 Agent" = "Pinned Agents";
 "全局像素形状" = "Marker Shape";
 "像素" = "Pixel";

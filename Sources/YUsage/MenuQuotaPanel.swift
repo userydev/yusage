@@ -10,76 +10,79 @@ struct MenuQuotaPanel: View {
     private var locale: AppLocale { store.locale }
 
     var body: some View {
-        let agents = store.activeAgents
-        let groups = Dictionary(uniqueKeysWithValues: agents.compactMap { agent in
-            store.group(for: agent).map { (agent, $0) }
-        })
-        let periods = QuotaPeriod.allCases.filter { period in groups.values.contains { $0.windows[period] != nil } }
         VStack {
-            TimelineView(.periodic(from: .now, by: 60)) { tick in
-                let now = fixedNow ?? tick.date
-                let news = PopoverNews(ledger: store.credit, now: now)
-                if !news.rows.isEmpty { messageSection(news, now: now) }
-            }
-            if agents.isEmpty {
-                Text(locale.text("暂无剩余额度")).foregroundStyle(.secondary)
-            } else {
-                Grid(alignment: .leading, horizontalSpacing: 15, verticalSpacing: 8) {
-                    GridRow {
-                        Text(locale.text("剩余额度")).frame(maxWidth: .infinity, alignment: .leading)
-                        if periods.isEmpty {
-                            Text("—").frame(width: 52, alignment: .trailing)
-                        }
-                        ForEach(periods) { period in
-                            Text(locale.period(period, short: true)).frame(width: 52, alignment: .trailing)
-                        }
-                    }
-                    .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    Divider().gridCellUnsizedAxes(.horizontal)
-                    ForEach(agents) { agent in
-                        GridRow {
-                            HStack(spacing: 7) {
-                                AgentMark(agent: agent).foregroundStyle(Color(nsColor: agent.ink(dark: appearance == .dark)))
-                                    .frame(width: 15, height: 15).accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(agent.name).font(.system(size: 13, weight: .medium))
-                                    if agent == .codex, let value = store.codexCreditValue(at: .now) {
-                                        Text(value).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                                    }
-                                }
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                            if periods.isEmpty {
-                                value(nil).accessibilityLabel(locale.text("%@，暂无额度", agent.name))
-                            }
-                            ForEach(periods) { period in
-                                let remaining = groups[agent]?.windows[period]?.remaining
-                                value(remaining)
-                                    .accessibilityLabel(remaining.map {
-                                        locale.text("%@，%@，剩余 %@", agent.name, locale.period(period),
-                                                    formatQuotaPercent($0, locale: locale))
-                                    } ?? locale.text("%@，%@，暂无记录", agent.name, locale.period(period)))
-                            }
-                        }
-                    }
-                }
-            }
-            Divider()
             if showsQuickSettings {
                 VStack(alignment: .leading, spacing: 8) {
                     MenuDisplaySettings(store: store)
                     PublicFeedsToggle(store: store)
                 }
-                .pickerStyle(.segmented)
                 .controlSize(.small)
-                .frame(minWidth: 235, alignment: .leading)
-                Divider()
+            } else {
+                quotaContent
             }
+            Divider()
             footer
         }
-        // Same width with or without the message section, so the quota columns never shift.
+        // Keep the quota columns stable when opening settings or receiving a message.
         .frame(width: 355)
         .padding(.horizontal, 13).padding(.vertical, 11)
         .fixedSize()
+    }
+
+    @ViewBuilder
+    private var quotaContent: some View {
+        let agents = store.activeAgents
+        let groups = Dictionary(uniqueKeysWithValues: agents.compactMap { agent in
+            store.group(for: agent).map { (agent, $0) }
+        })
+        let periods = QuotaPeriod.allCases.filter { period in groups.values.contains { $0.windows[period] != nil } }
+        TimelineView(.periodic(from: .now, by: 60)) { tick in
+            let now = fixedNow ?? tick.date
+            let news = PopoverNews(ledger: store.credit, now: now)
+            if !news.rows.isEmpty { messageSection(news, now: now) }
+        }
+        if agents.isEmpty {
+            Text(locale.text("暂无剩余额度")).foregroundStyle(.secondary)
+        } else {
+            Grid(alignment: .leading, horizontalSpacing: 15, verticalSpacing: 8) {
+                GridRow {
+                    Text(locale.text("剩余额度")).frame(maxWidth: .infinity, alignment: .leading)
+                    if periods.isEmpty {
+                        Text("—").frame(width: 52, alignment: .trailing)
+                    }
+                    ForEach(periods) { period in
+                        Text(locale.period(period, short: true)).frame(width: 52, alignment: .trailing)
+                    }
+                }
+                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Divider().gridCellUnsizedAxes(.horizontal)
+                ForEach(agents) { agent in
+                    GridRow {
+                        HStack(spacing: 7) {
+                            AgentMark(agent: agent).foregroundStyle(Color(nsColor: agent.ink(dark: appearance == .dark)))
+                                .frame(width: 15, height: 15).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(agent.name).font(.system(size: 13, weight: .medium))
+                                if agent == .codex, let value = store.codexCreditValue(at: .now) {
+                                    Text(value).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                                }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        if periods.isEmpty {
+                            value(nil).accessibilityLabel(locale.text("%@，暂无额度", agent.name))
+                        }
+                        ForEach(periods) { period in
+                            let remaining = groups[agent]?.windows[period]?.remaining
+                            value(remaining)
+                                .accessibilityLabel(remaining.map {
+                                    locale.text("%@，%@，剩余 %@", agent.name, locale.period(period),
+                                                formatQuotaPercent($0, locale: locale))
+                                } ?? locale.text("%@，%@，暂无记录", agent.name, locale.period(period)))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     static func summaryLineLimit(for category: NoticeCategory?) -> Int? {
@@ -150,37 +153,5 @@ struct MenuQuotaPanel: View {
             .font(.system(size: 15, weight: .semibold)).monospacedDigit()
             .foregroundStyle(remaining == nil ? Color.secondary : Color.primary)
             .frame(width: 52, alignment: .trailing)
-    }
-}
-
-struct MenuDisplaySettings: View {
-    @ObservedObject var store: UsageStore
-    private var locale: AppLocale { store.locale }
-
-    var body: some View {
-        Picker(locale.text("菜单栏风格"), selection: Binding(get: { store.settings.selectedMenuPalette }, set: store.setMenuPalette)) {
-            ForEach(MenuPalette.allCases) { Text(locale.text($0.name)).tag($0) }
-        }
-        PixelShapePicker(store: store)
-        Picker(locale.text("额度外框"), selection: Binding(get: { store.settings.selectedMenuFrame }, set: store.setMenuFrame)) {
-            ForEach(MenuFrameShape.allCases) { Text(locale.text($0.name)).tag($0) }
-        }
-        Divider()
-        Picker(locale.text("菜单栏显示"), selection: Binding(get: { store.settings.mode }, set: store.setMode)) {
-            ForEach(MenuMode.allCases) { Text(locale.text($0.name)).tag($0) }
-        }
-        Divider()
-        Picker(locale.text("产品语言"), selection: Binding(get: { store.settings.selectedLanguage }, set: store.setLanguage)) {
-            ForEach(AppLanguage.allCases) { option in
-                Text(option.name(in: locale)).tag(option)
-            }
-        }
-        Menu(locale.text("常驻 Agent")) {
-            ForEach(store.activeAgents) { agent in
-                Button { store.togglePinned(agent) } label: {
-                    Label(agent.name, systemImage: store.settings.pinned.contains(agent) ? "checkmark.square" : "square")
-                }
-            }
-        }
     }
 }

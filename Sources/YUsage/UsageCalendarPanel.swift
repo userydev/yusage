@@ -591,6 +591,7 @@ private struct CalendarHeader: View {
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help(locale.text("全局像素形状")).accessibilityLabel(locale.text("全局像素形状"))
             .accessibilityValue(locale.text(shape.name))
+            AppSettingsButton(store: store)
         }
         .padding(.horizontal, 16).padding(.vertical, 9)
     }

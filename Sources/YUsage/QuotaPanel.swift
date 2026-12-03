@@ -59,7 +59,7 @@ struct QuotaPanel: View {
             .disabled(store.refreshing)
             .help(locale.text("刷新本机额度"))
             .accessibilityLabel(locale.text(store.refreshing ? "正在读取额度" : "刷新本机额度"))
-            menuSettings
+            AppSettingsButton(store: store)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, inset).padding(.vertical, 9)
@@ -74,10 +74,6 @@ struct QuotaPanel: View {
             }
         }
         .help(locale.text("色深表示消耗，淡色空心表示未观测。时段按列从左到右，每列从上到下。"))
-    }
-
-    private var menuSettings: some View {
-        AppSettingsMenu(store: store)
     }
 
     private func modelGroupMenu(_ groups: [QuotaGroup], selected: QuotaGroup, agent: Agent) -> some View {
@@ -453,30 +449,5 @@ enum PanelDate {
         value.locale = Locale(identifier: "en_US_POSIX")
         value.dateFormat = pattern
         return value
-    }
-}
-
-
-struct PublicFeedsToggle: View {
-    @ObservedObject var store: UsageStore
-    var body: some View {
-        Toggle(store.locale.text("读取公开重置消息"), isOn: Binding(get: { store.settings.readsPublicFeeds }, set: store.setPublicFeeds))
-    }
-}
-
-struct AppSettingsMenu: View {
-    @ObservedObject var store: UsageStore
-    private var locale: AppLocale { store.locale }
-    var body: some View {
-        Menu {
-            MenuDisplaySettings(store: store)
-            PublicFeedsToggle(store: store)
-            Divider()
-            Button(locale.text("发送测试通知")) { Task { await store.sendTestNotification() } }
-            Button(locale.text("退出 YUsage")) { NSApp.terminate(nil) }
-        } label: { Image(systemName: "gearshape").frame(width: 26, height: 26) }
-        .pickerStyle(.menu)
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help(locale.text("显示与应用设置")).accessibilityLabel(locale.text("显示与应用设置"))
     }
 }
