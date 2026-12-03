@@ -19,7 +19,9 @@ final class UsageAnalysisTests: XCTestCase {
         let home = tmp.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         addTeardownBlock { try FileManager.default.removeItem(at: home) }
-        return home
+        // Match the index's physical source paths when fixtures seed older databases.
+        let path = try home.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath ?? home.path
+        return URL(fileURLWithPath: path, isDirectory: true)
     }
 
     private func write(_ content: String, to file: URL) throws {
@@ -74,7 +76,8 @@ final class UsageAnalysisTests: XCTestCase {
                             (missingTree.appending(path: "pkg"), missingTree), (clone, clone)] {
             let project = projects.resolve(cwd.path)
             XCTAssertEqual(project.name, "example", cwd.path)
-            XCTAssertEqual(project.worktree, tree.path)
+            let worktree = project.worktree.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
+            XCTAssertEqual(worktree, tree.standardizedFileURL.path)
         }
         let orphan = home.appending(path: "remaining-link")
         try write("gitdir: ../removed-repo/.git/worktrees/pruned", to: orphan.appending(path: ".git"))

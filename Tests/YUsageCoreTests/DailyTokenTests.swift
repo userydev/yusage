@@ -8,7 +8,9 @@ final class DailyTokenTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appending(path: "YUsageTests-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try FileManager.default.removeItem(at: folder) }
-        return folder
+        // Use the physical path that FileManager's directory enumerator returns to the index.
+        let path = try folder.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath ?? folder.path
+        return URL(fileURLWithPath: path, isDirectory: true)
     }
 
     @discardableResult
