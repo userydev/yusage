@@ -3,8 +3,8 @@ set -eu
 
 project_dir="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$project_dir"
-swift build -c release
-binary_dir="$(swift build -c release --show-bin-path)"
+swift build -c release "$@"
+binary_dir="$(swift build -c release "$@" --show-bin-path)"
 staging="$(mktemp -d "$project_dir/.build/package.XXXXXX")"
 result="$project_dir/.build/YUsage.app"
 backup_dir=""

@@ -14,7 +14,9 @@
 
 ## Get started
 
-YUsage runs on **macOS 14.0 or later**. Building from source requires **Swift 6** and the macOS developer tools, including `iconutil` and `codesign`. A build machine using Xcode 16 needs macOS 14.5 or later. On macOS 14.0–14.4, use a standalone Swift 6 toolchain with the local SDK. [Install Swift on macOS](https://www.swift.org/install/macos/)
+YUsage runs on **macOS 14.0 or later**. Download the universal DMG from [GitHub Releases](https://github.com/userydev/yusage/releases/latest), open it, and drag YUsage to Applications. The disk image contains an ad hoc–signed app. If macOS prompts on first launch, check the release checksum and follow [Apple’s app-opening instructions](https://support.apple.com/en-us/102445).
+
+Building from source requires **Swift 6** and the macOS developer tools, including `iconutil` and `codesign`. A build machine using Xcode 16 needs macOS 14.5 or later. On macOS 14.0–14.4, use a standalone Swift 6 toolchain with the local SDK. [Install Swift on macOS](https://www.swift.org/install/macos/)
 
 ```sh
 git clone https://github.com/userydev/yusage.git
@@ -34,7 +36,9 @@ open .build/YUsage.app
 
 - **Read quota and time at a glance.** The heavy outline shows how much quota remains, and the markers inside show how long until reset. Click the item for the exact percent remaining in each window.
 - **Choose what appears.** Pin up to two agents, rotate through one agent at a time every 12 seconds, or prioritize agents with events. A monitored agent’s desktop app takes priority while it’s in the foreground.
-- **Customize appearance and language.** The gear menu offers color or black and pixel, circle, or bead markers. The marker shape also applies to both heatmaps and to the sidebar status indicators. The development build offers square and round quota frames. Choose English, Simplified Chinese, or your system language for the interface and future notifications.
+- **Follow Apps.** Each running, monitored desktop agent gets a separate item up to two quota cells wide. Unread news appears as a dot in the upper-right corner. Hold ⌘ and drag the item next to its app’s menu bar icon. Hover to see which agent the item tracks. [Apple’s menu bar guide](https://support.apple.com/guide/mac-help/mchlp1446/mac)
+- **Choose which quotas appear.** Across all menu bar modes, show both the five-hour and weekly quotas, or alternate between them every five seconds.
+- **Customize appearance and language.** Use the gear in the menu bar popover or the main window’s Usage Calendar. Click an icon preview to choose a layout, quota display, color, frame, or marker shape. The marker shape also applies to both heatmaps and the sidebar status indicators. Choose English, Simplified Chinese, or your system language for the interface and future notifications.
 
 <img src="docs/screenshots/menu-en.png" width="352" alt="Color menu bar glyphs with an unread red ticket and the remaining-quota popover for five agents">
 

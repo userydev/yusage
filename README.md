@@ -14,7 +14,9 @@
 
 ## 开始使用
 
-运行需要 **macOS 14.0 或以上**。从源码构建需要 **Swift 6** 和 macOS 开发工具（含 `iconutil`、`codesign`）。使用 Xcode 16 搭建构建环境时需 macOS 14.5 或以上。macOS 14.0–14.4 可用独立 Swift 6 工具链配合本机 SDK。[Swift macOS 安装说明](https://www.swift.org/install/macos/)
+运行需要 **macOS 14.0 或以上**。在 [GitHub Releases](https://github.com/userydev/yusage/releases/latest) 下载通用版 DMG，打开后把 YUsage 拖到「应用程序」。安装包使用临时签名。首次打开时如遇 macOS 验证提示，请核对发布页的校验值，并参阅 [Apple 的打开说明](https://support.apple.com/zh-cn/102445)。
+
+从源码构建需要 **Swift 6** 和 macOS 开发工具（含 `iconutil`、`codesign`）。使用 Xcode 16 搭建构建环境时需 macOS 14.5 或以上。macOS 14.0–14.4 可用独立 Swift 6 工具链配合本机 SDK。[Swift macOS 安装说明](https://www.swift.org/install/macos/)
 
 ```sh
 git clone https://github.com/userydev/yusage.git
@@ -34,7 +36,9 @@ open .build/YUsage.app
 
 - **一眼扫过额度与时间**。每个 Agent 的图标旁显示对应的额度周期。外框粗边表示剩余比例，框内计时格表示距重置的时间。点开弹窗后可查看各周期的精确百分比。
 - **选择显示方式**。可常驻最多两个 Agent、每 12 秒轮换显示一个 Agent，或优先显示有事件的 Agent。受监控的 Agent 桌面应用位于前台时，菜单栏优先显示它。
-- **调整外观与语言**。齿轮菜单提供黑色或彩色外观，以及像素、圆形或拼豆标记。标记形状会同步到两种热力图和侧栏状态灯。开发版可在方形和圆形额度外框间切换。界面及后续通知可选择简体中文、English 或跟随系统。
+- **跟随应用**。每个正在运行且启用了额度监控的桌面 Agent 各有一个独立的额度项，最多两格宽。未读红点在额度项右上角。按住 ⌘ 可把额度项拖到对应应用的菜单栏图标右侧。悬停可查看额度归属。 [Apple 菜单栏说明](https://support.apple.com/guide/mac-help/mchlp1446/mac)
+- **选择额度显示**。所有菜单栏模式共用一个设置，可同时显示 5 小时和周额度，也可每 5 秒轮换显示一格。
+- **调整外观与语言**。菜单栏弹层和主窗口「用量日历」的齿轮都能打开设置。点击图标预览即可应用显示方式、额度组合、颜色、外框或标记形状。标记形状也会同步到两种热力图和侧栏状态灯。界面及后续通知可选择简体中文、English 或跟随系统。
 
 <img src="docs/screenshots/menu-zh-Hans.png" width="352" alt="彩色菜单栏外框、未读红票券，以及五个 Agent 各自的剩余额度">
 
