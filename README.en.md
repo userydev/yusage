@@ -2,101 +2,146 @@
 
 [简体中文](README.md) · English
 
-<img src="Artwork/YUsage.iconset/icon_128x128.png" width="72" height="72" alt="YUsage app icon">
+YUsage puts quotas and reset times for Codex, Claude Code, Antigravity, and other agents in the macOS menu bar.
+See which agent has room for the next task, revisit local token usage, and follow public reset and card announcements.
 
-**See how much quota your coding agents have left and when it resets, right in the Mac menu bar.** YUsage uses your existing client sign-ins to track Codex, Claude Code, and other agents, summarize token usage, and follow public reset and card announcements.
+[Download for macOS](https://github.com/userydev/yusage/releases/latest) · [Getting started](#install-and-connect) ·
+[Menu bar styles](#menu-bar-styles) · [Reset data sources](#reset-data-sources)
 
-[Download for macOS](https://github.com/userydev/yusage/releases/latest) · [Supported clients](#supported-clients) · [Reset data sources](#reset-data-sources)
+## Menu bar styles
 
-![YUsage Quota Overview showing remaining quota, reset times, consumption heatmaps, and reset messages by agent](docs/screenshots/quotas-en.png)
+![Color square, color round, black square, and black round quota frames, with pixel, circle, and bead markers](docs/screenshots/menu-styles-en.png)
 
-*The screenshots use sample quota, usage, and message data.*
+*Sample indicators, enlarged to show 5-hour quota on the left and weekly quota on the right for each agent.*
+
+**Read the indicators.** The thick outline shows the fraction of quota left. More filled markers mean more time until
+reset. Each marker represents about an hour, a day, or five days in the 5-hour, weekly, and monthly windows respectively.
+Click the item for percentages and recent messages.
+
+**Change the style.** Open **YUsage in the menu bar → gear** and click a preview to apply it.
+The gear in **Usage Calendar** opens the same settings.
+
+| Setting | Effect |
+| --- | --- |
+| Menu Bar Style | **Color** uses each agent’s colors. **Black** uses a monochrome palette that adapts to the menu bar’s appearance. |
+| Quota Frame | Switch between **Square** and **Circle**. |
+| Marker Shape | Choose square **Pixel**, solid **Circle**, or ring-shaped **Bead**. The shape also applies to the heatmaps and sidebar indicators. |
+| Quota Display | **Show Both** displays the available windows side by side. **Alternate Every 5 Seconds** shows one window at a time. |
+
+### Choose which agents to show
+
+| Menu Bar Mode | Behavior |
+| --- | --- |
+| Pinned | Show up to two selected agents in one YUsage menu bar item. |
+| Rotate | Switch agents every 12 seconds. |
+| Events | Prioritize an agent with an unread reset message or a recent reset. |
+| Follow Apps | Give each running, monitored desktop agent a separate quota item. Hold ⌘ and drag it beside that app’s menu bar icon. |
+
+In Pinned, Rotate, and Events modes, a monitored agent in the foreground takes priority.
+A red horn, ticket, or dot also marks unread reset or card messages.
+
+<details>
+<summary>See the menu bar popover and settings</summary>
+
+<img src="docs/screenshots/menu-en.png" width="381" alt="Menu bar popover showing recent messages and quota percentages">
+
+<img src="docs/screenshots/menu-settings-en.png" width="381" alt="Settings with clickable style and mode previews">
+
+</details>
 
 ## Install and connect
 
-1. Download the DMG from [GitHub Releases](https://github.com/userydev/yusage/releases/latest), open it, and drag YUsage into Applications. The universal build supports **macOS 14.0 or later** on Apple silicon and Intel Macs.
-2. Sign in to the agents you want to monitor, then open YUsage. Click its menu bar item to see your remaining quota. The window button at the bottom opens the main window.
-3. Open **Agents & Sign-in** to see connection status. Choose **Check Again** to refresh the reading. For Claude Code, **Sign in to Claude Code…** starts the terminal sign-in flow. [Claude Code authentication](https://code.claude.com/docs/en/authentication)
+1. Download the DMG from [GitHub Releases](https://github.com/userydev/yusage/releases/latest) and drag YUsage into
+   Applications. Requires **macOS 14 or later** and supports Apple silicon and Intel.
+2. Sign in to the agents you want to monitor, then open YUsage. Click its menu bar item for quota, and use the
+   window button at the bottom to open the main window.
+3. Open **Agents & Sign-in** to check your connection. Use **Check Again** to refresh it or **Sign in to Claude Code…**
+   to start the terminal sign-in. [Claude Code authentication](https://code.claude.com/docs/en/authentication)
 
-The release includes a SHA-256 checksum for the ad-hoc signed DMG. If macOS asks you to verify the app on first launch, check the checksum first. [Apple’s guide to opening the app](https://support.apple.com/en-us/102445)
+The release includes a SHA-256 checksum. The DMG contains an ad-hoc signed app. [Apple’s guide to opening the app](https://support.apple.com/en-us/102445)
 
-## Features
+## What’s in the main window
 
-### Menu bar and Quota Overview
+- **Quota Overview** compares 5-hour, weekly, and monthly quota, with reset times and consumption heatmaps.
+  Card counts and credit balances appear when the account reports them.
+- **Usage Calendar and analytics** shows daily tokens, quota resets, and card expirations over 12 months.
+  Filter by agent, model, project, or time, then drill into sessions.
+  Switch between tokens and equivalent API cost calculated from public rates.
+- **Messages** brings together public resets, card announcements, and personal arrivals. Filter by agent or unread status
+  and open the original posts. Known rollout times appear in your system time zone, with Pacific Time where applicable.
 
-The heavy outline shows remaining quota. The markers inside show time until reset. Click the menu bar item for percentages and recent messages. **Quota Overview** compares 5-hour, weekly, and monthly windows, with reset times and consumption heatmaps. It also shows Codex credits and available reset cards when the account reports them. Choose a quota group where the provider exposes multiple groups.
+![Usage Calendar with a daily token heatmap, selected day details, and analytics summary](docs/screenshots/calendar-en.png)
 
-Use the gear to change colors, square or round frames, markers, and language. Pin up to two agents, rotate through them, prioritize events, or choose **Follow Apps**. Follow Apps gives every running, monitored desktop agent its own quota item. Show available windows together or rotate through them every five seconds.
+<details>
+<summary>See Quota Overview and Messages</summary>
 
-<img src="docs/screenshots/menu-en.png" width="382" alt="Menu bar popover showing new messages and remaining quota for five agents">
+![Quota Overview with remaining quota, reset times, and consumption heatmaps](docs/screenshots/quotas-en.png)
 
-### Usage Calendar and analytics
+![Messages with a reset preview, global reset, card announcement, and sample account arrival](docs/screenshots/messages-en.png)
 
-- **Usage Calendar** displays 12 months of daily token usage. Select a date to inspect totals by agent, quota resets, and reset card expirations.
-- **Usage Analytics** lets you filter by agent, model, project, and time range, then drill down from trends to individual sessions. Available log fields determine whether YUsage can identify long context, cache rebuilds, or subagent usage.
-- **Equivalent API cost** applies published API rates to priced models so you can compare usage across sessions and models. Switch to the token view for raw counts. Your provider supplies the actual bill.
+</details>
 
-![Usage Calendar and analytics summary showing the daily heatmap, selected date, estimated API cost, and context metrics](docs/screenshots/calendar-en.png)
-
-### Messages and alerts
-
-Open **Messages** to see previews, global resets, card releases, and personal arrivals. Filter by agent or unread status. When a rollout time can be parsed, YUsage shows it in the system time zone and adds Pacific Time where applicable. A notification opens the original post when available. A personal arrival opens that agent’s messages.
-
-Public feed reading is on by default. To get notifications, choose **Messages → Enable notifications**. Under **Quota Overview → agent row → …**, set **Periodic reset alerts** and **Public reset notifications** for that agent.
-
-![Messages showing a Codex reset preview, an Antigravity global reset, a sample personal card arrival, and a Codex card announcement](docs/screenshots/messages-en.png)
+The screenshots use sample account quota and usage data.
 
 ## Supported clients
 
-| Agent | Quota and sign-in | Local token records |
+| Agent | Quota or sign-in | Local token records |
 | --- | --- | --- |
-| Codex | Signed-in Codex App Server for quota windows and account data. | Session and archive `rollout-*.jsonl` / `.jsonl.zst` logs. |
-| Claude Code | Tries the signed-in usage endpoint first, then CLI `/usage`, status line `rate_limits`, or a Claude Desktop snapshot as available. | Claude Code project session `.jsonl` logs. |
-| Antigravity | Antigravity CLI `agy` **1.1.11 or later**, using `/quota` for model quota. | Desktop and CLI session `transcript.jsonl` logs. |
-| Cursor | Reads subscription usage via the desktop login. YUsage points to Grok Build quota when it verifies the same migrated account. | Cursor’s local `state.vscdb`. |
-| Grok Build | `grok usage --json` on the unified CLI, or a subscription query via `grok agent stdio` on the older CLI. | Per-turn counts in session `usage.json`. |
-| OpenCode | Detects local authentication configuration. | Token counts attached to messages in `opencode.db`. |
+| Codex | Signed-in Codex App Server. | Session and archive logs. |
+| Claude Code | Subscription usage endpoint, CLI `/usage`, status line, or Claude Desktop snapshot. | Project session `.jsonl` logs. |
+| Antigravity | Signed-in `agy` **1.1.11+**, via `/quota`. | Desktop and CLI session logs. |
+| Cursor | Desktop subscription usage. YUsage points to Grok Build quota after verifying the same migrated account. | Local `state.vscdb`. |
+| Grok Build | `grok usage --json`, or `grok agent stdio` on older CLIs. | Per-turn counts in session `usage.json`. |
+| OpenCode | Detects local authentication configuration. | Local `opencode.db`. |
 | Kimi Code | Detects local authentication configuration. | Session `wire.jsonl` logs. |
-| GitHub Copilot | Detects the desktop app. | Token counts written to the local `session-store.db`. |
-| DeepSeek TUI | Detects local authentication configuration and provides a setup command. | — |
+| GitHub Copilot | Detects the desktop app. | Local `session-store.db`. |
+| DeepSeek TUI | Detects local authentication configuration and shows a setup command. | — |
 
 [Quota providers](Sources/YUsageCore/LocalProviders.swift) · [Token record readers](Sources/YUsageCore/DailyTokenSources.swift)
 
 ## Reset data sources
 
-### Public announcements
+### Public previews, global resets, and card announcements
 
-The public feeds cover **previews, global resets, and card releases**. The table lists the endpoints the app polls and their usual intervals. Open the source control in Messages for current status. **Read public reset messages** in the gear menu controls polling.
+The app polls these **five sources**. Check their status in **Messages** or turn off **Read public reset messages** in settings.
 
-| Agent | Source | Endpoint and method | Interval |
+| Agent | Publisher or tracker | How YUsage reads it | Typical interval |
 | --- | --- | --- | --- |
-| Codex | [Tibo on X · @thsottiaux](https://x.com/thsottiaux) | Third-party [FxTwitter timeline](https://api.fxtwitter.com/2/profile/thsottiaux/statuses?count=20&with_replies=1) for original X posts. | 10 minutes |
-| Codex | [Tibo’s Bluesky mirror bot](https://bsky.app/profile/thsottiaux-bot.eurosky.social) | [Bluesky public author feed](https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=thsottiaux-bot.eurosky.social&limit=50) for mirrored posts. | 15 minutes |
-| Claude Code | [ClaudeDevs on X · @ClaudeDevs](https://x.com/ClaudeDevs) | [FxTwitter timeline](https://api.fxtwitter.com/2/profile/ClaudeDevs/statuses?count=20&with_replies=1) for public card announcements. | 10 minutes |
-| Antigravity | [GeminiReset](https://geminireset.com/methodology/) | Third-party [RSS](https://geminireset.com/feed.xml) covering one-off resets from `@_mohansolo`, `@_anshulr`, and `@antigravity`. | 10 minutes |
-| All agents | YUsage Curated | The maintainers use GitHub [`feed/resets.json`](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json) to publish, correct, or withdraw entries. | 15 minutes |
+| Codex | [Tibo on X](https://x.com/thsottiaux) | Original posts through the third-party [FxTwitter timeline](https://api.fxtwitter.com/2/profile/thsottiaux/statuses?count=20&with_replies=1). | 10 min |
+| Codex | [Tibo’s Bluesky mirror](https://bsky.app/profile/thsottiaux-bot.eurosky.social) | [Bluesky public author feed](https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=thsottiaux-bot.eurosky.social&limit=50). | 15 min |
+| Claude Code | [ClaudeDevs on X](https://x.com/ClaudeDevs) | Public card posts through the [FxTwitter timeline](https://api.fxtwitter.com/2/profile/ClaudeDevs/statuses?count=20&with_replies=1). | 10 min |
+| Antigravity | [GeminiReset](https://geminireset.com/methodology/) | Third-party [RSS](https://geminireset.com/feed.xml) covering one-off resets from `@_mohansolo`, `@_anshulr`, and `@antigravity`. | 10 min |
+| All agents | YUsage Curated | The maintainers publish, correct, or withdraw entries in GitHub [`feed/resets.json`](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json). | 15 min |
 
-YUsage merges original posts, mirrors, and curated entries when it can match them, and backs off after errors or rate limits. It fetches the public feeds anonymously and reuses existing sign-ins for account readings. [Feed configuration](Sources/YUsageCore/PublicResetPost.swift) · [Curated feed format](docs/feed.md)
+Public feeds are fetched anonymously. Matching originals, mirrors, and curated entries are merged.
+[Feed configuration](Sources/YUsageCore/PublicResetPost.swift) · [Curated feed format](docs/feed.md)
 
-### Personal quota and cards
+### Personal arrivals, card expiry, and routine resets
 
-| Data | Account source | What YUsage detects |
-| --- | --- | --- |
-| Codex reset cards | `rateLimitResetCredits` from the local Codex App Server’s `account/rateLimits/read`. | Available cards and reported expirations. A new available grant or a rise in inventory for the same account can trigger an arrival. Codex credits come from the same response’s `credits` field and have their own balance. [Codex reset guide](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex) |
-| Claude Code reset cards | `cedar_ember.grants` from `api.anthropic.com/api/oauth/usage?cedar_ember=1` using the local Claude Code sign-in. | Available counts, scheduled grants, and expirations. YUsage compares readings for the same account to detect arrivals. [Claude reset guide](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset) |
-| Antigravity account usage | `/quota` and `/credits` from the signed-in `agy` CLI. | `/quota` supplies personal model quota. Google AI credits have their own balance. |
-| Routine quota resets | Window and usage readings from each monitored account. | A passed deadline shows **Reset pending confirmation**. YUsage alerts after a fresh reading confirms a new window and restored quota. |
+| Data | Account source used to confirm it |
+| --- | --- |
+| Codex reset cards | `rateLimitResetCredits` from the Codex App Server’s `account/rateLimits/read`. The response’s `credits` field supplies the separate credit balance. [Codex reset guide](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex) |
+| Claude Code reset cards | `cedar_ember.grants` from the signed-in Claude Code usage endpoint `api.anthropic.com/api/oauth/usage?cedar_ember=1`. It supplies counts, start times, and expirations. [Claude reset guide](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset) |
+| Antigravity quota and credits | `agy /quota` for model quota and `/credits` for the separate Google AI credit balance. |
+| Routine quota resets | The account’s quota window and used percentage. The reset stays pending until readings show a new window and restored quota. |
 
-The first inventory reading establishes a baseline. Calendar expiration markers use the dates reported by your account. [Response parsers](Sources/YUsageCore/ProviderDecoders.swift) · [Arrival detection](Sources/YUsageCore/CreditMonitoring.swift)
+The first card reading establishes a baseline. New grants or a higher count for the same account can trigger an arrival.
+Expiration dates come from the account.
+[Response parsers](Sources/YUsageCore/ProviderDecoders.swift) · [Arrival detection](Sources/YUsageCore/CreditMonitoring.swift)
+
+**Get alerts.** Public feed reading is on by default. Choose **Messages → Enable notifications** to get alerts.
+Set routine reset alerts and public notifications for each agent in **Quota Overview → agent row → …**.
 
 ## Local data and development
 
-YUsage reads and incrementally indexes client logs on your Mac. Quota snapshots, settings, messages, and indexes live in `~/Library/Application Support/YUsage/`. Set `YUSAGE_DATA_DIR` to use a separate data directory.
+Usage logs are indexed on your Mac. Settings, messages, quota snapshots, and indexes are stored in
+`~/Library/Application Support/YUsage/` by default. Set `YUSAGE_DATA_DIR` to use another directory.
 
 <details>
 <summary>Build from source and troubleshoot</summary>
 
-You need Swift 6 and macOS developer tools, including `iconutil` and `codesign`. Building with Xcode 16 requires macOS 14.5 or later. On macOS 14.0–14.4, use a standalone Swift 6 toolchain with the local SDK. [Install Swift](https://www.swift.org/install/macos/)
+Requires Swift 6 and macOS developer tools. Xcode 16 requires macOS 14.5 or later.
+For macOS 14.0–14.4, use a standalone Swift 6 toolchain. [Install Swift](https://www.swift.org/install/macos/)
 
 ```sh
 git clone https://github.com/userydev/yusage.git
@@ -105,14 +150,22 @@ sh scripts/build-app.sh
 open .build/YUsage.app
 ```
 
-- `swift run YUsage --probe` checks account quota sources, timestamps, and available cards.
-- `swift run YUsage --probe-public-feeds` checks the status of all five public feeds.
-- To reuse a Claude Code status line, add `YUsage --capture-claude-statusline` with its absolute path at the front of the pipeline. The rest of the pipeline still receives the original input.
-- Add a verified official offer to `credit-announcements.json` in the data directory. The file is an array of objects with `id`, `agent`, `title`, `sourceURL`, `opensAt`, and `eligibility`. Use a supported official HTTPS URL and a future ISO 8601 time.
-- Run `swift test` for the test suite. Packaging uses the repository’s existing app icons. [Release procedure](docs/releasing.md) · [Icon generator](Artwork/make-icon.cjs)
+- `swift run YUsage --probe` shows local quota sources and readings.
+- `swift run YUsage --probe-public-feeds` checks public feed status.
+- To reuse a Claude Code status line, add `YUsage --capture-claude-statusline` with its absolute path at the start of the
+  pipeline. Downstream commands receive the original input.
+- Verified official offers can be entered in `credit-announcements.json` in the data directory. Each object has `id`,
+  `agent`, `title`, `sourceURL`, `opensAt`, and `eligibility`.
+  Use a supported official HTTPS URL and a future ISO 8601 time.
+- `swift test` runs the tests. [Release procedure](docs/releasing.md) · [Icon generator](Artwork/make-icon.cjs)
 
 </details>
 
 ## License
 
-YUsage is MIT licensed. `libzstd` and its bundled xxHash code use BSD terms. Agent marks come from Lobe Icons. RunCat365 and Lucide artwork in the earlier prototypes retain their respective licenses. [MIT](LICENSE) · [Agent marks](Sources/YUsage/AgentMarks/LICENSE-Lobe-Icons.txt) · [zstd](scripts/licenses/zstd.txt) · [xxHash](scripts/licenses/xxhash.txt) · [RunCat365](docs/research/menu-prototypes/assets/RunCat365-LICENSE.txt) · [Lucide](docs/research/menu-prototypes/assets/Lucide-LICENSE.txt)
+YUsage is MIT licensed. `libzstd` and its bundled xxHash use BSD terms. Agent marks come from Lobe Icons.
+The earlier prototypes include separately licensed RunCat365 and Lucide assets.
+[MIT](LICENSE) · [Lobe Icons](Sources/YUsage/AgentMarks/LICENSE-Lobe-Icons.txt) ·
+[zstd](scripts/licenses/zstd.txt) · [xxHash](scripts/licenses/xxhash.txt) ·
+[RunCat365](docs/research/menu-prototypes/assets/RunCat365-LICENSE.txt) ·
+[Lucide](docs/research/menu-prototypes/assets/Lucide-LICENSE.txt)
