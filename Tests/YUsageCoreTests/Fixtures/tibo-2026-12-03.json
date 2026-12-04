@@ -1,0 +1,37 @@
+{
+  "code": 200,
+  "results": [
+    {
+      "type": "status",
+      "id": "2128395632465576043",
+      "url": "https://x.com/thsottiaux/status/2128395632465576043",
+      "created_timestamp": 1796284037,
+      "text": "My dot just confirmed that the reset is done",
+      "author": {"id": "1953337039510003712", "screen_name": "thsottiaux"}
+    },
+    {
+      "type": "status",
+      "id": "2127987172976529572",
+      "url": "https://x.com/thsottiaux/status/2127987172976529572",
+      "created_timestamp": 1796186652,
+      "text": "Took a while longer to propagate, but all done. Tomorrow, we reset again. Will just say that it will by by EOD and not a specific time to give a little more flexibility.",
+      "author": {"id": "1953337039510003712", "screen_name": "thsottiaux"},
+      "quote": {
+        "type": "status",
+        "id": "2127647342405054646",
+        "url": "https://x.com/thsottiaux/status/2127647342405054646",
+        "created_timestamp": 1796105630,
+        "text": "Global reset tomorrow around 4pm PST. We're so back",
+        "author": {"id": "1953337039510003712", "screen_name": "thsottiaux"}
+      }
+    },
+    {
+      "type": "status",
+      "id": "2127647342405054646",
+      "url": "https://x.com/thsottiaux/status/2127647342405054646",
+      "created_timestamp": 1796105630,
+      "text": "Global reset tomorrow around 4pm PST. We're so back",
+      "author": {"id": "1953337039510003712", "screen_name": "thsottiaux"}
+    }
+  ]
+}

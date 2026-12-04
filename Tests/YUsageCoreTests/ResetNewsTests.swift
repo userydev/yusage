@@ -81,6 +81,80 @@ final class ResetNewsTests: XCTestCase {
         XCTAssertFalse(rss.contains { $0.sourceURL.lastPathComponent == "2125641696377712968" })
     }
 
+    func testTiboConfirmationsAndNextPreviewFromEitherSource() throws {
+        let originals = try PublicResetSource.tibo.decode(fixture("tibo-2026-12-03.json"))
+        let mirrors = try PublicResetSource.tiboMirror.decode(fixture("tibo-mirror-2026-12-03.json"))
+        let now = isoDate("2026-12-03T08:00:00Z")!
+        for leads in [originals, mirrors] {
+            XCTAssertEqual(leads.map(\.stage), [.rollout, .rollout, .announced, .announced])
+            XCTAssertTrue(leads.allSatisfy { $0.category == .quotaReset })
+            let latest = try XCTUnwrap(leads.first)
+            XCTAssertEqual(latest.publishedAt, isoDate("2026-12-03T07:47:17Z"))
+            let samePost = leads.filter { $0.publishedAt == isoDate("2026-12-02T04:44:12Z") }
+            XCTAssertEqual(Set(samePost.map(\.noticeID)).count, 2)
+            let next = try XCTUnwrap(samePost.first(where: \.isAnnouncement))
+            XCTAssertTrue(try XCTUnwrap(next.quote).contains("EOD"))
+            XCTAssertNil(next.deliveryAt)
+        }
+
+        var ledger = CreditLedger()
+        let previousPreview = try XCTUnwrap(mirrors.last)
+        _ = ledger.record([previousPreview], now: publication, successfulSources: [.tibo, .tiboMirror])
+        let first = ledger.record(mirrors, now: now)
+        let latest = try XCTUnwrap(first.toNotify.first(where: { $0.publishedAt == originals.first?.publishedAt }))
+        ledger.markRead(id: latest.id)
+        ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONEncoder().encode(ledger))
+        let replay = ledger.record(originals + mirrors, now: now)
+        XCTAssertTrue(replay.added.isEmpty)
+        XCTAssertEqual(ledger.messages(at: now, agent: .codex).count, 4)
+        XCTAssertEqual(ledger.activity.filter { !$0.isPreview }.count, 2)
+        let recent = ledger.activity.filter { $0.publishedAt != previousPreview.publishedAt }
+        XCTAssertTrue(recent.allSatisfy { $0.channel == .x })
+        XCTAssertEqual(ledger.activity.first(where: { $0.id == latest.id })?.sourceURL, originals.first?.sourceURL)
+        XCTAssertFalse(ledger.isUnread(latest.id))
+    }
+
+    func testShortTiboConfirmationRequiresVerifiedResetContext() throws {
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("tibo-2026-12-03.json")) as? [String: Any])
+        let rows = try XCTUnwrap(payload["results"] as? [[String: Any]])
+        var reply = rows[1]
+        reply["text"] = "All propagated."
+        func decode(_ posts: [[String: Any]]) throws -> [PublicCreditLead] {
+            let data = try JSONSerialization.data(withJSONObject: ["code": 200, "results": posts])
+            return try PublicResetSource.tibo.decode(data)
+        }
+        XCTAssertEqual(try decode([reply]).map(\.stage), [.rollout])
+        var quote = try XCTUnwrap(reply.removeValue(forKey: "quote") as? [String: Any])
+        XCTAssertTrue(try decode([reply]).isEmpty)
+        reply["replying_to"] = ["status": rows[2]["id"]!]
+        XCTAssertEqual(try decode([reply, rows[2]]).map(\.stage), [.rollout, .announced])
+        quote["author"] = ["id": "1", "screen_name": "thsottiaux"]
+        reply["replying_to"] = nil
+        reply["quote"] = quote
+        XCTAssertTrue(try decode([reply]).isEmpty)
+        for text in ["The server reset is done.", "The reset is done in settings.", "The reset is done when the test finishes.",
+                     "The reset is done every five hours.", "My dot just confirmed that the reset is not done.",
+                     "Took a while to propagate, but all done. Tomorrow, we reset again at 4pm if the test passes."] {
+            XCTAssertNil(resetPost(text), text)
+        }
+    }
+
+    func testWithdrawalCoversBothMessagesInTheSamePost() throws {
+        let leads = try PublicResetSource.tibo.decode(fixture("tibo-2026-12-03.json"))
+            .filter { $0.sourceURL.lastPathComponent == "2127987172976529572" }
+        let now = isoDate("2026-12-03T08:00:00Z")!
+        let original = try XCTUnwrap(leads.first)
+        let withdrawal = try curated(["publishedAt": "2026-12-02T04:44:12Z", "sourceURL": original.sourceURL.absoluteString,
+                                      "stage": "rollout", "retracted": ["en": "Withdrawn"]])
+        var ledger = CreditLedger()
+        _ = ledger.record(leads, now: now)
+        let result = ledger.record([withdrawal] + leads, now: now)
+        XCTAssertEqual(Set(result.withdrawn), Set(leads.map(\.noticeID)))
+        XCTAssertEqual(ledger.activity.compactMap(\.retraction).count, 2)
+        XCTAssertTrue(ledger.alerting(at: now).isEmpty)
+        XCTAssertTrue(ledger.record(leads, now: now).added.isEmpty)
+    }
+
     func testKeywordMatchAcrossDifferentSourcesStopsAfterTwoHours() throws {
         let first = try XCTUnwrap(ResetPostParser.parse(source: .tibo, url: URL(string: original)!,
             text: "Global reset tomorrow around 4pm PST.", published: publication))

@@ -420,7 +420,7 @@ public struct CreditLedger: Codable, Sendable {
         let rows = activity.filter { $0.agent == lead.agent && $0.kind == .announcement }
         let exact = rows.filter { row in
             if let post = row.publication { return post.samePost(as: lead) }
-            guard row.id.hasPrefix("public-codex-"), let url = row.sourceURL else { return false }
+            guard lead.followUp != true, row.id.hasPrefix("public-codex-"), let url = row.sourceURL else { return false }
             return lead.urls.contains(url) || row.id == lead.oldNoticeID
         }
         if !exact.isEmpty {
@@ -435,7 +435,7 @@ public struct CreditLedger: Codable, Sendable {
                 return Set(originals.filter { mirror.resemblesMirror(of: $0) }.map(\.sourceURL)).count == 1
             }
             // Legacy UsageBar rows have only their original timestamp and mirror URL.
-            guard lead.isOriginalLink, row.id.hasPrefix("public-codex-"), row.sourceURL?.host == "bsky.app",
+            guard lead.followUp != true, lead.isOriginalLink, row.id.hasPrefix("public-codex-"), row.sourceURL?.host == "bsky.app",
                   seenAnnouncements[row.id] == lead.publishedAt else { return false }
             return Set(originals.filter { $0.agent == lead.agent && $0.publishedAt == lead.publishedAt }.map(\.sourceURL)).count == 1
         }
@@ -465,8 +465,14 @@ public struct CreditLedger: Codable, Sendable {
         let automatic = eligible.filter { $0.source != .curated }
         let curated = eligible.filter { $0.source == .curated }.compactMap { boundLead($0) }
         let withdrawals = curated.filter { $0.retraction != nil }
+        let followUpWithdrawals = activity.compactMap { row -> PublicCreditLead? in
+            guard var preview = row.publication, preview.followUp == true, preview.retraction == nil,
+                  let withdrawal = withdrawals.first(where: { preview.sharesPostURL(with: $0) }) else { return nil }
+            preview.localizedRetraction = withdrawal.localizedRetraction
+            return preview
+        }
         let originals = (eligible + activity.compactMap(\.publication)).filter { $0.isOriginalLink && $0.publishedAt <= now }
-        for lead in withdrawals + automatic + curated.filter({ $0.retraction == nil }) {
+        for lead in withdrawals + followUpWithdrawals + automatic + curated.filter({ $0.retraction == nil }) {
             if lead.retraction == nil && lead.urls.contains(where: { withdrawnURLs?[$0] != nil }) { continue }
             let matches = matchingNotices(for: lead, originals: originals)
             if lead.retraction != nil {
@@ -476,7 +482,7 @@ public struct CreditLedger: Codable, Sendable {
                 }
             }
             let timely = lead.isTimely(at: now)
-            guard timely || lead.source == .curated && (!matches.isEmpty || lead.retraction != nil) else { continue }
+            guard timely || lead.retraction != nil || lead.source == .curated && !matches.isEmpty else { continue }
             let keys = lead.identityKeys
             let known = keys.contains { seenAnnouncements[$0] != nil }
             let retention = max(lead.deliveryAt ?? lead.publishedAt, lead.publishedAt)

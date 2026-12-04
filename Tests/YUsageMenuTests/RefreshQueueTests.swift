@@ -47,6 +47,18 @@ final class RefreshQueueTests: XCTestCase {
         XCTAssertFalse(request.shouldProbe(.grok, monitoring: false))
     }
 
+    func testMessageRetryWaitsForTheCurrentPollAndUsesCurrentSubscriptions() throws {
+        var queue = RefreshQueue()
+        XCTAssertTrue(queue.begin(agents: [.codex, .claude], forceCredits: false))
+        XCTAssertFalse(queue.begin(agents: [.codex, .claude], forceCredits: false, retryFailures: true))
+        queue.advance(currentSubscriptions: [.codex])
+        let retry = try XCTUnwrap(queue.active)
+        XCTAssertTrue(retry.retryFailures)
+        XCTAssertEqual(retry.agents, [.codex])
+        queue.advance(currentSubscriptions: [.codex])
+        XCTAssertNil(queue.active)
+    }
+
     func testWakeRequeuesOnlyFinishedAgentAndPreservesForcedCredits() throws {
         var queue = RefreshQueue()
         XCTAssertTrue(queue.begin(agents: [.codex, .claude], forceCredits: false))

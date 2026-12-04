@@ -44,6 +44,8 @@
 
 /* Agent accounts */
 "额度已连接" = "Quota connected";
+"已关联 Grok Build" = "Linked to Grok Build";
+"此 Cursor 账号已关联 Grok Build，额度由 Grok Build 提供" = "This Cursor account is linked to Grok Build, which provides its quota.";
 "已发现鉴权配置" = "Authentication configuration found";
 "未安装" = "Not installed";
 "待登录" = "Sign-in required";
@@ -501,10 +503,10 @@
 "开启系统通知" = "Enable notifications";
 "打开系统设置" = "Open System Settings";
 "系统通知没有开启。开启后，全员重置、重置预告和重置卡到账会推送到通知中心。" = "System notifications are off. Enable them to receive global resets, reset previews, and card arrivals in Notification Center.";
-"现在连不上网络，恢复后自动补读。" = "You’re offline. Messages will sync when the connection returns.";
-"%@ 暂时读不到，%@最后一次成功，正在等待重试。" = "%@ is unavailable. Last successful read %@. Waiting to retry.";
-"%@ 暂时读不到，正在等待重试。" = "%@ is unavailable. Waiting to retry.";
-"%@ 的消息可能会晚到。" = "Messages for %@ may be delayed.";
+"消息来源暂时不可用，恢复后会自动补读。" = "Message sources are temporarily unavailable. Messages will sync when they recover.";
+"%@ 的自动消息来源暂时不可用，正在等待重试。" = "Automatic message sources for %@ are temporarily unavailable. Waiting to retry.";
+"正在重试" = "Retrying";
+"重试失败的消息来源" = "Retry failed message sources";
 "不再显示" = "Dismiss";
 "没有未读消息" = "No unread messages";
 "%@ 最近 90 天没有重置消息" = "No reset messages for %@ in the last 90 days";

@@ -162,6 +162,41 @@ final class YUsageCoreTests: XCTestCase {
         }
     }
 
+    func testUnifiedGrokUsesReportedPeriodAndReset() throws {
+        let end = start.addingTimeInterval(3 * 86_400)
+        let fixture = Data("""
+            {"status":"ok","plan":"Example","period":"weekly","usedPercent":2.25,"resetsAt":\(end.timeIntervalSince1970)}
+            """.utf8)
+        let report = try SubscriptionProvider.unifiedGrok(fixture, account: "fixture", at: start)
+        XCTAssertEqual(report.login, .authenticated)
+        let reading = try XCTUnwrap(report.reading)
+        let window = try XCTUnwrap(reading.groups.first?.windows[.week])
+        XCTAssertEqual(reading.confirmedSubscriptionPeriod, .week)
+        XCTAssertEqual(window.remaining, 97.75)
+        XCTAssertEqual(window.resetAt, end)
+        XCTAssertNil(window.startAt)
+        let expired = try SubscriptionProvider.unifiedGrok(fixture, account: "fixture", at: end)
+        XCTAssertNil(expired.reading)
+        XCTAssertEqual(expired.login, .authenticated)
+        XCTAssertEqual(expired.issue, .noWindows)
+    }
+
+    func testCursorAssociationRequiresMigratedProfileAndAuthenticatedMatchingAccount() throws {
+        let profile = CursorCredential(token: "fixture", account: "fixture-account",
+                                       unifiedEmailID: GrokCLIAccount.emailID(" agent@EXAMPLE.test "))
+        let oldProfile = CursorCredential(token: "fixture", account: "fixture-account", unifiedEmailID: nil)
+        func account(email: String, authenticated: Bool) throws -> GrokCLIAccount {
+            let data = Data("""
+                {"isAuthenticated":\(authenticated),"userInfo":{"userId":"fixture","email":"\(email)"}}
+                """.utf8)
+            return try JSONDecoder().decode(GrokCLIAccount.self, from: data)
+        }
+        XCTAssertTrue(try account(email: "agent@example.test", authenticated: true).matchesCursor(profile))
+        XCTAssertFalse(try account(email: "agent@example.test", authenticated: true).matchesCursor(oldProfile))
+        XCTAssertFalse(try account(email: "other@example.test", authenticated: true).matchesCursor(profile))
+        XCTAssertFalse(try account(email: "agent@example.test", authenticated: false).matchesCursor(profile))
+    }
+
     func testQuotaComparisonsRequireSameIdentifiedAntigravityOrGrokAccount() throws {
         let due = start.addingTimeInterval(10)
         for agent in [Agent.antigravity, .grok] {

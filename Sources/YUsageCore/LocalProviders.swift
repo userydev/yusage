@@ -83,6 +83,9 @@ public actor LocalProviders {
                 guard let cli = Self.executable(for: .cursor) else {
                     return ProbeReport(issue: FileManager.default.fileExists(atPath: database.path) ? .signInRequired : .missingClient)
                 }
+                if cli.resolvingSymlinksInPath() == Self.executable(for: .grok)?.resolvingSymlinksInPath() {
+                    return ProbeReport(issue: .signInRequired)
+                }
                 let output = try? await LocalCommand.run(cli, ["status"], timeout: 8)
                 let status = output.map { String(decoding: $0, as: UTF8.self).lowercased() } ?? ""
                 if status.contains("logged in as") {
@@ -100,12 +103,17 @@ public actor LocalProviders {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
             let (data, response) = try await http.data(for: request)
-            switch (response as? HTTPURLResponse)?.statusCode {
+            let statusCode = (response as? HTTPURLResponse)?.statusCode
+            switch statusCode {
             case 200:
                 return try SubscriptionProvider.cursor(data, account: credential.account, at: .now,
                                                        previous: files.read(QuotaLedger.self, from: "quota.json")?.readings[.cursor])
-            case 401: return ProbeReport(issue: .signInRequired)
-            case 403: return ProbeReport(issue: .credentialsUnavailable)
+            case 401, 403:
+                if credential.unifiedEmailID != nil, let cli = Self.executable(for: .grok),
+                   let account = try? await unifiedGrokAccount(cli), account.matchesCursor(credential) {
+                    return ProbeReport(issue: .sharedGrokAccount, login: .authenticated)
+                }
+                return ProbeReport(issue: statusCode == 401 ? .signInRequired : .credentialsUnavailable)
             case 429: return ProbeReport(issue: .throttled)
             default: return ProbeReport(issue: .unavailable)
             }
@@ -117,11 +125,30 @@ public actor LocalProviders {
     private func grok() async -> ProbeReport {
         guard let executable = Self.executable(for: .grok) else { return ProbeReport(issue: .missingClient) }
         do {
+            if let account = try await unifiedGrokAccount(executable) {
+                guard account.isAuthenticated else { return ProbeReport(issue: .signInRequired) }
+                do {
+                    let usage = try await LocalCommand.run(executable, ["usage", "--json"])
+                    return try SubscriptionProvider.unifiedGrok(usage, account: account.account, at: .now)
+                } catch {
+                    return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse, login: .authenticated)
+                }
+            }
             let response = try await LocalCommand.run(executable, ["agent", "stdio"], mode: .grokBilling)
             return try SubscriptionProvider.grok(response, at: .now, previous: files.read(QuotaLedger.self, from: "quota.json")?.readings[.grok])
         } catch {
             return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse)
         }
+    }
+
+    private func unifiedGrokAccount(_ executable: URL) async throws -> GrokCLIAccount? {
+        let help = try? await LocalCommand.run(executable, ["--help"], timeout: 5)
+        guard let help, let commands = String(decoding: help, as: UTF8.self)
+            .components(separatedBy: "\nCommands:\n").dropFirst().first else { return nil }
+        let names = Set(commands.split(whereSeparator: \.isNewline).compactMap { $0.split(whereSeparator: \.isWhitespace).first })
+        guard names.contains("whoami"), names.contains("usage") else { return nil }
+        let data = try await LocalCommand.run(executable, ["whoami", "--format", "json"], timeout: 10, allowedExitCodes: [0, 1])
+        return try JSONDecoder().decode(GrokCLIAccount.self, from: data)
     }
 
     private func openCode() -> ProbeReport {

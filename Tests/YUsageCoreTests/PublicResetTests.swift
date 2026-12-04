@@ -295,6 +295,47 @@ final class PublicResetTests: XCTestCase {
         XCTAssertTrue(ledger.activity.allSatisfy { $0.sourceURL?.host == "x.com" })
     }
 
+    func testFxTwitterRecoversFromNotFoundWithOneRetry() async throws {
+        let now = try time("2026-12-03T08:00:00Z")
+        let transport = MockPublicFeeds([
+            .tibo: [.http(404), .http(200, fixture: try fixture("tibo-2026-12-03.json"), headers: ["ETag": "fresh"]), .http(304)],
+            .tiboMirror: [.http(200, fixture: try fixture("tibo-mirror-2026-12-03.json"))]
+        ])
+        let polling = PublicResetPolling { request in try await transport.fetch(request) }
+        let first = await polling.poll(agents: [.codex], now: now)
+        XCTAssertTrue(first.failed.isEmpty)
+        XCTAssertEqual(first.latestPost(for: .codex)?.sourceURL.host, "x.com")
+        let next = await polling.poll(agents: [.codex], now: now.addingTimeInterval(600))
+        XCTAssertTrue(next.failed.isEmpty)
+        let requests = await transport.requests
+        XCTAssertEqual(requests[.tibo]?.map(\.cachePolicy), [.reloadIgnoringLocalCacheData, .useProtocolCachePolicy, .reloadIgnoringLocalCacheData])
+        XCTAssertEqual(requests[.tibo]?.last?.value(forHTTPHeaderField: "If-None-Match"), "fresh")
+        XCTAssertEqual(requests[.tiboMirror]?.count, 1)
+    }
+
+    func testManualRetrySkipsHealthySourcesAndHonorsServerDelay() async throws {
+        let now = try time("2026-12-03T08:00:00Z")
+        let transport = MockPublicFeeds([
+            .tibo: [.http(404), .http(404), .http(200, fixture: try fixture("tibo-2026-12-03.json"))],
+            .claudeDevs: [.http(429, headers: ["Retry-After": "1200"]), .http(200, fixture: try fixture("claudedevs.json"))],
+            .tiboMirror: [.http(200, fixture: try fixture("tibo-mirror-2026-12-03.json"))]
+        ])
+        let polling = PublicResetPolling { request in try await transport.fetch(request) }
+        let first = await polling.poll(agents: [.codex, .claude], now: now)
+        XCTAssertEqual(first.failed, [.tibo, .claudeDevs])
+        let early = now.addingTimeInterval(10)
+        XCTAssertEqual(first.statuses.filter { $0.canRetry(at: early) }.map(\.source), [.tibo])
+        let retry = await polling.poll(agents: [.codex, .claude], now: early, retryFailures: true)
+        XCTAssertEqual(retry.successfulSources, [.tibo])
+        XCTAssertEqual(retry.failed, [.claudeDevs])
+        let late = await polling.poll(agents: [.codex, .claude], now: now.addingTimeInterval(1200), retryFailures: true)
+        XCTAssertEqual(late.successfulSources, [.claudeDevs])
+        let requests = await transport.requests
+        XCTAssertEqual(requests[.tibo]?.count, 3)
+        XCTAssertEqual(requests[.tiboMirror]?.count, 1)
+        XCTAssertEqual(requests[.curated]?.count, 1)
+    }
+
     func testPollingEnforcesInclusiveBodyLimitAcrossChunksWithoutContentLength() async {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ChunkedPublicFeed.self]

@@ -167,6 +167,7 @@ public struct QuotaReading: Codable, Sendable {
 
 public enum ProbeIssue: String, Error, Codable, Sendable {
     case missingClient, unsupportedClient, signInRequired, credentialsUnavailable, noWindows
+    case sharedGrokAccount
     case unavailable, throttled, timedOut, invalidResponse
 
     public var label: String {
@@ -176,6 +177,7 @@ public enum ProbeIssue: String, Error, Codable, Sendable {
         case .signInRequired: "需要在本机客户端登录"
         case .credentialsUnavailable: "本机登录凭据暂不可读"
         case .noWindows: "账户未返回可识别的额度周期"
+        case .sharedGrokAccount: "此 Cursor 账号已关联 Grok Build，额度由 Grok Build 提供"
         case .unavailable: "暂时读不到额度"
         case .throttled: "额度接口暂时限流"
         case .timedOut: "额度查询超时"

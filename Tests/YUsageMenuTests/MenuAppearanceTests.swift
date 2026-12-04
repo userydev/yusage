@@ -162,6 +162,34 @@ final class MenuAppearanceTests: XCTestCase {
     }
 
     @MainActor
+    func testCombinedSlotKeepsItsWidthAsVisibleAgentsAndNewsChange() throws {
+        let codex = MenuGlyph(agent: .codex, group: nil, newsMark: nil, notice: nil)
+        let claude = MenuGlyph(agent: .claude, group: nil, newsMark: nil, notice: nil)
+        let now = Date(timeIntervalSince1970: 20)
+        for period in [nil, QuotaPeriod.fiveHours, .week] {
+            let count = codex.periods(compact: false, preferredPeriod: period).count
+            let reserved = MenuGlyphImage.combinedWidth(periodCounts: [count, count], reservingNews: true)
+            for glyphs in [[codex, claude], [codex], []] {
+                for arrival in [nil, now] {
+                    let image = MenuGlyphImage.make(glyphs, palette: .black, shape: .square, frame: .square,
+                                                    now: now, dark: false, motion: false, hiddenArrival: arrival,
+                                                    preferredPeriod: period, minimumWidth: reserved)
+                    XCTAssertEqual(image.size.width, reserved)
+                    if glyphs.count == 1 {
+                        let rep = try bitmap(image)
+                        XCTAssertEqual(try XCTUnwrap(rep.colorAt(x: 0, y: rep.pixelsHigh / 2)).alphaComponent, 0)
+                        if arrival != nil {
+                            let dot = try XCTUnwrap(rep.colorAt(x: rep.pixelsWide - Int(3 * CGFloat(rep.pixelsWide) / reserved),
+                                                              y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+                            XCTAssertGreaterThan(dot.redComponent, dot.greenComponent + 0.5)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
     func testHiddenDotSpacingMotionAndExpiry() throws {
         let glyph = MenuGlyph(agent: .codex, group: nil, newsMark: nil, notice: nil)
         let start = Date(timeIntervalSince1970: 20)

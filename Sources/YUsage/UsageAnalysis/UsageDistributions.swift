@@ -103,6 +103,8 @@ extension UsageDashboard {
         let scale = UsageHeatScale(values)
         let weekday = ["周一","周二","周三","周四","周五","周六","周日"].map { locale.text($0) }
         let cell = max(1, (columnWidth - (short ? 0 : 26))/24)
+        let rowHeight: CGFloat = 16
+        let markSize = max(1, min(cell, rowHeight) - 2)
         let best = values.firstIndex(of: values.max() ?? 0) ?? 0, hour = best % 24
         var facts: [String] = []
         if short && r.activeDays > 0 { facts.append(locale.text("只有 %lld 天数据，先按小时看", r.activeDays)) }
@@ -146,14 +148,18 @@ extension UsageDashboard {
                             ForEach(0..<24) { h in
                                 let v = grid[w][h], level = scale.level(v)
                                 let tip = (short ? "" : weekday[w] + " ") + "\(h):00–\(h+1):00 · " + amount(v)
-                                Path(shape.mark(in: CGRect(x: 1, y: 1, width: max(1, cell - 2), height: 14))).fill(heatColor(level), style: FillStyle(eoFill: true)).frame(width: cell, height: 16).usageHoverHelp(tip).accessibilityLabel(tip)
+                                PixelMark(shape: shape, color: heatColor(level), size: markSize)
+                                    .frame(width: cell, height: rowHeight)
+                                    .contentShape(Rectangle())
+                                    .usageHoverHelp(tip)
+                                    .accessibilityLabel(tip)
                             }
                         }
                     }
                     if short {
                         GridRow {
                             ForEach(0..<24) { h in
-                                Color.clear.frame(width: cell, height: 16)
+                                Color.clear.frame(width: cell, height: rowHeight)
                                     .overlay {
                                         if h.isMultiple(of: 3) {
                                             Text(locale.text("%lld 点", h)).font(.system(size: 9)).foregroundStyle(.secondary).fixedSize()

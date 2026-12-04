@@ -65,8 +65,8 @@ open .build/YUsage.app
 | Codex | 已登录 Codex App Server 的 `account/rateLimits/read`，含额度周期和用量。可使用已安装的 CLI 或应用所带的可执行文件。 | 本机会话和归档的 `rollout-*.jsonl` / `.jsonl.zst`。 |
 | Claude Code | 优先读已登录账号的订阅用量接口，随后尝试 CLI 的 `/usage`、已接入状态栏的 `rate_limits`、Claude Desktop 的本地快照。 | Claude Code 项目会话的 `.jsonl` 日志。 |
 | Antigravity | 已登录的 Antigravity CLI `agy`（至少 **1.1.11**）。`/quota` 返回模型额度，`/credits` 返回 Google AI 积分。 | Antigravity 桌面端与 CLI 的本机会话 `transcript.jsonl`。 |
-| Cursor | 复用 Cursor 桌面登录查询 `GetCurrentPeriodUsage`，按账号返回的周期展示。Cursor CLI 的登录状态单独检测。[Cursor CLI 鉴权说明](https://cursor.com/docs/cli/reference/authentication) | Cursor 本机 `state.vscdb` 中的用量记录。 |
-| Grok Build | 通过已登录的 `grok agent stdio` 查询 `_x.ai/billing`，按账号返回的周期展示。[Grok Build 文档](https://docs.x.ai/build/overview) | 本机会话的 `usage.json`。 |
+| Cursor | 复用 Cursor 桌面登录查询 `GetCurrentPeriodUsage`。本机旧账号已迁移且与已验证的 Grok Build 账号匹配时，额度由 Grok Build 提供。[Grok Build 合并说明](https://docs.grok.com/build/whats-new) | Cursor 本机 `state.vscdb` 中的用量记录。 |
+| Grok Build | 统一 CLI 使用 `grok whoami` 验证登录，并用 `grok usage --json` 读取订阅额度。旧 CLI 继续通过 `grok agent stdio` 查询 `_x.ai/billing`。[Grok Build 文档](https://docs.grok.com/build/whats-new) | 本机会话的 `usage.json`。 |
 | OpenCode | 检查本机鉴权配置并提供登录命令。 | OpenCode 本机 `opencode.db` 中随消息记录的 Token 数。 |
 | Kimi Code | 检查本机鉴权配置并提供登录命令。 | 本机会话的 `wire.jsonl`。 |
 | GitHub Copilot | 检测本机桌面应用，登录状态在客户端内查看。[GitHub Copilot 桌面应用](https://github.com/github/app) | 本机 `session-store.db` 中客户端写入的计数。 |

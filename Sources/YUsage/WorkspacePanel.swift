@@ -116,7 +116,7 @@ struct WorkspacePanel: View {
 private extension AccountStatus {
     var tint: Color {
         switch self {
-        case .connected: .green
+        case .connected, .sharedGrok: .green
         case .signIn, .permission: .orange
         default: .secondary
         }
@@ -145,7 +145,7 @@ private struct AgentAccountPanel: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(agent.name).font(.title2.bold())
                         Text(locale.text(status.label))
-                            .foregroundStyle(status == .connected ? Color.green : Color.secondary)
+                            .foregroundStyle(status == .connected || status == .sharedGrok ? Color.green : Color.secondary)
                     }
                     Spacer()
                     Button(locale.text("重新检测")) { Task { await store.refresh(agent: agent) } }
@@ -228,7 +228,7 @@ private struct AgentAccountPanel: View {
                                 if enabled { Task { await store.refresh(agent: agent, monitoringOnly: true) } }
                             }
                         ))
-                        if let reading = store.quota.readings[agent] {
+                        if status != .sharedGrok, let reading = store.quota.readings[agent] {
                             LabeledContent(locale.text("最近读数")) {
                                 Text(reading.capturedAt, format: .dateTime.month().day().hour().minute())
                                     .monospacedDigit()

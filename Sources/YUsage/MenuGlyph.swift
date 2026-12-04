@@ -89,11 +89,27 @@ struct MenuGlyph: Sendable {
 
 @MainActor
 enum MenuGlyphImage {
+    private static let quotaSpacing: CGFloat = 24
+    private nonisolated static let groupSpacing: CGFloat = 5
+    private static let newsSpace: CGFloat = 6
+
+    static func combinedWidth(periodCounts: [Int], reservingNews: Bool) -> CGFloat {
+        width(periodCounts: periodCounts, markWidth: MenuGlyph.markWidth, spacing: quotaSpacing) +
+            (reservingNews ? newsSpace : 0)
+    }
+
+    private static func width(periodCounts: [Int], markWidth: CGFloat, spacing: CGFloat) -> CGFloat {
+        guard !periodCounts.isEmpty else { return 22 }
+        let glyphWidth = periodCounts.reduce(CGFloat.zero) { $0 + markWidth + CGFloat(max(1, $1)) * spacing }
+        return glyphWidth + CGFloat(periodCounts.count - 1) * groupSpacing
+    }
+
     static func make(_ glyphs: [MenuGlyph], palette style: MenuPalette, shape: PixelShape, frame: MenuFrameShape,
                      now: Date, dark: Bool, motion: Bool, resetOpacity: Double = 1, hiddenArrival: Date? = nil,
-                     drawsDot: Bool = true, compact: Bool = false, preferredPeriod: QuotaPeriod? = nil) -> NSImage {
+                     drawsDot: Bool = true, compact: Bool = false, preferredPeriod: QuotaPeriod? = nil,
+                     minimumWidth: CGFloat = 0) -> NSImage {
         let markWidth = compact ? 0 : MenuGlyph.markWidth
-        let spacing: CGFloat = compact ? 22 : 24
+        let spacing: CGFloat = compact ? 22 : quotaSpacing
         let quotaInset: CGFloat = compact ? 1 : 0
         let quotaScale: CGFloat = compact ? 20.0 / 22.0 : 1
         let monochrome = NSColor(white: dark ? 1 : 0, alpha: 1).cgColor
@@ -104,8 +120,7 @@ enum MenuGlyphImage {
             return (glyph: glyph, periods: periods.isEmpty ? [.week] : periods,
                     mask: compact ? nil : AgentArtwork.masks[glyph.agent], ink: ink, palette: palette)
         }
-        let groupWidth = drawing.reduce(CGFloat(0)) { $0 + markWidth + CGFloat($1.periods.count) * spacing }
-        let glyphWidth = drawing.isEmpty ? 22 : groupWidth + CGFloat((drawing.count - 1) * 5)
+        let glyphWidth = width(periodCounts: drawing.map { $0.periods.count }, markWidth: markWidth, spacing: spacing)
         let dot = hiddenArrival.map { _ -> CGRect in
             if compact { return CGRect(x: glyphWidth - 5, y: 2, width: 4, height: 4) }
             guard let last = drawing.last, let period = last.periods.last else {
@@ -118,12 +133,14 @@ enum MenuGlyphImage {
             let x = glyphWidth - spacing + max(rimEdge, progress?.boundingBoxOfPath.maxX ?? rimEdge) + 2
             return CGRect(x: x, y: 8, width: 6, height: 6)
         }
-        let width = compact ? glyphWidth : dot?.maxX ?? glyphWidth
+        let contentWidth = compact ? glyphWidth : dot?.maxX ?? glyphWidth
+        let width = compact ? contentWidth : max(contentWidth, minimumWidth)
+        let leadingInset = width - contentWidth
         let ticketAlpha = !motion || Int(now.timeIntervalSince1970).isMultiple(of: 2) ? 1.0 : 0.32
         let image = NSImage(size: NSSize(width: width, height: 22), flipped: false) { @Sendable _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.saveGState()
-            context.translateBy(x: 0, y: 22)
+            context.translateBy(x: leadingInset, y: 22)
             context.scaleBy(x: 1, y: -1)
             if drawing.isEmpty {
                 context.setFillColor(monochrome)
@@ -161,7 +178,7 @@ enum MenuGlyphImage {
                     context.restoreGState()
                     context.translateBy(x: spacing, y: 0)
                 }
-                context.translateBy(x: 5, y: 0)
+                context.translateBy(x: groupSpacing, y: 0)
             }
             context.restoreGState()
             if drawsDot, let hiddenArrival, let dot {

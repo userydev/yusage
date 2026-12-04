@@ -372,16 +372,52 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
     }
 
-    private func visibleAgents(at now: Date, news: MenuNews) -> [Agent] {
+    private func pinnedAgents(eligible: [Agent]) -> [Agent] {
+        let saved = store.settings.pinned
+        guard store.issues[.cursor] == .sharedGrokAccount, store.isMonitoring(.cursor), eligible.contains(.grok) else { return saved }
+        return saved.reduce(into: []) { result, agent in
+            let representative: Agent = agent == .cursor ? .grok : agent
+            if !result.contains(representative) { result.append(representative) }
+        }
+    }
+
+    private func combinedMenuWidth(reservingNews: Bool) -> CGFloat {
         let eligible = store.activeAgents
+        let counts = Dictionary(uniqueKeysWithValues: eligible.map { agent in
+            let glyph = MenuGlyph(agent: agent, group: store.group(for: agent), newsMark: nil, notice: nil)
+            return (agent, glyph.periods(compact: false, preferredPeriod: rotatingQuotaPeriod).count)
+        })
+        let single = MenuGlyphImage.combinedWidth(periodCounts: counts.values.max().map { [$0] } ?? [],
+                                                reservingNews: reservingNews)
+        guard store.settings.mode == .pinned else { return single }
+        // Keep the slot wide enough for the full pinned list while a foreground app takes priority.
+        let pinned = MenuSelection().agents(mode: .pinned, pinned: pinnedAgents(eligible: eligible),
+                                            pendingEvent: nil, eligible: eligible)
+        let fallback = MenuGlyphImage.combinedWidth(periodCounts: pinned.compactMap { counts[$0] },
+                                                   reservingNews: reservingNews)
+        return max(single, fallback)
+    }
+
+    private func visibleAgents(at now: Date, news: MenuNews) -> [Agent] {
         let mode = store.settings.mode
+        var eligible = store.activeAgents
+        let pinned = pinnedAgents(eligible: eligible)
+        if store.issues[.cursor] == .sharedGrokAccount, store.isMonitoring(.cursor), eligible.contains(.grok) {
+            if mode == .followApps {
+                eligible.append(.cursor)
+            } else {
+                if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Agent.cursor.desktopBundleIdentifier {
+                    return [.grok]
+                }
+            }
+        }
         let running: Set<String> = mode == .followApps ? Set(NSWorkspace.shared.runningApplications.compactMap {
             $0.isTerminated ? nil : $0.bundleIdentifier
         }) : []
         let pending = news.alerts.first { eligible.contains($0.agent) }
         let recent = store.lastNotice.flatMap { $0.kind == .reset && now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
         return menuSelection.agents(
-            mode: mode, pinned: store.settings.pinned, pendingEvent: pending?.agent ?? recent,
+            mode: mode, pinned: pinned, pendingEvent: pending?.agent ?? recent,
             eligible: eligible, runningBundleIdentifiers: running
         )
     }
@@ -481,7 +517,8 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
             }
         } else if let combinedItem {
             updateStatusItem(combinedItem, glyphs: glyphs, compact: false, arrival: news.hiddenArrival(visible: visible),
-                             alertTooltip: snapshot.tooltip, now: now)
+                             alertTooltip: snapshot.tooltip, now: now,
+                             minimumWidth: combinedMenuWidth(reservingNews: !news.alerts.isEmpty))
         }
     }
 
@@ -503,7 +540,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     }
 
     private func updateStatusItem(_ item: MenuBarItem, glyphs: [MenuGlyph], compact: Bool, arrival: Date?,
-                                  alertTooltip: String?, now: Date) {
+                                  alertTooltip: String?, now: Date, minimumWidth: CGFloat = 0) {
         guard let button = item.status.button else { return }
         let locale = store.locale
         let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -514,7 +551,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
                                         shape: store.settings.shape, frame: store.settings.selectedMenuFrame,
                                         now: now, dark: dark, motion: motion, resetOpacity: opacity ?? 1,
                                         hiddenArrival: arrival, drawsDot: compact, compact: compact,
-                                        preferredPeriod: rotatingQuotaPeriod)
+                                        preferredPeriod: rotatingQuotaPeriod, minimumWidth: minimumWidth)
         if compact && item.status.length != image.size.width { item.status.length = image.size.width }
         button.image = image
         if !compact { item.newsDot.update(button: button, arrival: arrival, now: now, motion: motion, dark: dark) }
@@ -543,7 +580,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
                 }
                 return locale.text("%@剩余 %@", name, value) + (reset.map { " · " + $0 } ?? "")
             }.joined(separator: locale.text("，"))
-            let stale = store.quota.readings[glyph.agent]?.isStale(at: now) == true ? locale.text("，上次读数") : ""
+            let stale = store.menuReading(for: glyph.agent)?.isStale(at: now) == true ? locale.text("，上次读数") : ""
             return glyph.agent.name + " " + (periods.isEmpty ? locale.text("暂无额度") : windows) + stale
         }.joined(separator: "\n")
         let tooltip = alertTooltip.map { text + "\n" + $0 } ?? text

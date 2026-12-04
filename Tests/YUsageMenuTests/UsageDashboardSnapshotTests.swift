@@ -21,11 +21,12 @@ final class UsageDashboardSnapshotTests: XCTestCase {
         let files = UsageFiles(directory: temporary)
         let now = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 11, minute: 4))!
         try seedEvents(files, now: now)
-        let states = ["default","default-wide","default-wide-dark","default-medium","default-dark","narrow","session-open","session-open-other","session-open-unassigned","cause-long","year-by-cause","week-drill","tokens",
+        let states = ["default","default-wide","default-wide-dark","default-medium","default-dark","narrow","rhythm-round","rhythm-bead","session-open","session-open-other","session-open-unassigned","cause-long","year-by-cause","week-drill","tokens",
                       "solo-codex","solo-model","pending-filter","partial-failure","session-open-tiny","no-intersection","indexing","few-days","no-quota","empty","threshold-40","unpriced","read-error","limited-details","unreadable-logs"]
         for en in [false,true] {
             for name in states where !en || name == "default" || name == "default-wide" || name == "session-open" || ["partial-failure", "limited-details", "unreadable-logs"].contains(name) {
-                let width: CGFloat = name.hasPrefix("default-wide") ? 1100 : name == "default-medium" ? 720 : name == "default-dark" ? 640 : name == "narrow" ? 420 : 850
+                let wide = name.hasPrefix("default-wide") || name.hasPrefix("rhythm-")
+                let width: CGFloat = wide ? 1100 : name == "default-medium" ? 720 : name == "default-dark" ? 640 : name == "narrow" ? 420 : 850
                 let dark = name.hasSuffix("-dark")
                 let mode: UsageAnalysisFixtureProvider.State = switch name {
                 case "few-days": .fewDays
@@ -50,6 +51,8 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                 if name == "unreadable-logs" { snapshot.unreadable = 2 }
                 var settings = UsageSettings()
                 settings.language = en ? .english : .simplifiedChinese
+                if name == "rhythm-round" { settings.shape = .round }
+                if name == "rhythm-bead" { settings.shape = .bead }
                 if name == "threshold-40" { settings.longContextThreshold = 400_000; analysis.threshold = 400_000 }
                 try files.write(settings, to: "settings.json")
                 let store = UsageStore(files: files)

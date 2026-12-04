@@ -15,6 +15,7 @@ struct MessagesPanel: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { tick in
             let now = fixedNow ?? tick.date
+            let outage = MessageSourceOutage.current(in: store.sourceStatuses, selection: agent)
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Text(locale.text("消息")).font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
@@ -22,7 +23,7 @@ struct MessagesPanel: View {
                     Button { showsSources.toggle() } label: {
                         Image(systemName: "antenna.radiowaves.left.and.right")
                             .overlay(alignment: .topTrailing) {
-                                if store.sourceStatuses.contains(where: \.isFailing) {
+                                if outage != nil {
                                     Circle().fill(.yellow).frame(width: 6, height: 6).offset(x: 3, y: -2)
                                 }
                             }
@@ -35,7 +36,7 @@ struct MessagesPanel: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         filters(store.credit.activity)
-                        alerts(now)
+                        alerts(outage)
                         messageList(store.credit.messages(at: now, unreadOnly: unreadOnly, agent: agent), now: now)
                     }
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -98,20 +99,14 @@ struct MessagesPanel: View {
         }.controlSize(.small)
     }
 
-    @ViewBuilder private func alerts(_ now: Date) -> some View {
+    @ViewBuilder private func alerts(_ outage: MessageSourceOutage?) -> some View {
         if store.notificationAuthorization != .allowed && !hidePermission {
             banner("bell", color: .blue, text: locale.text("系统通知没有开启。开启后，全员重置、重置预告和重置卡到账会推送到通知中心。"),
                    action: locale.text(store.notificationAuthorization == .denied ? "打开系统设置" : "开启系统通知"),
                    perform: { Task { await store.enableNotifications() } }, dismiss: { hidePermission = true })
         }
-        if let status = store.sourceStatuses.first(where: \.isFailing), !hideFailure {
-            let name = locale.text(status.source.label)
-            let message: String = if store.allSourcesFailing { locale.text("现在连不上网络，恢复后自动补读。") }
-            else if let last = status.lastSuccess {
-                locale.text("%@ 暂时读不到，%@最后一次成功，正在等待重试。", name, ago(last, now))
-            } else { locale.text("%@ 暂时读不到，正在等待重试。", name) }
-            let delay = !store.allSourcesFailing ? status.source.agent.map { locale.text("%@ 的消息可能会晚到。", $0.name) } : nil
-            banner("exclamationmark.triangle", color: .orange, text: [message, delay].compactMap { $0 }.joined(separator: locale == .english ? " " : ""),
+        if let outage, !hideFailure {
+            banner("exclamationmark.triangle", color: .orange, text: outage.message(in: locale),
                    action: locale.text("查看来源"), perform: { showsSources = true }, dismiss: { hideFailure = true })
         }
     }
@@ -177,7 +172,18 @@ struct MessagesPanel: View {
 
     private func sources(_ now: Date) -> some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text(locale.text("消息来源")).font(.headline)
+            HStack {
+                Text(locale.text("消息来源")).font(.headline)
+                Spacer()
+                if store.retryingPublicSources {
+                    ProgressView().controlSize(.small).accessibilityLabel(locale.text("正在重试"))
+                } else if store.sourceStatuses.contains(where: \.isFailing) {
+                    Button(locale.text("重试"), action: store.retryFailedPublicSources)
+                        .buttonStyle(.link)
+                        .disabled(!store.sourceStatuses.contains { $0.canRetry(at: now) })
+                        .help(locale.text("重试失败的消息来源"))
+                }
+            }
             ForEach(PublicResetSource.polled, id: \.self) { source in
                 let status = store.sourceStatuses.first { $0.source == source }
                 let enabled = store.settings.readsPublicFeeds && (source.agent.map(store.isMonitoring) ?? Agent.allCases.contains(where: store.isMonitoring))

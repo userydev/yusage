@@ -28,11 +28,28 @@ enum SubscriptionProvider {
                       used: config.creditUsagePercent, at: date, previous: previous)
     }
 
+    static func unifiedGrok(_ data: Data, account: String, at date: Date) throws -> ProbeReport {
+        let usage = try JSONDecoder().decode(UnifiedGrokUsage.self, from: data)
+        let period: QuotaPeriod?
+        switch usage.period {
+        case "five_hours", "5h": period = .fiveHours
+        case "weekly": period = .week
+        case "monthly": period = .month
+        default: period = nil
+        }
+        guard usage.status == "ok", let period else { return ProbeReport(issue: .noWindows, login: .authenticated) }
+        return report(.grok, source: .grokCLI, account: account, start: nil, end: usage.resetsAt?.date,
+                      used: usage.usedPercent, at: date, previous: { nil }, reportedPeriod: period)
+    }
+
     private static func report(
-        _ agent: Agent, source: QuotaSource, account: String, start: Date?, end: Date?, used: Double?, at date: Date, previous: () -> QuotaReading?
+        _ agent: Agent, source: QuotaSource, account: String, start: Date?, end: Date?, used: Double?,
+        at date: Date, previous: () -> QuotaReading?, reportedPeriod: QuotaPeriod? = nil
     ) -> ProbeReport {
         let windowPeriod: QuotaPeriod?
-        if let start, let end, start <= date {
+        if let reportedPeriod {
+            windowPeriod = reportedPeriod
+        } else if let start, let end, start <= date {
             windowPeriod = period(length: end.timeIntervalSince(start))
         } else if start == nil, !account.isEmpty, !(agent == .grok && account == "local-grok"),
                   let prior = previous(), prior.agent == agent, prior.account == account, prior.source == source,
@@ -76,6 +93,13 @@ enum SubscriptionProvider {
         }
     }
 
+    private struct UnifiedGrokUsage: Decodable {
+        let status: String
+        let period: String?
+        let usedPercent: Double?
+        let resetsAt: WireDate?
+    }
+
     private struct GrokReply: Decodable {
         let result: Result?
         let error: RPCError?
@@ -117,9 +141,33 @@ enum SubscriptionProvider {
     }
 }
 
+struct GrokCLIAccount: Decodable, Sendable {
+    let isAuthenticated: Bool
+    let userInfo: UserInfo?
+
+    struct UserInfo: Decodable, Sendable {
+        let userId: QuotaAccountID?
+        let email: String?
+    }
+
+    var account: String { userInfo?.userId?.hash ?? "local-grok" }
+
+    func matchesCursor(_ credential: CursorCredential) -> Bool {
+        guard isAuthenticated, let emailID = credential.unifiedEmailID else { return false }
+        return Self.emailID(userInfo?.email) == emailID
+    }
+
+    static func emailID(_ email: String?) -> String? {
+        guard let email = email?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              email.contains("@"), !email.contains(where: \.isWhitespace) else { return nil }
+        return opaqueID(email)
+    }
+}
+
 struct CursorCredential: Sendable {
     let token: String
     let account: String
+    let unifiedEmailID: String?
 
     static func read(from database: URL) throws -> CursorCredential? {
         guard FileManager.default.fileExists(atPath: database.path) else { return nil }
@@ -130,7 +178,13 @@ struct CursorCredential: Sendable {
         sqlite3_busy_timeout(db, 700)
         var statement: OpaquePointer?
         defer { if let statement { sqlite3_finalize(statement) } }
-        let sql = "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken' LIMIT 1"
+        let sql = """
+            SELECT token.value, profile.value, migration.value
+            FROM ItemTable token
+            LEFT JOIN ItemTable profile ON profile.key = 'cursorAuth/cachedEmail'
+            LEFT JOIN ItemTable migration ON migration.key = 'cursorAuth/hasInvalidatedMembershipForUnifiedSemanticsV2'
+            WHERE token.key = 'cursorAuth/accessToken' LIMIT 1
+            """
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
             throw ProbeIssue.credentialsUnavailable
         }
@@ -142,7 +196,13 @@ struct CursorCredential: Sendable {
         guard let bytes = sqlite3_column_text(statement, 0), sqlite3_column_bytes(statement, 0) <= 24_000 else { return nil }
         let token = String(cString: bytes).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty, !token.contains(where: \.isWhitespace) else { return nil }
-        return CursorCredential(token: token, account: opaqueID(subject(token) ?? token))
+        var unifiedEmailID: String?
+        if let migration = sqlite3_column_text(statement, 2),
+           ["1", "true"].contains(String(cString: migration).lowercased()),
+           let email = sqlite3_column_text(statement, 1), sqlite3_column_bytes(statement, 1) <= 1024 {
+            unifiedEmailID = GrokCLIAccount.emailID(String(cString: email))
+        }
+        return CursorCredential(token: token, account: opaqueID(subject(token) ?? token), unifiedEmailID: unifiedEmailID)
     }
 
     private static func subject(_ token: String) -> String? {

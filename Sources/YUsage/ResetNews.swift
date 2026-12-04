@@ -3,6 +3,28 @@ import YUsageCore
 
 enum NewsMark { case horn, ticket }
 
+enum MessageSourceOutage: Equatable {
+    case all
+    case agent(Agent)
+
+    static func current(in statuses: [PublicSourceStatus], selection: Agent?) -> Self? {
+        let scoped = statuses.filter { selection == nil || $0.source.agent == selection || $0.source.agent == nil }
+        if !scoped.isEmpty && scoped.allSatisfy(\.isFailing) { return .all }
+        for status in scoped where status.isFailing {
+            guard let agent = status.source.agent else { continue }
+            if scoped.filter({ $0.source.agent == agent }).allSatisfy(\.isFailing) { return .agent(agent) }
+        }
+        return nil
+    }
+
+    func message(in locale: AppLocale) -> String {
+        switch self {
+        case .all: locale.text("消息来源暂时不可用，恢复后会自动补读。")
+        case let .agent(agent): locale.text("%@ 的自动消息来源暂时不可用，正在等待重试。", agent.name)
+        }
+    }
+}
+
 struct MenuNews {
     let alerts: [UsageNotice]
     func mark(for agent: Agent) -> NewsMark? {

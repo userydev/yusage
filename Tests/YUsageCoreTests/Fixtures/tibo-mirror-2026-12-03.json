@@ -1,0 +1,28 @@
+{
+  "feed": [
+    {"post": {
+      "uri": "at://did:plc:rcelwndiefenpjvnm6uood4t/app.bsky.feed.post/3n3qs653h7w23",
+      "author": {"did": "did:plc:rcelwndiefenpjvnm6uood4t", "handle": "thsottiaux-bot.eurosky.social"},
+      "record": {
+        "createdAt": "2026-12-03T07:47:17.000Z",
+        "text": "My dot just confirmed that the reset is done"
+      }
+    }},
+    {"post": {
+      "uri": "at://did:plc:rcelwndiefenpjvnm6uood4t/app.bsky.feed.post/3n3nxhw5icz2d",
+      "author": {"did": "did:plc:rcelwndiefenpjvnm6uood4t", "handle": "thsottiaux-bot.eurosky.social"},
+      "record": {
+        "createdAt": "2026-12-02T04:44:12.000Z",
+        "text": "Took a while longer to propagate, but all done. Tomorrow, we reset again. Will just say that it will by by EOD and not a specific time to give a little more flexibility."
+      }
+    }},
+    {"post": {
+      "uri": "at://did:plc:rcelwndiefenpjvnm6uood4t/app.bsky.feed.post/3n3lltmonqx2b",
+      "author": {"did": "did:plc:rcelwndiefenpjvnm6uood4t", "handle": "thsottiaux-bot.eurosky.social"},
+      "record": {
+        "createdAt": "2026-12-01T06:13:50.000Z",
+        "text": "Global reset tomorrow around 4pm PST. We're so back"
+      }
+    }}
+  ]
+}

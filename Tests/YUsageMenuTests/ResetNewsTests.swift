@@ -82,6 +82,22 @@ enum NewsFixture {
 
 @MainActor
 final class ResetNewsPresentationTests: XCTestCase {
+    func testMessageSourceOutageUsesTheSelectedAgentsAvailableSources() {
+        let now = NewsFixture.now
+        let earlier = now.addingTimeInterval(-300)
+        let x = PublicSourceStatus(source: .tibo, lastSuccess: earlier, lastFailure: now)
+        let mirror = PublicSourceStatus(source: .tiboMirror, lastSuccess: now, lastFailure: earlier)
+        let unavailableMirror = PublicSourceStatus(source: .tiboMirror, lastSuccess: nil, lastFailure: now)
+        let claude = PublicSourceStatus(source: .claudeDevs, lastSuccess: nil, lastFailure: now)
+        let curated = PublicSourceStatus(source: .curated, lastSuccess: now, lastFailure: nil)
+        let statuses = [x, mirror, claude, curated]
+        XCTAssertNil(MessageSourceOutage.current(in: statuses, selection: .codex))
+        XCTAssertEqual(MessageSourceOutage.current(in: statuses, selection: nil), .agent(.claude))
+        XCTAssertEqual(MessageSourceOutage.current(in: [x, unavailableMirror, curated], selection: .codex), .agent(.codex))
+        XCTAssertEqual(MessageSourceOutage.current(in: [x, unavailableMirror, claude], selection: nil), .all)
+        XCTAssertNil(MessageSourceOutage.current(in: [], selection: nil))
+    }
+
     func testPopoverLimitsOnlyQuotaResetSummaries() {
         XCTAssertEqual(MenuQuotaPanel.summaryLineLimit(for: .quotaReset), 2)
         XCTAssertNil(MenuQuotaPanel.summaryLineLimit(for: .cardAnnouncement))

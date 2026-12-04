@@ -9,25 +9,29 @@ extension PublicResetSource {
             let payload = try JSONDecoder().decode(Timeline.self, from: data)
             guard payload.code == 200, let id = fxTwitterAuthorID, let agent else { throw ProbeIssue.unavailable }
             let handle = pageURL.lastPathComponent.lowercased()
-            return payload.results.items.compactMap { post in
-                guard post.type == "status", post.author?.id == id, post.author?.screen_name?.lowercased() == handle,
-                      let text = post.text, let url = post.url.flatMap(URL.init(string:)),
-                      let original = ResetPostParser.origin(url, agent: agent), original.author.lowercased() == handle,
-                      original.url.lastPathComponent == post.id, let date = epoch(post.created_timestamp) else { return nil }
-                return ResetPostParser.parse(source: self, url: url, text: text, published: date)
+            let entries = payload.results.items
+            return entries.flatMap { entry -> [PublicCreditLead] in
+                guard let post = entry.status.verified(authorID: id, handle: handle, agent: agent) else { return [] }
+                var preview: PublicCreditLead?
+                if self == .tibo {
+                    let parent = entry.replyingTo.flatMap { reply in entries.first { $0.status.id == reply.status }?.status }
+                    preview = referencedPreview(in: entry.quote?.verified(authorID: id, handle: handle, agent: agent),
+                                                before: post.published)
+                        ?? referencedPreview(in: parent?.verified(authorID: id, handle: handle, agent: agent),
+                                             before: post.published)
+                }
+                return ResetPostParser.parsePost(source: self, url: post.url, text: post.text, published: post.published,
+                                                 referencedPreview: preview)
             }
         case .tiboMirror:
             let payload = try JSONDecoder().decode(BlueskyFeed.self, from: data)
-            let origin = "at://\(ResetPostParser.relayDID)/app.bsky.feed.post/"
-            return payload.feed.items.compactMap { entry in
-                let post = entry.post
-                guard entry.reason == nil, post.author.did == ResetPostParser.relayDID,
-                      post.author.handle == ResetPostParser.relay, post.uri.hasPrefix(origin),
-                      let published = isoDate(post.record.createdAt) else { return nil }
-                let rkey = post.uri.dropFirst(origin.count)
-                guard let url = URL(string: "https://bsky.app/profile/\(ResetPostParser.relay)/post/\(rkey)") else { return nil }
-                return ResetPostParser.parse(source: self, url: url, text: post.record.text, published: published,
-                                             legacyID: "tibo-bsky-\(rkey)")
+            let posts = payload.feed.items.filter { $0.reason == nil }.map(\.post)
+            return posts.flatMap { entry -> [PublicCreditLead] in
+                guard let post = entry.verified() else { return [] }
+                let parent = entry.record.reply.flatMap { reply in posts.first { $0.uri == reply.parent?.uri }?.verified() }
+                return ResetPostParser.parsePost(source: self, url: post.url, text: post.text, published: post.published,
+                                                 legacyID: "tibo-bsky-\(post.url.lastPathComponent)",
+                                                 referencedPreview: referencedPreview(in: parent, before: post.published))
             }
         case .usageBar:
             let payload = try JSONDecoder().decode(UsageBarFeed.self, from: data)
@@ -41,7 +45,15 @@ extension PublicResetSource {
             return try GeminiResetRSS.decode(data)
         }
     }
+
+    private func referencedPreview(in post: FeedPost?, before published: Date) -> PublicCreditLead? {
+        guard let post, post.published < published else { return nil }
+        return ResetPostParser.parsePost(source: self, url: post.url, text: post.text, published: post.published)
+            .last(where: \.isAnnouncement)
+    }
 }
+
+private typealias FeedPost = (url: URL, text: String, published: Date)
 
 // Skip an individual malformed row without treating a broken envelope or an unreadable page as healthy.
 private struct FeedRows<Row: Decodable>: Decodable {
@@ -64,11 +76,34 @@ private struct Timeline: Decodable {
     let results: FeedRows<Post>
 
     struct Post: Decodable {
+        let status: Status
+        let quote: Status?
+        let replyingTo: Reply?
+        private enum CodingKeys: String, CodingKey { case quote, replyingTo = "replying_to" }
+        struct Reply: Decodable { let status: String }
+
+        init(from decoder: Decoder) throws {
+            status = try Status(from: decoder)
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            quote = try? values.decode(Status.self, forKey: .quote)
+            replyingTo = try? values.decode(Reply.self, forKey: .replyingTo)
+        }
+    }
+
+    struct Status: Decodable {
         let type: String
         let id, url, text: String?
         let created_timestamp: Double?
         let author: Author?
         struct Author: Decodable { let id, screen_name: String? }
+
+        func verified(authorID: String, handle: String, agent: Agent) -> FeedPost? {
+            guard type == "status", author?.id == authorID, author?.screen_name?.lowercased() == handle,
+                  let text, let url = url.flatMap(URL.init(string:)),
+                  let original = ResetPostParser.origin(url, agent: agent), original.author.lowercased() == handle,
+                  original.url.lastPathComponent == id, let published = epoch(created_timestamp) else { return nil }
+            return (original.url, text, published)
+        }
     }
 }
 
@@ -84,7 +119,23 @@ private struct BlueskyFeed: Decodable {
         let author: Author
         let record: Record
         struct Author: Decodable { let did, handle: String }
-        struct Record: Decodable { let text, createdAt: String }
+        struct Record: Decodable {
+            let text, createdAt: String
+            let reply: Reply?
+            struct Reply: Decodable {
+                let parent: Reference?
+                struct Reference: Decodable { let uri: String }
+            }
+        }
+
+        func verified() -> FeedPost? {
+            let origin = "at://\(ResetPostParser.relayDID)/app.bsky.feed.post/"
+            guard author.did == ResetPostParser.relayDID, author.handle == ResetPostParser.relay,
+                  uri.hasPrefix(origin), let published = isoDate(record.createdAt) else { return nil }
+            let rkey = uri.dropFirst(origin.count)
+            guard let url = URL(string: "https://bsky.app/profile/\(ResetPostParser.relay)/post/\(rkey)") else { return nil }
+            return (url, record.text, published)
+        }
     }
 }
 

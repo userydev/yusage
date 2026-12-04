@@ -106,6 +106,7 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
     public internal(set) var localizedNote: [String: String]?
     public internal(set) var localizedRetraction: [String: String]?
     var calibrated: Bool?
+    var followUp: Bool?
 
     var urls: Set<URL> {
         let accepted = (aliases ?? []).filter { source != .curated || CuratedResetFeed.isMirror($0, for: agent) }
@@ -115,8 +116,12 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
 
     public var isAnnouncement: Bool { stage == .announced }
     var isOriginalLink: Bool { sourceURL.host == "x.com" }
-    var noticeID: String { "public-\(agent.rawValue)-" + opaqueID(sourceURL.absoluteString) }
-    var oldNoticeID: String? { legacyID.map { "public-codex-" + opaqueID($0) } }
+    var noticeID: String { noticeKey(for: sourceURL) }
+    var oldNoticeID: String? { followUp == true ? nil : legacyID.map { "public-codex-" + opaqueID($0) } }
+
+    private func noticeKey(for url: URL) -> String {
+        "public-\(agent.rawValue)-" + opaqueID(url.absoluteString) + (followUp == true ? "-follow-up" : "")
+    }
 
     func isTimely(at now: Date) -> Bool {
         guard publishedAt <= now else { return false }
@@ -127,6 +132,10 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
     }
 
     func samePost(as other: Self) -> Bool {
+        (followUp == true) == (other.followUp == true) && sharesPostURL(with: other)
+    }
+
+    func sharesPostURL(with other: Self) -> Bool {
         guard agent == other.agent else { return false }
         return !urls.isDisjoint(with: other.urls) && !conflictsWithOriginal(of: other)
     }
@@ -154,7 +163,7 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
     }
 
     var identityKeys: [String] {
-        var keys = urls.map { "public-\(agent.rawValue)-" + opaqueID($0.absoluteString) }
+        var keys = urls.map { noticeKey(for: $0) }
         if let oldNoticeID { keys.append(oldNoticeID) }
         if let curatedID { keys.append("curated-\(agent.rawValue)-" + opaqueID(curatedID)) }
         return keys
@@ -240,7 +249,8 @@ extension PublicCreditLead {
                   aliases: try c.decodeIfPresent([URL].self, forKey: .aliases),
                   curatedID: try c.decodeIfPresent(String.self, forKey: .curatedID), localizedScope: try c.decodeIfPresent([String: String].self, forKey: .localizedScope),
                   localizedNote: try c.decodeIfPresent([String: String].self, forKey: .localizedNote),
-                  localizedRetraction: try c.decodeIfPresent([String: String].self, forKey: .localizedRetraction), calibrated: try c.decodeIfPresent(Bool.self, forKey: .calibrated))
+                  localizedRetraction: try c.decodeIfPresent([String: String].self, forKey: .localizedRetraction),
+                  calibrated: try c.decodeIfPresent(Bool.self, forKey: .calibrated), followUp: try c.decodeIfPresent(Bool.self, forKey: .followUp))
     }
 }
 
@@ -282,25 +292,50 @@ enum ResetPostParser {
 
     static func parse(source: PublicResetSource, url: URL, text: String, published: Date,
                       delivery: Date? = nil, plans: [String] = [], legacyID: String? = nil) -> PublicCreditLead? {
+        parsePost(source: source, url: url, text: text, published: published,
+                  delivery: delivery, plans: plans, legacyID: legacyID).first
+    }
+
+    static func parsePost(source: PublicResetSource, url: URL, text: String, published: Date,
+                          delivery: Date? = nil, plans: [String] = [], legacyID: String? = nil,
+                          referencedPreview: PublicCreditLead? = nil) -> [PublicCreditLead] {
         guard let agent = source.agent, let origin = origin(url, agent: agent),
-              validPostTime(origin.url, published: published), text.utf8.count <= 32_000 else { return nil }
+              validPostTime(origin.url, published: published), text.utf8.count <= 32_000 else { return [] }
         let post = text.lowercased().replacingOccurrences(of: "’", with: "'")
         // A billing correction can mention a compensatory card in a later paragraph (or relay part).
-        if agent == .codex, post.matches(#"\b(?:billing (?:mistake|correction|error)|reach your limits \d+% faster|charge you for the difference on past usage)\b"#) { return nil }
-        for sentence in text.matches(of: /(?:\d\.(?=\d)|[^.!?\n])+[.!?]?/) {
+        if agent == .codex, post.matches(#"\b(?:billing (?:mistake|correction|error)|reach your limits \d+% faster|charge you for the difference on past usage)\b"#) { return [] }
+        let sentences = text.matches(of: /(?:\d\.(?=\d)|[^.!?\n])+[.!?]?/).map { sentence in
             let quote = String(sentence.output).trimmingCharacters(in: .whitespacesAndNewlines)
             let clause = quote.lowercased().replacingOccurrences(of: "’", with: "'")
-            guard !clause.hasSuffix("?"),
-                  !clause.matches(#"\b(?:perhaps|maybe|hopefully|might|hypothetically|if|wish|could|not|never|won't|can't|isn't|aren't|didn't|haven't|hasn't|would|without)\b|\bno (?:more |new |extra |free )?(?:global|full|banked|saved|resets?|plans)\b"#),
-                  let classification = classify(clause: clause, post: post, agent: agent, source: source)
-            else { continue }
+            return (quote: quote, clause: clause)
+        }
+        let nextReset = agent == .codex ? sentences.firstIndex { isStatement($0.clause) && $0.clause.matches(resetAgain) } : nil
+        var leads: [PublicCreditLead] = []
+        for (index, sentence) in sentences.enumerated() {
+            let clause = sentence.clause
+            let schedulesAnother = index == nextReset
+            guard leads.isEmpty || schedulesAnother, isStatement(clause) else { continue }
+            let anotherFollows = nextReset.map { $0 > index } == true
+            let confirmation = agent == .codex ? tiboConfirmation(in: clause, hasPreview: referencedPreview != nil,
+                                                                 anotherFollows: anotherFollows) : nil
+            let classification: (NoticeCategory, PublicResetStage, String)?
+            if let confirmation {
+                let category = confirmation.contextual ? referencedPreview?.category ?? .quotaReset : .quotaReset
+                classification = (category, .rollout, confirmation.action)
+            } else if schedulesAnother {
+                classification = (.quotaReset, .announced, #"\breset again\b"#)
+            } else {
+                classification = classify(clause: clause, post: post, agent: agent, source: source)
+            }
+            guard let classification else { continue }
             let (category, stage, action) = classification
             let actionRange = clause.range(of: action, options: .regularExpression)
             let resetEnd = actionRange?.upperBound ?? clause.firstMatch(of: /\breset(?:s|ting)?\b/)?.range.upperBound
             let time = stage == .announced ? PublicResetTime.parse(clause, published: published, reported: delivery,
                                                                   inferPacific: category == .quotaReset, afterAction: resetEnd) : nil
+            let context = confirmation?.contextual == true ? referencedPreview : nil
             let scope = agent == .claude && category == .cardAnnouncement ? claudeCard(in: [clause])?.scope :
-                audience(clause: clause, post: post, plans: plans, agent: agent)
+                audience(clause: clause, post: post, plans: plans, agent: agent) ?? context?.scope
             let deadline = /\b(?:use|apply) it(?: any ?time)? (?:before|until|by) ([a-z]+ \d{1,2} at \d{1,2}(?::\d{2})?\s*[ap]m (?:pt|pst|pdt|utc))\b/.ignoresCase()
             let timing: String?
             if agent == .claude, category == .cardAnnouncement, let match = text.firstMatch(of: deadline) {
@@ -313,12 +348,41 @@ enum ResetPostParser {
             let start = actionRange?.lowerBound ?? clause.startIndex
             let signature = clause[start...].prefix(while: { $0 != "(" })
                 .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
-            return PublicCreditLead(source: source, sourceURL: origin.url, author: origin.author, publishedAt: published,
+            var quote = sentence.quote
+            if schedulesAnother, let following = sentences.dropFirst(index + 1).first,
+               following.clause.matches(#"\b(?:eod|end of (?:the )?day)\b"#) {
+                quote += " " + following.quote
+            }
+            leads.append(PublicCreditLead(source: source, sourceURL: origin.url, author: origin.author, publishedAt: published,
                 stage: stage, scope: scope, deliveryAt: time?.date, timing: timing, mirrorSignature: signature,
                 legacyID: legacyID, agent: agent, category: category, quote: String(quote.prefix(200)),
-                approximate: time?.approximate, timeZone: time?.zone, timeZoneInferred: time?.inferredZone == true ? true : nil)
+                approximate: time?.approximate, timeZone: time?.zone, timeZoneInferred: time?.inferredZone == true ? true : nil,
+                followUp: leads.isEmpty ? nil : true))
+            if stage != .rollout || !anotherFollows { break }
         }
-        return nil
+        return leads
+    }
+
+    private static let resetAgain = #"^(?:(?:today|tomorrow|tonight),?\s+we(?:'ll| will)? reset again|we(?:'ll| will)? reset again (?:today|tomorrow|tonight|by (?:eod|end of day)|in \d+ (?:hours?|minutes?)))(?:[.!]?$|\s+(?:at |by |around |in ).+)$"#
+
+    private static func isStatement(_ clause: String) -> Bool {
+        !clause.hasSuffix("?") &&
+            !clause.matches(#"\b(?:perhaps|maybe|hopefully|might|hypothetically|if|wish|could|not|never|won't|can't|isn't|aren't|didn't|haven't|hasn't|would|without)\b|\bno (?:more |new |extra |free )?(?:global|full|banked|saved|resets?|plans)\b"#)
+    }
+
+    private static func tiboConfirmation(in clause: String, hasPreview: Bool, anotherFollows: Bool)
+        -> (action: String, contextual: Bool)? {
+        let text = clause.replacingOccurrences(of: #"^@thsottiaux\s+"#, with: "", options: .regularExpression)
+        guard !text.matches(#"\b(?:as soon as|when|once|until|before|will|tomorrow|every|each|automatically|normally|routine|in settings|test account|my account)\b"#)
+        else { return nil }
+        let explicit = #"(?:^|\bconfirm(?:ed|s)(?: that)? )(?:(?:the|our) )?(?:(?:codex|global|full|quota|usage|rate limit) )*resets? (?:(?:is|are|has(?: been)?|have(?: been)?) )?(?:(?:now|all|fully) )?(?:done|complete[d]?|propagated|live)\b"#
+        if text.matches(explicit) { return (explicit, false) }
+        let limits = #"^(?:(?:the|our|codex) )*(?:usage(?: limits)?|quotas?|(?:rate )?limits?) (?:has|have) (?:just )?been reset\b"#
+        if text.matches(limits) { return (limits, false) }
+        let propagation = #"^(?:it )?took [^.!?]{1,60} to propagate, but (?:it(?:'s| is) )?all done[.!]?$"#
+        if (hasPreview || anotherFollows) && text.matches(propagation) { return (propagation, true) }
+        let short = #"^(?:(?:and )?(?:it(?:'s| is) )?)?(?:all (?:done|propagated)|fully propagated|done(?: and dusted)?)[.!]?$"#
+        return hasPreview && text.matches(short) ? (short, true) : nil
     }
 
     private static func classify(clause: String, post: String, agent: Agent, source: PublicResetSource)

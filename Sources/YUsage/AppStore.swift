@@ -96,6 +96,7 @@ struct RefreshQueue {
         var agents: Set<Agent>
         var forceCredits: Bool
         var onWake = false
+        var retryFailures = false
         var manualAgents: Set<Agent> = []
 
         func shouldProbe(_ agent: Agent, monitoring: Bool) -> Bool {
@@ -107,20 +108,24 @@ struct RefreshQueue {
     private var pending: Request?
 
     /// The caller that starts the first round drains all queued requests.
-    mutating func begin(agents: Set<Agent>, forceCredits: Bool, manual: Bool = false, onWake: Bool = false) -> Bool {
+    mutating func begin(agents: Set<Agent>, forceCredits: Bool, manual: Bool = false, onWake: Bool = false,
+                        retryFailures: Bool = false) -> Bool {
         guard let active else {
-            self.active = Request(agents: agents, forceCredits: forceCredits, onWake: onWake, manualAgents: manual ? agents : [])
+            self.active = Request(agents: agents, forceCredits: forceCredits, onWake: onWake,
+                                  retryFailures: retryFailures, manualAgents: manual ? agents : [])
             return true
         }
         if manual { self.active?.manualAgents.formUnion(agents.intersection(active.agents)) }
         let missing = agents.subtracting(active.agents)
         let needsForce = forceCredits && !active.forceCredits
-        if !missing.isEmpty || needsForce || onWake {
+        let needsRetry = retryFailures && !active.retryFailures
+        if !missing.isEmpty || needsForce || onWake || needsRetry {
             var next = pending ?? Request(agents: [], forceCredits: false)
             next.agents.formUnion(missing)
             if manual { next.manualAgents.formUnion(missing) }
             next.onWake = next.onWake || onWake
             next.forceCredits = next.forceCredits || needsForce
+            next.retryFailures = next.retryFailures || needsRetry
             pending = next
         }
         return false
@@ -139,11 +144,12 @@ struct RefreshQueue {
 }
 
 enum AccountStatus: Equatable {
-    case connected, localConfiguration, missing, signIn, permission, cached, noQuota, waiting, unavailable, inClient
+    case connected, sharedGrok, localConfiguration, missing, signIn, permission, cached, noQuota, waiting, unavailable, inClient
 
     var label: String {
         switch self {
         case .connected: "额度已连接"
+        case .sharedGrok: "已关联 Grok Build"
         case .localConfiguration: "已发现鉴权配置"
         case .missing: "未安装"
         case .signIn: "待登录"
@@ -183,7 +189,7 @@ final class UsageStore: ObservableObject {
     @Published private(set) var notificationIssue = false
     @Published var notificationAuthorization: NotificationPermission = .undetermined
     @Published var sourceStatuses: [PublicSourceStatus] = []
-    var allSourcesFailing: Bool { !sourceStatuses.isEmpty && sourceStatuses.allSatisfy(\.isFailing) }
+    @Published private(set) var retryingPublicSources = false
     var openMessages: ((Agent?) -> Void)?
     @Published private(set) var diskIssue = false
     @Published private(set) var lastNotice: UsageNotice?
@@ -305,7 +311,10 @@ final class UsageStore: ObservableObject {
     }
 
     var activeAgents: [Agent] {
-        Agent.allCases.filter { $0.monitorsQuota && isMonitoring($0) && (clients[$0]?.installed == true || quota.readings[$0] != nil) }
+        Agent.allCases.filter { agent in
+            agent.monitorsQuota && isMonitoring(agent) && issues[agent] != .sharedGrokAccount &&
+                (clients[agent]?.installed == true || quota.readings[agent] != nil)
+        }
     }
 
     func isMonitoring(_ agent: Agent) -> Bool { settings.paused?.contains(agent) != true }
@@ -320,12 +329,14 @@ final class UsageStore: ObservableObject {
     func accountStatus(for agent: Agent, at now: Date) -> AccountStatus {
         if login[agent] == .localConfiguration { return .localConfiguration }
         if clients[agent]?.installed != true { return .missing }
+        if issues[agent] == .sharedGrokAccount { return .sharedGrok }
         if issues[agent] == .signInRequired { return .signIn }
         if issues[agent] == .credentialsUnavailable { return .permission }
         if issues[agent] == .noWindows, login[agent] == .authenticated { return .noQuota }
         if let reading = quota.readings[agent] {
             return reading.source == .claudeDesktop || reading.isStale(at: now) || issues[agent] != nil ? .cached : .connected
         }
+        if login[agent] == .authenticated { return .noQuota }
         if !agent.monitorsQuota || issues[agent] == .unsupportedClient { return .inClient }
         return issues[agent] == nil ? .waiting : .unavailable
     }
@@ -338,8 +349,12 @@ final class UsageStore: ObservableObject {
     }
 
     func group(for agent: Agent) -> QuotaGroup? {
-        let all = quota.readings[agent]?.groups ?? []
+        let all = menuReading(for: agent)?.groups ?? []
         return all.first { $0.id == settings.group[agent] } ?? all.first
+    }
+
+    func menuReading(for agent: Agent) -> QuotaReading? {
+        quota.readings[issues[agent] == .sharedGrokAccount ? .grok : agent]
     }
 
     func setGroup(_ group: String, for agent: Agent) { settings.group[agent] = group; saveSettings() }
@@ -467,22 +482,31 @@ final class UsageStore: ObservableObject {
         await quotas
     }
 
-    private func refreshCreditSources(force: Bool = false, onWake: Bool = false) async {
-        guard creditQueue.begin(agents: settings.publicSubscriptions, forceCredits: force, onWake: onWake) else { return }
+    func retryFailedPublicSources() {
+        guard !retryingPublicSources, sourceStatuses.contains(where: { $0.canRetry(at: .now) }) else { return }
+        retryingPublicSources = true
+        Task { await refreshCreditSources(retryFailures: true) }
+    }
+
+    private func refreshCreditSources(force: Bool = false, onWake: Bool = false, retryFailures: Bool = false) async {
+        guard creditQueue.begin(agents: settings.publicSubscriptions, forceCredits: force,
+                                onWake: onWake, retryFailures: retryFailures) else { return }
         while let request = creditQueue.active {
-            await pollCreditSources(subscribed: request.agents, force: request.forceCredits, onWake: request.onWake)
+            await pollCreditSources(request)
+            if request.retryFailures { retryingPublicSources = false }
             creditQueue.advance(currentSubscriptions: settings.publicSubscriptions)
         }
     }
 
-    private func pollCreditSources(subscribed: Set<Agent>, force: Bool, onWake: Bool) async {
+    private func pollCreditSources(_ request: RefreshQueue.Request) async {
         let announcements = files.announcements().filter { isMonitoring($0.agent) }
         if !announcements.isEmpty {
             let notices = credit.record(announcements, now: .now)
             persist(credit, to: "credits.json")
             await publish(notices)
         }
-        let publicReport = await publicCredits.poll(agents: subscribed, now: .now, onWake: onWake)
+        let publicReport = await publicCredits.poll(agents: request.agents, now: .now, onWake: request.onWake,
+                                                    retryFailures: request.retryFailures)
         let selected = settings.publicSubscriptions
         sourceStatuses = publicReport.statuses.filter { status in
             status.source.agent.map(selected.contains) ?? !selected.isEmpty
@@ -495,7 +519,8 @@ final class UsageStore: ObservableObject {
             notifications.withdraw(result.withdrawn)
             await publish(result.toNotify)
         }
-        if isMonitoring(.antigravity), force || lastCreditPoll.map({ Date.now.timeIntervalSince($0) >= 900 }) ?? true {
+        if isMonitoring(.antigravity), request.forceCredits || request.onWake || !request.retryFailures,
+           request.forceCredits || lastCreditPoll.map({ Date.now.timeIntervalSince($0) >= 900 }) ?? true {
             lastCreditPoll = .now
             if let balance = await providers.readAntigravityCredits() { await recordCredit(balance) }
         }

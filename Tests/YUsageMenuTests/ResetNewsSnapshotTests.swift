@@ -27,6 +27,10 @@ final class ResetNewsSnapshotTests: XCTestCase {
         try renderStates(["msgs-partial", "pop-partial", "quota-partial"])
     }
 
+    func testCodexMessagesWithHealthyMirror() throws {
+        try renderStates(["msgs-codex-mirror", "msgs-codex-mirror-sources"])
+    }
+
     private func renderStates(_ states: [String]) throws {
         guard let path = ProcessInfo.processInfo.environment["YUSAGE_SNAPSHOT_DIR"], !path.isEmpty else {
             throw XCTSkip("Set YUSAGE_SNAPSHOT_DIR to render reset messages.")
@@ -62,8 +66,10 @@ final class ResetNewsSnapshotTests: XCTestCase {
                 try files.write(settings, to: "settings.json")
                 let store = UsageStore(files: files)
                 store.notificationAuthorization = name == "msgs-notify-off" ? .undetermined : name == "msgs-notify-denied" ? .denied : .allowed
+                let codexMirror = name.hasPrefix("msgs-codex-mirror")
                 store.sourceStatuses = PublicResetSource.polled.map { source in
                     let failed = name == "msgs-offline" || name == "msgs-sources-failing" && source == .claudeDevs
+                        || codexMirror && source == .tibo
                     return PublicSourceStatus(source: source, lastSuccess: now.addingTimeInterval(failed ? -38*60 : -120),
                                               lastFailure: failed ? now : nil)
                 }
@@ -104,9 +110,9 @@ final class ResetNewsSnapshotTests: XCTestCase {
                             try render(MenuQuotaPanel(store: store, fixedNow: now, openWorkspace: {}), store: store, dark: dark, file: file)
                         } else {
                             let navigation = WorkspaceNavigation()
-                            let agent: Agent? = name == "msgs-filter-codex" ? .codex : name == "msgs-filter-empty" ? .claude : nil
+                            let agent: Agent? = name == "msgs-filter-codex" || codexMirror ? .codex : name == "msgs-filter-empty" ? .claude : nil
                             navigation.select(name.hasPrefix("quota-") ? .overview : .messages(agent))
-                            navigation.showsSources = name == "msgs-sources-failing"
+                            navigation.showsSources = name == "msgs-sources-failing" || name == "msgs-codex-mirror-sources"
                             navigation.unreadOnly = name == "msgs-unread-only"
                             let page = WorkspacePanel(store: store, navigation: navigation, fixedNow: now)
                                 .frame(width: name == "msgs-narrow" ? 540 : 1040, height: 740)

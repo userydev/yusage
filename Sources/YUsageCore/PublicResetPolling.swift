@@ -4,9 +4,15 @@ public struct PublicSourceStatus: Sendable, Equatable {
     public let source: PublicResetSource
     public let lastSuccess: Date?
     public let lastFailure: Date?
+    public internal(set) var retryAfter: Date?
+
     public var isFailing: Bool {
         guard let lastFailure else { return false }
         return lastSuccess.map { lastFailure > $0 } ?? true
+    }
+
+    public func canRetry(at now: Date) -> Bool {
+        isFailing && (retryAfter.map { now >= $0 } ?? true)
     }
 }
 
@@ -49,8 +55,13 @@ public actor PublicResetPolling {
         var modified: String?
         var cached: [PublicCreditLead]?
         var next = Date.distantPast
+        var retryAfter: Date?
         var failures = 0
         var issue: String?
+
+        func status(for source: PublicResetSource) -> PublicSourceStatus {
+            PublicSourceStatus(source: source, lastSuccess: lastSuccess, lastFailure: lastFailure, retryAfter: retryAfter)
+        }
     }
 
     public init() {
@@ -80,7 +91,8 @@ public actor PublicResetPolling {
 
     init(fetch: @escaping Fetch) { self.fetch = fetch }
 
-    public func poll(agents: Set<Agent> = Set(Agent.allCases), now: Date, onWake: Bool = false) async -> PublicFeedReport {
+    public func poll(agents: Set<Agent> = Set(Agent.allCases), now: Date, onWake: Bool = false,
+                     retryFailures: Bool = false) async -> PublicFeedReport {
         let enabled = PublicResetSource.polled.filter { source in
             source.agent.map(agents.contains) ?? !agents.isEmpty
         }
@@ -88,7 +100,9 @@ public actor PublicResetPolling {
         await withTaskGroup(of: (PublicResetSource, State).self) { group in
             for source in enabled {
                 let state = states[source] ?? State()
-                guard now >= state.next || (onWake && state.failures == 0), inFlight.insert(source).inserted else { continue }
+                let scheduled = (!retryFailures || onWake) && (now >= state.next || (onWake && state.failures == 0))
+                let retry = retryFailures && state.status(for: source).canRetry(at: now)
+                guard scheduled || retry, inFlight.insert(source).inserted else { continue }
                 requested.insert(source)
                 group.addTask { [fetch] in
                     (source, await Self.check(source: source, state: state, now: now, fetch: fetch))
@@ -106,7 +120,7 @@ public actor PublicResetPolling {
             state.cached?.filter { agents.contains($0.agent) && $0.retraction == nil && $0.publishedAt <= now }.max { $0.publishedAt < $1.publishedAt }
         }
         let issues = states.filter { enabled.contains($0.key) }.compactMapValues(\.issue)
-        let statuses = enabled.map { PublicSourceStatus(source: $0, lastSuccess: states[$0]?.lastSuccess, lastFailure: states[$0]?.lastFailure) }
+        let statuses = enabled.map { (states[$0] ?? State()).status(for: $0) }
         return PublicFeedReport(leads: leads, issues: issues, statuses: statuses,
                                 successfulSources: requested.subtracting(issues.keys),
                                 allFailed: !requested.isEmpty && requested.allSatisfy { issues[$0] != nil }, latest: latest)
@@ -118,11 +132,19 @@ public actor PublicResetPolling {
         request.setValue(state.etag, forHTTPHeaderField: "If-None-Match")
         request.setValue(state.modified, forHTTPHeaderField: "If-Modified-Since")
         var retryAfter: Date?
+        var rateLimited = false
         var issue: String?
         do {
-            let (data, response) = try await fetch(request)
+            var (data, response) = try await fetch(request)
             guard response.url == source.feedURL else { throw ProbeIssue.invalidResponse }
+            // Known FxTwitter timelines can return a transient 404. Allow normal HTTP caching on one retry.
+            if source.usesFxTwitter, response.statusCode == 404, response.value(forHTTPHeaderField: "Retry-After") == nil {
+                request.cachePolicy = .useProtocolCachePolicy
+                (data, response) = try await fetch(request)
+                guard response.url == source.feedURL else { throw ProbeIssue.invalidResponse }
+            }
             issue = "HTTP \(response.statusCode)"
+            if let value = response.value(forHTTPHeaderField: "Retry-After") { retryAfter = retryDate(value, now: now) }
             switch response.statusCode {
             case 200:
                 guard data.count <= (source == .curated ? CuratedResetFeed.maxBytes : maxBodyBytes) else { throw URLError(.dataLengthExceedsMaximum) }
@@ -132,14 +154,17 @@ public actor PublicResetPolling {
                 state.modified = response.value(forHTTPHeaderField: "Last-Modified")
             case 304 where state.cached != nil:
                 break
-            case 429, 503:
-                if let value = response.value(forHTTPHeaderField: "Retry-After") { retryAfter = retryDate(value, now: now) }
+            case 429:
+                rateLimited = true
+                throw ProbeIssue.unavailable
+            case 503:
                 throw ProbeIssue.unavailable
             default: throw ProbeIssue.invalidResponse
             }
             state.lastSuccess = now
             state.failures = 0
             state.issue = nil
+            state.retryAfter = nil
             state.next = now.addingTimeInterval(source.interval)
         } catch {
             state.lastFailure = now
@@ -151,6 +176,7 @@ public actor PublicResetPolling {
             state.failures = min(state.failures + 1, 5)
             let delay = min(maxBackoff, 300 * (1 << (state.failures - 1)))
             state.next = max(now.addingTimeInterval(Double(delay)), retryAfter ?? .distantPast)
+            state.retryAfter = rateLimited ? state.next : retryAfter
         }
         return state
     }
