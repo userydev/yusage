@@ -228,7 +228,24 @@ private struct AgentAccountPanel: View {
                                 if enabled { Task { await store.refresh(agent: agent, monitoringOnly: true) } }
                             }
                         ))
-                        if status != .sharedGrok, let reading = store.quota.readings[agent] {
+                        if let reading = store.menuReading(for: agent) {
+                            if reading.agent == .grok, let quota = store.group(for: agent) {
+                                ForEach(Agent.grok.periods(in: quota)) { period in
+                                    if let window = quota.windows[period] {
+                                        LabeledContent("Grok Build · " + locale.period(period)) {
+                                            HStack(spacing: 8) {
+                                                Text(formatQuotaPercent(window.remaining, locale: locale))
+                                                    .monospacedDigit()
+                                                if let date = window.resetAt {
+                                                    Text(locale.text("%@ 重置", PanelDate.reset(date, relativeTo: timeline.date, locale: locale)))
+                                                        .font(.caption)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             LabeledContent(locale.text("最近读数")) {
                                 Text(reading.capturedAt, format: .dateTime.month().day().hour().minute())
                                     .monospacedDigit()

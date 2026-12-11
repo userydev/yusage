@@ -250,7 +250,9 @@ final class UsageStore: ObservableObject {
 
     func refresh(forceCredits: Bool = false, agent only: Agent? = nil, monitoringOnly: Bool = false) async {
         discoverClients()
-        let selected = only.map { [$0] } ?? Agent.allCases.filter { agent in
+        let selected = only.map { agent in
+            agent == .cursor && cursorUsesGrokQuota ? [agent, .grok] : [agent]
+        } ?? Agent.allCases.filter { agent in
             (clients[agent]?.installed == true || quota.readings[agent] != nil) && isMonitoring(agent)
         }
         guard quotaQueue.begin(agents: Set(selected), forceCredits: forceCredits,
@@ -317,6 +319,12 @@ final class UsageStore: ObservableObject {
         }
     }
 
+    var cursorUsesGrokQuota: Bool { issues[.cursor] == .sharedGrokAccount }
+    var cursorUsesGrokQuotaInMenu: Bool { cursorUsesGrokQuota && isMonitoring(.cursor) }
+    var pinnedQuotaAgents: [Agent] {
+        MenuSelection.pinnedQuotaAgents(settings.pinned, cursorUsesGrokQuota: cursorUsesGrokQuotaInMenu)
+    }
+
     func isMonitoring(_ agent: Agent) -> Bool { settings.paused?.contains(agent) != true }
 
     func setMonitoring(_ enabled: Bool, for agent: Agent) {
@@ -349,12 +357,12 @@ final class UsageStore: ObservableObject {
     }
 
     func group(for agent: Agent) -> QuotaGroup? {
-        let all = menuReading(for: agent)?.groups ?? []
-        return all.first { $0.id == settings.group[agent] } ?? all.first
+        guard let reading = menuReading(for: agent) else { return nil }
+        return reading.groups.first { $0.id == settings.group[reading.agent] } ?? reading.groups.first
     }
 
     func menuReading(for agent: Agent) -> QuotaReading? {
-        quota.readings[issues[agent] == .sharedGrokAccount ? .grok : agent]
+        quota.readings[agent.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuota)]
     }
 
     func setGroup(_ group: String, for agent: Agent) { settings.group[agent] = group; saveSettings() }
@@ -367,13 +375,16 @@ final class UsageStore: ObservableObject {
     func setMode(_ mode: MenuMode) { settings.mode = mode; saveSettings() }
 
     func togglePinned(_ agent: Agent) {
-        if settings.pinned.contains(agent) {
-            guard settings.pinned.count > 1 else { return }
-            settings.pinned.removeAll { $0 == agent }
+        let owner = agent.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuotaInMenu)
+        var pinned = pinnedQuotaAgents
+        if pinned.contains(owner) {
+            guard pinned.count > 1 else { return }
+            pinned.removeAll { $0 == owner }
         } else {
-            settings.pinned.append(agent)
-            if settings.pinned.count > 2 { settings.pinned.removeFirst() }
+            pinned.append(owner)
+            if pinned.count > 2 { pinned.removeFirst() }
         }
+        settings.pinned = pinned
         saveSettings()
     }
 

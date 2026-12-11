@@ -37,7 +37,7 @@ The gear in **Usage Calendar** opens the same settings.
 | Events | Prioritize an agent with an unread reset message or a recent reset. |
 | Follow Apps | Give each running, monitored desktop agent a separate quota item. Hold ⌘ and drag it beside that app’s menu bar icon. |
 
-In Pinned, Rotate, and Events modes, a monitored agent in the foreground takes priority.
+In Pinned, Rotate, and Events modes, a monitored agent in the foreground takes priority. Grok Bot and linked Cursor accounts show the same Grok Build quota and share one menu bar item in Follow Apps mode.
 A red horn, ticket, or dot also marks unread reset or card messages.
 
 <details>

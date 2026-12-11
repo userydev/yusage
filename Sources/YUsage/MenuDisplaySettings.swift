@@ -36,7 +36,7 @@ struct MenuDisplaySettings: View {
                 Menu(locale.text("常驻 Agent")) {
                     ForEach(store.activeAgents) { agent in
                         Button { store.togglePinned(agent) } label: {
-                            Label(agent.name, systemImage: store.settings.pinned.contains(agent) ? "checkmark.square" : "square")
+                            Label(agent.name, systemImage: store.pinnedQuotaAgents.contains(agent) ? "checkmark.square" : "square")
                         }
                     }
                 }

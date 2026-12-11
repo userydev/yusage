@@ -186,7 +186,8 @@ enum ClaudeCodeUsage {
     }
 
     private static func resetDate(in line: String, at now: Date) -> Date? {
-        guard let match = line.firstMatch(of: /(?i)\bresets?\s+(?:(?:on|at)\s+)?(.+?)(?:\s*\(([^()]+)\))?\s*$/)
+        // Claude Code can append elapsed window progress after a middle dot.
+        guard let match = line.firstMatch(of: /(?i)\bresets?\s+(?:(?:on|at)\s+)?([^·]+?)(?:\s*\(([^()]+)\))?(?:\s*·.*)?\s*$/)
         else { return nil }
         let timeZoneName = match.2.map(String.init)
         let zone = timeZoneName.flatMap { TimeZone(identifier: $0) ?? TimeZone(abbreviation: $0) } ?? .current

@@ -94,6 +94,11 @@ public actor LocalProviders {
                 return ProbeReport(issue: .signInRequired)
             }
 
+            if credential.unifiedEmailID != nil, let cli = Self.executable(for: .grok),
+               let account = try? await unifiedGrokAccount(cli), account.matchesCursor(credential) {
+                return ProbeReport(issue: .sharedGrokAccount, login: .authenticated)
+            }
+
             // Reuse the IDE's active login for Cursor's own read-only period-usage RPC.
             var request = URLRequest(url: URL(string: "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage")!)
             request.httpMethod = "POST"
@@ -103,17 +108,12 @@ public actor LocalProviders {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
             let (data, response) = try await http.data(for: request)
-            let statusCode = (response as? HTTPURLResponse)?.statusCode
-            switch statusCode {
+            switch (response as? HTTPURLResponse)?.statusCode {
             case 200:
                 return try SubscriptionProvider.cursor(data, account: credential.account, at: .now,
                                                        previous: files.read(QuotaLedger.self, from: "quota.json")?.readings[.cursor])
-            case 401, 403:
-                if credential.unifiedEmailID != nil, let cli = Self.executable(for: .grok),
-                   let account = try? await unifiedGrokAccount(cli), account.matchesCursor(credential) {
-                    return ProbeReport(issue: .sharedGrokAccount, login: .authenticated)
-                }
-                return ProbeReport(issue: statusCode == 401 ? .signInRequired : .credentialsUnavailable)
+            case 401: return ProbeReport(issue: .signInRequired)
+            case 403: return ProbeReport(issue: .credentialsUnavailable)
             case 429: return ProbeReport(issue: .throttled)
             default: return ProbeReport(issue: .unavailable)
             }

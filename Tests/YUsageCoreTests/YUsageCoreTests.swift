@@ -378,6 +378,26 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(windows[.week]?.resetAt, iso.date(from: "2026-12-01T03:00:00Z"))
     }
 
+    func testClaudeCodeUsageReadsResetsWithWindowProgress() throws {
+        let iso = ISO8601DateFormatter()
+        let now = try XCTUnwrap(iso.date(from: "2026-12-11T21:42:00Z"))
+        let response = """
+          Current session
+          16% used
+          Resets 4:40pm (America/Los_Angeles) · 2h 58m of 5h
+          Current week (all models)
+          49% used
+          Resets Dec 15 at 12pm (America/Los_Angeles) · day 4 of 7
+          Current week (Fable)
+          34% used
+          Resets Dec 16 at 12pm (America/Los_Angeles)
+        """
+        let reading = try XCTUnwrap(ClaudeCodeUsage.reading(from: response, account: "fixture", at: now))
+        let windows = try XCTUnwrap(reading.groups.first?.windows)
+        XCTAssertEqual(windows[.fiveHours]?.resetAt, iso.date(from: "2026-12-12T00:40:00Z"))
+        XCTAssertEqual(windows[.week]?.resetAt, iso.date(from: "2026-12-15T20:00:00Z"))
+    }
+
     func testClaudeCodeUsageDoesNotTreatModelOnlyQuotaAsSharedQuota() {
         let scoped = "Current week (Sonnet only)\n20% used\nResets Dec 1, 3am (UTC)"
         XCTAssertNil(ClaudeCodeUsage.reading(from: scoped, account: "fixture", at: start))
@@ -583,7 +603,8 @@ final class YUsageCoreTests: XCTestCase {
             ("com.openai.codex", .codex),
             ("com.anthropic.claudefordesktop", .claude),
             ("com.google.antigravity", .antigravity),
-            ("com.todesktop.230313mzl4w4u92", .cursor)
+            ("com.todesktop.230313mzl4w4u92", .cursor),
+            ("com.anysphere.sand", .grok)
         ]
         for (bundle, agent) in supported {
             XCTAssertTrue(selection.setFrontmost(bundleIdentifier: bundle, now: start))
@@ -610,6 +631,31 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(visible([codex, claude, cursor]), [.codex, .claude])
         XCTAssertEqual(visible([claude, cursor]), [.claude])
         XCTAssertEqual(visible([cursor]), [])
+    }
+
+    func testGrokBotAndLinkedCursorShareOneQuotaInAllMenuModes() throws {
+        let cursor = try XCTUnwrap(Agent.cursor.desktopBundleIdentifier)
+        let bot = try XCTUnwrap(Agent.grok.desktopBundleIdentifier)
+        let eligible: [Agent] = [.codex, .cursor, .grok]
+        var selection = MenuSelection()
+        for bundle in [cursor, bot] {
+            selection.setFrontmost(bundleIdentifier: bundle, now: start)
+            for mode in [MenuMode.pinned, .rotate, .events] {
+                XCTAssertEqual(selection.agents(mode: mode, pinned: [.codex], pendingEvent: nil, eligible: eligible,
+                                                cursorUsesGrokQuota: true), [.grok])
+            }
+            XCTAssertFalse(selection.advance(mode: .rotate, panelOpen: false, now: start.addingTimeInterval(20),
+                                             eligible: eligible, cursorUsesGrokQuota: true))
+        }
+        for running: Set<String> in [[bot], [cursor], [bot, cursor]] {
+            XCTAssertEqual(selection.agents(mode: .followApps, pinned: [], pendingEvent: nil, eligible: eligible,
+                                            runningBundleIdentifiers: running, cursorUsesGrokQuota: true), [.grok])
+        }
+        XCTAssertEqual(selection.agents(mode: .followApps, pinned: [], pendingEvent: nil, eligible: eligible,
+                                        runningBundleIdentifiers: [bot, cursor]), [.cursor, .grok])
+        selection.setFrontmost(bundleIdentifier: "com.apple.finder", now: start)
+        XCTAssertEqual(selection.agents(mode: .pinned, pinned: [.cursor, .grok, .codex], pendingEvent: nil,
+                                        eligible: eligible, cursorUsesGrokQuota: true), [.grok, .codex])
     }
 
     func testDisabledAgentIsExcludedFromForegroundAndFallbacks() {

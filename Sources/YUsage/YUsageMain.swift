@@ -372,15 +372,6 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
     }
 
-    private func pinnedAgents(eligible: [Agent]) -> [Agent] {
-        let saved = store.settings.pinned
-        guard store.issues[.cursor] == .sharedGrokAccount, store.isMonitoring(.cursor), eligible.contains(.grok) else { return saved }
-        return saved.reduce(into: []) { result, agent in
-            let representative: Agent = agent == .cursor ? .grok : agent
-            if !result.contains(representative) { result.append(representative) }
-        }
-    }
-
     private func combinedMenuWidth(reservingNews: Bool) -> CGFloat {
         let eligible = store.activeAgents
         let counts = Dictionary(uniqueKeysWithValues: eligible.map { agent in
@@ -391,8 +382,9 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
                                                 reservingNews: reservingNews)
         guard store.settings.mode == .pinned else { return single }
         // Keep the slot wide enough for the full pinned list while a foreground app takes priority.
-        let pinned = MenuSelection().agents(mode: .pinned, pinned: pinnedAgents(eligible: eligible),
-                                            pendingEvent: nil, eligible: eligible)
+        let pinned = MenuSelection().agents(mode: .pinned, pinned: store.settings.pinned,
+                                            pendingEvent: nil, eligible: eligible,
+                                            cursorUsesGrokQuota: store.cursorUsesGrokQuotaInMenu)
         let fallback = MenuGlyphImage.combinedWidth(periodCounts: pinned.compactMap { counts[$0] },
                                                    reservingNews: reservingNews)
         return max(single, fallback)
@@ -400,25 +392,16 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
 
     private func visibleAgents(at now: Date, news: MenuNews) -> [Agent] {
         let mode = store.settings.mode
-        var eligible = store.activeAgents
-        let pinned = pinnedAgents(eligible: eligible)
-        if store.issues[.cursor] == .sharedGrokAccount, store.isMonitoring(.cursor), eligible.contains(.grok) {
-            if mode == .followApps {
-                eligible.append(.cursor)
-            } else {
-                if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Agent.cursor.desktopBundleIdentifier {
-                    return [.grok]
-                }
-            }
-        }
+        let eligible = store.activeAgents
+        let cursorUsesGrokQuota = store.cursorUsesGrokQuotaInMenu
         let running: Set<String> = mode == .followApps ? Set(NSWorkspace.shared.runningApplications.compactMap {
             $0.isTerminated ? nil : $0.bundleIdentifier
         }) : []
-        let pending = news.alerts.first { eligible.contains($0.agent) }
+        let pending = news.alerts.first { eligible.contains($0.agent.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuota)) }
         let recent = store.lastNotice.flatMap { $0.kind == .reset && now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
         return menuSelection.agents(
-            mode: mode, pinned: pinned, pendingEvent: pending?.agent ?? recent,
-            eligible: eligible, runningBundleIdentifiers: running
+            mode: mode, pinned: store.settings.pinned, pendingEvent: pending?.agent ?? recent,
+            eligible: eligible, runningBundleIdentifiers: running, cursorUsesGrokQuota: cursorUsesGrokQuota
         )
     }
 
@@ -434,7 +417,8 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         let now = Date.now
         let mode = store.settings.mode
         let changed = menuSelection.advance(
-            mode: mode, panelOpen: popover.isShown, now: now, eligible: store.activeAgents
+            mode: mode, panelOpen: popover.isShown, now: now, eligible: store.activeAgents,
+            cursorUsesGrokQuota: store.cursorUsesGrokQuotaInMenu
         )
         let snapshot = store.menuNews(at: now)
         let news = snapshot.news

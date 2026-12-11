@@ -26,9 +26,14 @@ public enum Agent: String, CaseIterable, Codable, Identifiable, Sendable {
         case .claude: "com.anthropic.claudefordesktop"
         case .antigravity: "com.google.antigravity"
         case .cursor: "com.todesktop.230313mzl4w4u92"
+        case .grok: "com.anysphere.sand"
         case .copilot: "com.github.githubapp"
-        case .grok, .opencode, .kimi, .deepseek: nil
+        case .opencode, .kimi, .deepseek: nil
         }
+    }
+
+    public func quotaOwner(cursorUsesGrokQuota: Bool) -> Agent {
+        self == .cursor && cursorUsesGrokQuota ? .grok : self
     }
 
     public var monitorsQuota: Bool {
