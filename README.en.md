@@ -37,7 +37,7 @@ The gear in **Usage Calendar** opens the same settings.
 | Events | Prioritize an agent with an unread reset message or a recent reset. |
 | Follow Apps | Give each running, monitored desktop agent a separate quota item. Hold ⌘ and drag it beside that app’s menu bar icon. |
 
-In Pinned, Rotate, and Events modes, a monitored agent in the foreground takes priority. Grok Bot and linked Cursor accounts show the same Grok Build quota and share one menu bar item in Follow Apps mode.
+In Pinned, Rotate, and Events modes, a monitored agent in the foreground takes priority. Grok Bot and Cursor use the same Grok Build sign-in and quota, and share one menu bar item in Follow Apps mode.
 A red horn, ticket, or dot also marks unread reset or card messages.
 
 <details>
@@ -90,8 +90,8 @@ The screenshots use sample account quota and usage data.
 | Codex | Signed-in Codex App Server. | Session and archive logs. |
 | Claude Code | Subscription usage endpoint, CLI `/usage`, status line, or Claude Desktop snapshot. | Project session `.jsonl` logs. |
 | Antigravity | Signed-in `agy` **1.1.11+**, via `/quota`. | Desktop and CLI session logs. |
-| Cursor | Desktop subscription usage. YUsage points to Grok Build quota after verifying the same migrated account. | Local `state.vscdb`. |
-| Grok Build | `grok usage --json`, or `grok agent stdio` on older CLIs. | Per-turn counts in session `usage.json`. |
+| Cursor | Shares the Grok Build CLI sign-in and quota. | Local `state.vscdb`. |
+| Grok Build | `grok whoami --format json` checks sign-in and `grok usage --json` reads quota. | Per-turn counts in session `usage.json`. |
 | OpenCode | Detects local authentication configuration. | Local `opencode.db`. |
 | Kimi Code | Detects local authentication configuration. | Session `wire.jsonl` logs. |
 | GitHub Copilot | Detects the desktop app. | Local `session-store.db`. |

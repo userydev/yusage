@@ -35,11 +35,10 @@ public struct MenuSelection {
 
     public mutating func advance(
         mode: MenuMode, panelOpen: Bool, now: Date,
-        eligible: [Agent] = Agent.allCases.filter(\.monitorsQuota), cursorUsesGrokQuota: Bool = false
+        eligible: [Agent] = Agent.allCases.filter(\.monitorsQuota)
     ) -> Bool {
-        let eligible = cursorUsesGrokQuota ? eligible.filter { $0 != .cursor } : eligible
-        let foregroundQuota = frontmost?.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuota)
-        guard mode == .rotate, eligible.count > 1, foregroundQuota.map(eligible.contains) != true, !panelOpen else {
+        let quotas = Self.quotaAgents(eligible)
+        guard mode == .rotate, quotas.count > 1, frontmost.map(eligible.contains) != true, !panelOpen else {
             rotationAt = nil
             return false
         }
@@ -48,39 +47,37 @@ public struct MenuSelection {
             return false
         }
         guard now >= rotationAt else { return false }
-        cycleIndex = (cycleIndex + 1) % eligible.count
+        cycleIndex = (cycleIndex + 1) % quotas.count
         self.rotationAt = now.addingTimeInterval(Self.dwell)
         return true
     }
 
     public func agents(
         mode: MenuMode, pinned: [Agent], pendingEvent: Agent?,
-        eligible: [Agent] = Agent.allCases.filter(\.monitorsQuota), runningBundleIdentifiers: Set<String> = [],
-        cursorUsesGrokQuota: Bool = false
+        eligible: [Agent] = Agent.allCases.filter(\.monitorsQuota), runningBundleIdentifiers: Set<String> = []
     ) -> [Agent] {
-        let eligible = cursorUsesGrokQuota ? eligible.filter { $0 != .cursor } : eligible
-        if mode != .followApps, let foregroundQuota = frontmost?.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuota),
-           eligible.contains(foregroundQuota) { return [foregroundQuota] }
-        guard let first = eligible.first else { return [] }
-        let favorites = Self.pinnedQuotaAgents(pinned, cursorUsesGrokQuota: cursorUsesGrokQuota).filter(eligible.contains)
+        if mode != .followApps, let frontmost, eligible.contains(frontmost) { return [frontmost.quotaOwner] }
+        let quotas = Self.quotaAgents(eligible)
+        guard let first = quotas.first else { return [] }
+        let favorites = Self.quotaAgents(pinned).filter(quotas.contains)
         switch mode {
         case .pinned: return favorites.isEmpty ? [first] : favorites
-        case .rotate: return [eligible[cycleIndex % eligible.count]]
+        case .rotate: return [quotas[cycleIndex % quotas.count]]
         case .events:
-            let eventQuota = pendingEvent?.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuota)
-            return [eventQuota.flatMap { eligible.contains($0) ? $0 : nil } ?? favorites.first ?? first]
+            let eventQuota = pendingEvent?.quotaOwner
+            return [eventQuota.flatMap { quotas.contains($0) ? $0 : nil } ?? favorites.first ?? first]
         case .followApps:
-            let runningQuotas = Set(Agent.allCases.compactMap { agent -> Agent? in
+            let runningQuotas = Set(eligible.compactMap { agent -> Agent? in
                 guard let bundle = agent.desktopBundleIdentifier, runningBundleIdentifiers.contains(bundle) else { return nil }
-                return agent.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuota)
+                return agent.quotaOwner
             })
-            return eligible.filter(runningQuotas.contains)
+            return quotas.filter(runningQuotas.contains)
         }
     }
 
-    public static func pinnedQuotaAgents(_ pinned: [Agent], cursorUsesGrokQuota: Bool) -> [Agent] {
-        pinned.reduce(into: []) { result, agent in
-            let quota = agent.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuota)
+    public static func quotaAgents(_ agents: [Agent]) -> [Agent] {
+        agents.reduce(into: []) { result, agent in
+            let quota = agent.quotaOwner
             if !result.contains(quota) { result.append(quota) }
         }
     }

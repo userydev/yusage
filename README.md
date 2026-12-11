@@ -35,7 +35,7 @@ YUsage 把 Codex、Claude Code、Antigravity 等 AI 编程工具的剩余额度�
 | 事件优先 | 优先显示有未读重置消息或近期重置的 Agent。 |
 | 跟随应用 | 给每个正在运行且启用监控的桌面 Agent 单独显示额度项。按住 ⌘ 可把它拖到对应应用的菜单栏图标旁。 |
 
-常驻、轮询和事件优先模式下，前台受监控的 Agent 优先显示。Grok Bot 和已关联的 Cursor 都显示同一份 Grok Build 额度，在「跟随应用」中也共用一个菜单栏项。
+常驻、轮询和事件优先模式下，前台受监控的 Agent 优先显示。Grok Bot 和 Cursor 共用 Grok Build 登录及额度，在「跟随应用」中也共用一个菜单栏项。
 有未读公开重置或发卡消息时，菜单栏还会显示红喇叭、红票券或红点。
 
 <details>
@@ -82,8 +82,8 @@ YUsage 把 Codex、Claude Code、Antigravity 等 AI 编程工具的剩余额度�
 | Codex | 已登录的 Codex App Server。 | 会话和归档日志。 |
 | Claude Code | 订阅用量接口、CLI `/usage`、状态栏或 Claude Desktop 快照。 | 项目会话的 `.jsonl`。 |
 | Antigravity | 已登录的 `agy` **1.1.11+**，通过 `/quota` 读取。 | 桌面端与 CLI 的会话日志。 |
-| Cursor | 桌面端订阅用量。确认同一账户已迁移时会提示使用 Grok Build 额度。 | 本机 `state.vscdb`。 |
-| Grok Build | `grok usage --json`，旧 CLI 通过 `grok agent stdio` 查询。 | 本机 `usage.json`，按轮次统计。 |
+| Cursor | 共用 Grok Build CLI 登录和额度。 | 本机 `state.vscdb`。 |
+| Grok Build | `grok whoami --format json` 识别登录，`grok usage --json` 读取额度。 | 本机 `usage.json`，按轮次统计。 |
 | OpenCode | 检测鉴权配置。 | 本机 `opencode.db`。 |
 | Kimi Code | 检测鉴权配置。 | 本机 `wire.jsonl`。 |
 | GitHub Copilot | 检测桌面应用。 | 本机 `session-store.db`。 |

@@ -87,81 +87,6 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertNil(groups[1].windows[.fiveHours])
     }
 
-    func testCursorUsesPlanPercentageAndActualCycleDates() throws {
-        let end = start.addingTimeInterval(7 * 86_400)
-        let fixture = Data("""
-            {"billingCycleStart":"\(Int(start.timeIntervalSince1970 * 1000))",
-             "billingCycleEnd":\(Int(end.timeIntervalSince1970 * 1000)),
-             "planUsage":{"totalPercentUsed":27.5,"percentUsed":6}}
-            """.utf8)
-        let report = try SubscriptionProvider.cursor(fixture, account: "fixture-account", at: start)
-        let group = try XCTUnwrap(report.reading?.groups.first)
-        XCTAssertEqual(report.login, .authenticated)
-        XCTAssertEqual(Agent.cursor.periods(in: group), [.week])
-        XCTAssertEqual(group.windows[.week]?.remaining, 72.5)
-        XCTAssertEqual(group.windows[.week]?.resetAt, end)
-        var ledger = QuotaLedger()
-        _ = ledger.record(try XCTUnwrap(report.reading), now: start)
-        let saved = try JSONDecoder().decode(QuotaLedger.self, from: JSONEncoder().encode(ledger))
-        XCTAssertEqual(saved.quotaCycles().first?.start, start)
-        XCTAssertEqual(saved.readings[.cursor]?.groups.first?.windows[.week]?.startAt, start)
-        let nextEnd = end.addingTimeInterval(7 * 86_400)
-        let endOnly = Data(#"{"billingCycleEnd":\#(nextEnd.timeIntervalSince1970),"planUsage":{"percentUsed":2}}"#.utf8)
-        let next = try SubscriptionProvider.cursor(endOnly, account: "fixture-account", at: end, previous: report.reading)
-        _ = ledger.record(try XCTUnwrap(next.reading), now: end)
-        XCTAssertEqual(ledger.quotaCycles().last?.start, end)
-        let other = try SubscriptionProvider.cursor(endOnly, account: "another-account", at: end, previous: report.reading)
-        XCTAssertNil(other.reading)
-    }
-
-    func testGrokBillingRetainsWeeklyAndMonthlyPeriods() throws {
-        let fixture = Data(#"""
-            {"jsonrpc":"2.0","id":2,"result":{"config":{"creditUsagePercent":21,
-                "currentPeriod":{"start":"2026-11-24T05:43:24.472+00:00","end":"2026-12-01T05:43:24.472+00:00"}}}}
-            """#.utf8)
-        let report = try SubscriptionProvider.grok(fixture, at: start)
-        let group = try XCTUnwrap(report.reading?.groups.first)
-        XCTAssertEqual(report.login, .authenticated)
-        XCTAssertEqual(Agent.grok.periods(in: group), [.week])
-        XCTAssertEqual(group.windows[.week]?.remaining, 79)
-        XCTAssertNotNil(group.windows[.week]?.resetAt)
-
-        let monthly = Data(#"""
-            {"result":{"config":{"creditUsagePercent":11,
-                "billingPeriodStart":"2026-10-24T05:43:24Z","billingPeriodEnd":"2026-11-24T05:43:24Z"}}}
-            """#.utf8)
-        let monthEnd = try XCTUnwrap(isoDate("2026-11-24T05:43:24Z"))
-        let monthGroup = try XCTUnwrap(SubscriptionProvider.grok(monthly, at: monthEnd.addingTimeInterval(-1)).reading?.groups.first)
-        for date in [monthEnd, start] {
-            let expired = try SubscriptionProvider.grok(monthly, at: date)
-            XCTAssertNil(expired.reading)
-            XCTAssertEqual(expired.issue, .noWindows)
-            XCTAssertEqual(expired.login, .authenticated)
-        }
-        XCTAssertEqual(Agent.grok.periods(in: monthGroup), [.month])
-        XCTAssertEqual(monthGroup.windows[.month]?.remaining, 89)
-        var ledger = QuotaLedger()
-        let old = try XCTUnwrap(SubscriptionProvider.grok(monthly, at: monthEnd.addingTimeInterval(-1)).reading)
-        _ = ledger.record(old, now: old.capturedAt)
-        let current = try XCTUnwrap(report.reading)
-        _ = ledger.record(current, now: current.capturedAt)
-        XCTAssertEqual(ledger.quotaCycles().first { $0.period == .week }?.start, isoDate("2026-11-24T05:43:24.472Z"))
-    }
-
-    func testCursorCycleIncludesStartAndExcludesEnd() throws {
-        let end = start.addingTimeInterval(18_000)
-        let data = Data("""
-            {"billingCycleStart":\(start.timeIntervalSince1970),"billingCycleEnd":\(end.timeIntervalSince1970),
-             "planUsage":{"percentUsed":40}}
-            """.utf8)
-        for (date, valid) in [(start.addingTimeInterval(-1), false), (start, true),
-                              (end.addingTimeInterval(-1), true), (end, false)] {
-            let report = try SubscriptionProvider.cursor(data, account: "a", at: date)
-            XCTAssertEqual(report.reading != nil, valid)
-            XCTAssertEqual(report.login, .authenticated)
-        }
-    }
-
     func testUnifiedGrokUsesReportedPeriodAndReset() throws {
         let end = start.addingTimeInterval(3 * 86_400)
         let fixture = Data("""
@@ -181,22 +106,6 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(expired.issue, .noWindows)
     }
 
-    func testCursorAssociationRequiresMigratedProfileAndAuthenticatedMatchingAccount() throws {
-        let profile = CursorCredential(token: "fixture", account: "fixture-account",
-                                       unifiedEmailID: GrokCLIAccount.emailID(" agent@EXAMPLE.test "))
-        let oldProfile = CursorCredential(token: "fixture", account: "fixture-account", unifiedEmailID: nil)
-        func account(email: String, authenticated: Bool) throws -> GrokCLIAccount {
-            let data = Data("""
-                {"isAuthenticated":\(authenticated),"userInfo":{"userId":"fixture","email":"\(email)"}}
-                """.utf8)
-            return try JSONDecoder().decode(GrokCLIAccount.self, from: data)
-        }
-        XCTAssertTrue(try account(email: "agent@example.test", authenticated: true).matchesCursor(profile))
-        XCTAssertFalse(try account(email: "agent@example.test", authenticated: true).matchesCursor(oldProfile))
-        XCTAssertFalse(try account(email: "other@example.test", authenticated: true).matchesCursor(profile))
-        XCTAssertFalse(try account(email: "agent@example.test", authenticated: false).matchesCursor(profile))
-    }
-
     func testQuotaComparisonsRequireSameIdentifiedAntigravityOrGrokAccount() throws {
         let due = start.addingTimeInterval(10)
         for agent in [Agent.antigravity, .grok] {
@@ -210,12 +119,13 @@ final class YUsageCoreTests: XCTestCase {
                         """.utf8)
                     return try XCTUnwrap(ProviderDecoders.antigravity(data, at: time).reading)
                 }
-                let identity = id.map { "\"accountId\":\"\($0)\"," } ?? ""
+                let identity = id.map { #"{"userId":"\#($0)"}"# } ?? "null"
+                let login = Data(#"{"isAuthenticated":true,"userInfo":\#(identity)}"#.utf8)
+                let account = try JSONDecoder().decode(GrokCLIAccount.self, from: login).account
                 let data = Data("""
-                    {"result":{"config":{\(identity)"creditUsagePercent":\(used),
-                     "currentPeriod":{"start":\(end.timeIntervalSince1970 - 18_000),"end":\(end.timeIntervalSince1970)}}}}
+                    {"status":"ok","period":"five_hours","usedPercent":\(used),"resetsAt":\(end.timeIntervalSince1970)}
                     """.utf8)
-                return try XCTUnwrap(SubscriptionProvider.grok(data, at: time).reading)
+                return try XCTUnwrap(SubscriptionProvider.unifiedGrok(data, account: account, at: time).reading)
             }
             for (before, after, confirms) in [(nil, nil, false), ("one", "two", false), ("one", "one", true)]
                 as [(String?, String?, Bool)] {
@@ -240,8 +150,8 @@ final class YUsageCoreTests: XCTestCase {
     }
 
     func testConnectedAccountWithoutRecognizedPeriodDoesNotInventQuota() throws {
-        let data = Data(#"{"planUsage":{"totalPercentUsed":23}}"#.utf8)
-        let report = try SubscriptionProvider.cursor(data, account: "fixture-account", at: start)
+        let data = Data(#"{"status":"ok","usedPercent":23}"#.utf8)
+        let report = try SubscriptionProvider.unifiedGrok(data, account: "fixture-account", at: start)
         XCTAssertEqual(report.login, .authenticated)
         XCTAssertEqual(report.issue, .noWindows)
         XCTAssertNil(report.reading)
@@ -603,7 +513,7 @@ final class YUsageCoreTests: XCTestCase {
             ("com.openai.codex", .codex),
             ("com.anthropic.claudefordesktop", .claude),
             ("com.google.antigravity", .antigravity),
-            ("com.todesktop.230313mzl4w4u92", .cursor),
+            ("com.todesktop.230313mzl4w4u92", .grok),
             ("com.anysphere.sand", .grok)
         ]
         for (bundle, agent) in supported {
@@ -633,7 +543,7 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(visible([cursor]), [])
     }
 
-    func testGrokBotAndLinkedCursorShareOneQuotaInAllMenuModes() throws {
+    func testGrokBotAndCursorShareOneQuotaInAllMenuModes() throws {
         let cursor = try XCTUnwrap(Agent.cursor.desktopBundleIdentifier)
         let bot = try XCTUnwrap(Agent.grok.desktopBundleIdentifier)
         let eligible: [Agent] = [.codex, .cursor, .grok]
@@ -641,21 +551,20 @@ final class YUsageCoreTests: XCTestCase {
         for bundle in [cursor, bot] {
             selection.setFrontmost(bundleIdentifier: bundle, now: start)
             for mode in [MenuMode.pinned, .rotate, .events] {
-                XCTAssertEqual(selection.agents(mode: mode, pinned: [.codex], pendingEvent: nil, eligible: eligible,
-                                                cursorUsesGrokQuota: true), [.grok])
+                XCTAssertEqual(selection.agents(mode: mode, pinned: [.codex], pendingEvent: nil, eligible: eligible), [.grok])
             }
             XCTAssertFalse(selection.advance(mode: .rotate, panelOpen: false, now: start.addingTimeInterval(20),
-                                             eligible: eligible, cursorUsesGrokQuota: true))
+                                             eligible: eligible))
         }
         for running: Set<String> in [[bot], [cursor], [bot, cursor]] {
             XCTAssertEqual(selection.agents(mode: .followApps, pinned: [], pendingEvent: nil, eligible: eligible,
-                                            runningBundleIdentifiers: running, cursorUsesGrokQuota: true), [.grok])
+                                            runningBundleIdentifiers: running), [.grok])
         }
-        XCTAssertEqual(selection.agents(mode: .followApps, pinned: [], pendingEvent: nil, eligible: eligible,
-                                        runningBundleIdentifiers: [bot, cursor]), [.cursor, .grok])
+        XCTAssertEqual(selection.agents(mode: .followApps, pinned: [], pendingEvent: nil, eligible: [.cursor],
+                                        runningBundleIdentifiers: [cursor]), [.grok])
         selection.setFrontmost(bundleIdentifier: "com.apple.finder", now: start)
         XCTAssertEqual(selection.agents(mode: .pinned, pinned: [.cursor, .grok, .codex], pendingEvent: nil,
-                                        eligible: eligible, cursorUsesGrokQuota: true), [.grok, .codex])
+                                        eligible: eligible), [.grok, .codex])
     }
 
     func testDisabledAgentIsExcludedFromForegroundAndFallbacks() {
@@ -699,40 +608,6 @@ final class YUsageCoreTests: XCTestCase {
 }
 
 extension YUsageCoreTests {
-    func testSubscriptionCadenceSurvivesFourMissedWeeksUntilExplicitChange() throws {
-        let day: TimeInterval = 86400
-        for agent in [Agent.cursor, .grok] {
-            func read(account: String, from: Date?, to: Date, at date: Date, prior: QuotaReading? = nil) throws -> QuotaReading? {
-                var fields: [String: Any] = ["billingCycleEnd": to.timeIntervalSince1970, "planUsage": ["percentUsed": 2]]
-                if let from { fields["billingCycleStart"] = from.timeIntervalSince1970 }
-                if agent == .cursor {
-                    return try SubscriptionProvider.cursor(JSONSerialization.data(withJSONObject: fields), account: account,
-                                                           at: date, previous: prior).reading
-                }
-                var config: [String: Any] = ["accountId": account, "creditUsagePercent": 2, "billingPeriodEnd": to.timeIntervalSince1970]
-                if let from { config["billingPeriodStart"] = from.timeIntervalSince1970 }
-                return try SubscriptionProvider.grok(JSONSerialization.data(withJSONObject: ["result": ["config": config]]),
-                                                     at: date, previous: prior).reading
-            }
-            let oldEnd = start.addingTimeInterval(7 * day), newEnd = oldEnd.addingTimeInterval(28 * day)
-            let at = newEnd.addingTimeInterval(-day)
-            let weekly = try XCTUnwrap(read(account: "a", from: start, to: oldEnd, at: start))
-            let resumed = try XCTUnwrap(read(account: "a", from: nil, to: newEnd, at: at, prior: weekly))
-            XCTAssertEqual(Set(try XCTUnwrap(resumed.groups.first).windows.keys), [.week])
-            XCTAssertNil(resumed.groups.first?.windows[.week]?.startAt)
-            let saved = try JSONDecoder().decode(QuotaReading.self, from: JSONEncoder().encode(resumed))
-            let repeated = try XCTUnwrap(read(account: "a", from: nil, to: newEnd, at: at, prior: saved))
-            XCTAssertNotNil(repeated.groups.first?.windows[.week])
-            var legacyGuess = saved
-            legacyGuess.confirmedSubscriptionPeriod = nil
-            XCTAssertNil(try read(account: "a", from: nil, to: newEnd, at: at, prior: legacyGuess))
-            XCTAssertNil(try read(account: "b", from: nil, to: newEnd, at: at, prior: weekly))
-            XCTAssertNil(try read(account: "a", from: nil, to: newEnd, at: at))
-            let monthly = try XCTUnwrap(read(account: "a", from: oldEnd, to: newEnd, at: at, prior: resumed))
-            XCTAssertEqual(Set(try XCTUnwrap(monthly.groups.first).windows.keys), [.month])
-        }
-    }
-
     func testExplicitCycleStartSeparatesPeaksAcrossEarlyRenewalAndReload() throws {
         let day: TimeInterval = 86400
         func reading(start: Date?, end: Date, at date: Date, used: Double) -> QuotaReading {

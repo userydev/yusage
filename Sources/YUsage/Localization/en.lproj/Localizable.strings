@@ -44,8 +44,6 @@
 
 /* Agent accounts */
 "额度已连接" = "Quota connected";
-"已关联 Grok Build" = "Linked to Grok Build";
-"此 Cursor 账号已关联 Grok Build，额度由 Grok Build 提供" = "This Cursor account is linked to Grok Build, which provides its quota.";
 "已发现鉴权配置" = "Authentication configuration found";
 "未安装" = "Not installed";
 "待登录" = "Sign-in required";

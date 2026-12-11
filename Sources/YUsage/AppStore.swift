@@ -144,12 +144,11 @@ struct RefreshQueue {
 }
 
 enum AccountStatus: Equatable {
-    case connected, sharedGrok, localConfiguration, missing, signIn, permission, cached, noQuota, waiting, unavailable, inClient
+    case connected, localConfiguration, missing, signIn, permission, cached, noQuota, waiting, unavailable, inClient
 
     var label: String {
         switch self {
         case .connected: "额度已连接"
-        case .sharedGrok: "已关联 Grok Build"
         case .localConfiguration: "已发现鉴权配置"
         case .missing: "未安装"
         case .signIn: "待登录"
@@ -250,11 +249,7 @@ final class UsageStore: ObservableObject {
 
     func refresh(forceCredits: Bool = false, agent only: Agent? = nil, monitoringOnly: Bool = false) async {
         discoverClients()
-        let selected = only.map { agent in
-            agent == .cursor && cursorUsesGrokQuota ? [agent, .grok] : [agent]
-        } ?? Agent.allCases.filter { agent in
-            (clients[agent]?.installed == true || quota.readings[agent] != nil) && isMonitoring(agent)
-        }
+        let selected = only.map { [$0.quotaOwner] } ?? availableClients.filter(isMonitoring).map(\.quotaOwner)
         guard quotaQueue.begin(agents: Set(selected), forceCredits: forceCredits,
                                manual: only != nil && !monitoringOnly) else { return }
         refreshing = true
@@ -268,7 +263,8 @@ final class UsageStore: ObservableObject {
 
     private func readQuota(_ agent: Agent) async -> ProbeReport? {
         defer { quotaQueue.finishProbe(agent) }
-        guard quotaQueue.active?.shouldProbe(agent, monitoring: isMonitoring(agent)) == true else { return nil }
+        let monitoring = agent == .grok ? activeAgents.contains(.grok) : isMonitoring(agent)
+        guard quotaQueue.active?.shouldProbe(agent, monitoring: monitoring) == true else { return nil }
         return await quotaProbe(agent)
     }
 
@@ -312,18 +308,16 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    var activeAgents: [Agent] {
+    private var availableClients: [Agent] {
         Agent.allCases.filter { agent in
-            agent.monitorsQuota && isMonitoring(agent) && issues[agent] != .sharedGrokAccount &&
-                (clients[agent]?.installed == true || quota.readings[agent] != nil)
+            if agent == .cursor { return clients[agent]?.app != nil }
+            return clients[agent]?.installed == true || quota.readings[agent] != nil
         }
     }
 
-    var cursorUsesGrokQuota: Bool { issues[.cursor] == .sharedGrokAccount }
-    var cursorUsesGrokQuotaInMenu: Bool { cursorUsesGrokQuota && isMonitoring(.cursor) }
-    var pinnedQuotaAgents: [Agent] {
-        MenuSelection.pinnedQuotaAgents(settings.pinned, cursorUsesGrokQuota: cursorUsesGrokQuotaInMenu)
-    }
+    var activeQuotaClients: [Agent] { availableClients.filter { $0.monitorsQuota && isMonitoring($0) } }
+    var activeAgents: [Agent] { MenuSelection.quotaAgents(activeQuotaClients) }
+    var pinnedQuotaAgents: [Agent] { MenuSelection.quotaAgents(settings.pinned) }
 
     func isMonitoring(_ agent: Agent) -> Bool { settings.paused?.contains(agent) != true }
 
@@ -335,9 +329,9 @@ final class UsageStore: ObservableObject {
     }
 
     func accountStatus(for agent: Agent, at now: Date) -> AccountStatus {
+        let agent = agent.quotaOwner
         if login[agent] == .localConfiguration { return .localConfiguration }
         if clients[agent]?.installed != true { return .missing }
-        if issues[agent] == .sharedGrokAccount { return .sharedGrok }
         if issues[agent] == .signInRequired { return .signIn }
         if issues[agent] == .credentialsUnavailable { return .permission }
         if issues[agent] == .noWindows, login[agent] == .authenticated { return .noQuota }
@@ -362,7 +356,7 @@ final class UsageStore: ObservableObject {
     }
 
     func menuReading(for agent: Agent) -> QuotaReading? {
-        quota.readings[agent.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuota)]
+        quota.readings[agent.quotaOwner]
     }
 
     func setGroup(_ group: String, for agent: Agent) { settings.group[agent] = group; saveSettings() }
@@ -375,7 +369,7 @@ final class UsageStore: ObservableObject {
     func setMode(_ mode: MenuMode) { settings.mode = mode; saveSettings() }
 
     func togglePinned(_ agent: Agent) {
-        let owner = agent.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuotaInMenu)
+        let owner = agent.quotaOwner
         var pinned = pinnedQuotaAgents
         if pinned.contains(owner) {
             guard pinned.count > 1 else { return }

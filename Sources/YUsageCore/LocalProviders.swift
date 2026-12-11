@@ -22,8 +22,7 @@ public actor LocalProviders {
         case .codex: await codex()
         case .claude: await claude()
         case .antigravity: await antigravity()
-        case .cursor: await cursor()
-        case .grok: await grok()
+        case .cursor, .grok: await grok()
         case .opencode: openCode()
         case .kimi: kimi()
         case .copilot: ProbeReport()
@@ -41,8 +40,7 @@ public actor LocalProviders {
             return LocalCommand.locate("codex", extra: bundlePaths)
         case .claude: return LocalCommand.locate("claude")
         case .antigravity: return LocalCommand.locate("agy")
-        case .cursor: return LocalCommand.locate("cursor-agent")
-        case .grok:
+        case .cursor, .grok:
             let bundled = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".grok/bin/grok")
             return LocalCommand.locate("grok", extra: [bundled])
         case .opencode: return LocalCommand.locate("opencode")
@@ -76,66 +74,19 @@ public actor LocalProviders {
         }
     }
 
-    private func cursor() async -> ProbeReport {
-        let database = home.appending(path: "Library/Application Support/Cursor/User/globalStorage/state.vscdb")
-        do {
-            guard let credential = try CursorCredential.read(from: database) else {
-                guard let cli = Self.executable(for: .cursor) else {
-                    return ProbeReport(issue: FileManager.default.fileExists(atPath: database.path) ? .signInRequired : .missingClient)
-                }
-                if cli.resolvingSymlinksInPath() == Self.executable(for: .grok)?.resolvingSymlinksInPath() {
-                    return ProbeReport(issue: .signInRequired)
-                }
-                let output = try? await LocalCommand.run(cli, ["status"], timeout: 8)
-                let status = output.map { String(decoding: $0, as: UTF8.self).lowercased() } ?? ""
-                if status.contains("logged in as") {
-                    return ProbeReport(issue: .credentialsUnavailable, login: .authenticated)
-                }
-                return ProbeReport(issue: .signInRequired)
-            }
-
-            if credential.unifiedEmailID != nil, let cli = Self.executable(for: .grok),
-               let account = try? await unifiedGrokAccount(cli), account.matchesCursor(credential) {
-                return ProbeReport(issue: .sharedGrokAccount, login: .authenticated)
-            }
-
-            // Reuse the IDE's active login for Cursor's own read-only period-usage RPC.
-            var request = URLRequest(url: URL(string: "https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage")!)
-            request.httpMethod = "POST"
-            request.timeoutInterval = 10
-            request.httpBody = Data("{}".utf8)
-            request.setValue("Bearer " + credential.token, forHTTPHeaderField: "Authorization")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
-            let (data, response) = try await http.data(for: request)
-            switch (response as? HTTPURLResponse)?.statusCode {
-            case 200:
-                return try SubscriptionProvider.cursor(data, account: credential.account, at: .now,
-                                                       previous: files.read(QuotaLedger.self, from: "quota.json")?.readings[.cursor])
-            case 401: return ProbeReport(issue: .signInRequired)
-            case 403: return ProbeReport(issue: .credentialsUnavailable)
-            case 429: return ProbeReport(issue: .throttled)
-            default: return ProbeReport(issue: .unavailable)
-            }
-        } catch {
-            return ProbeReport(issue: (error as? ProbeIssue) ?? .unavailable)
-        }
-    }
-
     private func grok() async -> ProbeReport {
         guard let executable = Self.executable(for: .grok) else { return ProbeReport(issue: .missingClient) }
         do {
-            if let account = try await unifiedGrokAccount(executable) {
-                guard account.isAuthenticated else { return ProbeReport(issue: .signInRequired) }
-                do {
-                    let usage = try await LocalCommand.run(executable, ["usage", "--json"])
-                    return try SubscriptionProvider.unifiedGrok(usage, account: account.account, at: .now)
-                } catch {
-                    return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse, login: .authenticated)
-                }
+            guard let account = try await unifiedGrokAccount(executable) else {
+                return ProbeReport(issue: .unsupportedClient)
             }
-            let response = try await LocalCommand.run(executable, ["agent", "stdio"], mode: .grokBilling)
-            return try SubscriptionProvider.grok(response, at: .now, previous: files.read(QuotaLedger.self, from: "quota.json")?.readings[.grok])
+            guard account.isAuthenticated else { return ProbeReport(issue: .signInRequired) }
+            do {
+                let usage = try await LocalCommand.run(executable, ["usage", "--json"])
+                return try SubscriptionProvider.unifiedGrok(usage, account: account.account, at: .now)
+            } catch {
+                return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse, login: .authenticated)
+            }
         } catch {
             return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse)
         }

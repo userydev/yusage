@@ -3,19 +3,21 @@ import XCTest
 @testable import YUsageCore
 
 final class LocalCommandTests: XCTestCase {
-    func testDuplicateInitializeRepliesSendBillingRequestOnlyOnce() async throws {
+    func testDuplicateInitializeRepliesSendQuotaRequestOnlyOnce() async throws {
         let script = #"""
         IFS= read -r initialization || exit 1
         printf '%s\n' '{"id":1,"result":{}}' '{"id":1,"result":{}}'
-        IFS= read -r billing || exit 1
-        [[ "$billing" == *'"method":"_x.ai/billing"'* ]] || exit 1
+        IFS= read -r initialized || exit 1
+        [[ "$initialized" == *'"method":"initialized"'* ]] || exit 1
+        IFS= read -r quota || exit 1
+        [[ "$quota" == *'"method":"account/rateLimits/read"'* ]] || exit 1
         if IFS= read -r -t 1 duplicate; then
             printf '%s\n' '{"id":2,"requests":2}'
         else
             printf '%s\n' '{"id":2,"requests":1}'
         fi
         """#
-        let reply = try await LocalCommand.run(URL(fileURLWithPath: "/bin/bash"), ["-c", script], mode: .grokBilling)
+        let reply = try await LocalCommand.run(URL(fileURLWithPath: "/bin/bash"), ["-c", script], mode: .codexRateLimits)
         XCTAssertEqual(String(decoding: reply, as: UTF8.self), #"{"id":2,"requests":1}"#)
     }
 

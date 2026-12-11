@@ -69,17 +69,19 @@ struct YUsageMain {
         let providers = LocalProviders(files: files)
         var lines: [ProbeLine] = []
         await withTaskGroup(of: (Agent, ProbeReport).self) { group in
-            for agent in Agent.allCases {
+            for agent in MenuSelection.quotaAgents(Agent.allCases) {
                 group.addTask { (agent, await providers.read(agent)) }
             }
             for await (agent, result) in group {
-                lines.append(ProbeLine(
-                    agent: agent.name, source: result.reading?.source.label, issue: result.issue?.label,
-                    capturedAt: result.reading?.capturedAt, groups: result.reading?.groups ?? [],
-                    cards: result.credits?.availableCount,
-                    codexCreditBalance: result.reading?.codexCreditBalance,
-                    login: result.login.map { $0 == .authenticated ? "已验证登录" : "已发现鉴权配置" }
-                ))
+                for client in Agent.allCases where client.quotaOwner == agent {
+                    lines.append(ProbeLine(
+                        agent: client.name, source: result.reading?.source.label, issue: result.issue?.label,
+                        capturedAt: result.reading?.capturedAt, groups: result.reading?.groups ?? [],
+                        cards: result.credits?.availableCount,
+                        codexCreditBalance: result.reading?.codexCreditBalance,
+                        login: result.login.map { $0 == .authenticated ? "已验证登录" : "已发现鉴权配置" }
+                    ))
+                }
             }
         }
         if let credits = await providers.readAntigravityCredits(), case .balance = credits.value {
@@ -383,8 +385,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         guard store.settings.mode == .pinned else { return single }
         // Keep the slot wide enough for the full pinned list while a foreground app takes priority.
         let pinned = MenuSelection().agents(mode: .pinned, pinned: store.settings.pinned,
-                                            pendingEvent: nil, eligible: eligible,
-                                            cursorUsesGrokQuota: store.cursorUsesGrokQuotaInMenu)
+                                            pendingEvent: nil, eligible: eligible)
         let fallback = MenuGlyphImage.combinedWidth(periodCounts: pinned.compactMap { counts[$0] },
                                                    reservingNews: reservingNews)
         return max(single, fallback)
@@ -393,15 +394,14 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     private func visibleAgents(at now: Date, news: MenuNews) -> [Agent] {
         let mode = store.settings.mode
         let eligible = store.activeAgents
-        let cursorUsesGrokQuota = store.cursorUsesGrokQuotaInMenu
         let running: Set<String> = mode == .followApps ? Set(NSWorkspace.shared.runningApplications.compactMap {
             $0.isTerminated ? nil : $0.bundleIdentifier
         }) : []
-        let pending = news.alerts.first { eligible.contains($0.agent.quotaOwner(cursorUsesGrokQuota: cursorUsesGrokQuota)) }
+        let pending = news.alerts.first { eligible.contains($0.agent.quotaOwner) }
         let recent = store.lastNotice.flatMap { $0.kind == .reset && now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
         return menuSelection.agents(
             mode: mode, pinned: store.settings.pinned, pendingEvent: pending?.agent ?? recent,
-            eligible: eligible, runningBundleIdentifiers: running, cursorUsesGrokQuota: cursorUsesGrokQuota
+            eligible: store.activeQuotaClients, runningBundleIdentifiers: running
         )
     }
 
@@ -417,8 +417,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         let now = Date.now
         let mode = store.settings.mode
         let changed = menuSelection.advance(
-            mode: mode, panelOpen: popover.isShown, now: now, eligible: store.activeAgents,
-            cursorUsesGrokQuota: store.cursorUsesGrokQuotaInMenu
+            mode: mode, panelOpen: popover.isShown, now: now, eligible: store.activeQuotaClients
         )
         let snapshot = store.menuNews(at: now)
         let news = snapshot.news

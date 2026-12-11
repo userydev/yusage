@@ -4,15 +4,13 @@ import os
 
 enum LocalCommand {
     enum Mode: Sendable {
-        case output, codexRateLimits, grokBilling
+        case output, codexRateLimits
 
         var initialize: String? {
             switch self {
             case .output: nil
             case .codexRateLimits:
                 #"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"yusage","version":"0.1.0"}}}"#
-            case .grokBilling:
-                #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"YUsage","version":"0.1.0"}}}"#
             }
         }
 
@@ -20,7 +18,6 @@ enum LocalCommand {
             switch self {
             case .output: []
             case .codexRateLimits: [#"{"method":"initialized"}"#, #"{"id":2,"method":"account/rateLimits/read"}"#]
-            case .grokBilling: [#"{"jsonrpc":"2.0","id":2,"method":"_x.ai/billing","params":{}}"#]
             }
         }
     }

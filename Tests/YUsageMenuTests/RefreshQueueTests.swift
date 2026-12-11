@@ -5,6 +5,32 @@ import YUsageCore
 
 final class RefreshQueueTests: XCTestCase {
     @MainActor
+    func testRefreshingCursorUpdatesBothAccountsFromTheGrokProbe() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date.now
+        let window = try XCTUnwrap(QuotaWindow(used: 20, resetAt: now.addingTimeInterval(86_400)))
+        let reading = QuotaReading(agent: .grok, account: "fixture", source: .grokCLI, capturedAt: now,
+                                   groups: [.init(id: "subscription", name: "订阅额度", windows: [.week: window])])
+        let store = UsageStore(files: UsageFiles(directory: root)) { agent in
+            XCTAssertEqual(agent, .grok)
+            return ProbeReport(reading: reading, login: .authenticated)
+        }
+
+        await store.refresh(agent: .cursor)
+
+        XCTAssertEqual(store.login[.grok], .authenticated)
+        XCTAssertEqual(store.accountStatus(for: .cursor, at: now), store.accountStatus(for: .grok, at: now))
+        for agent in [Agent.cursor, .grok] {
+            let current = try XCTUnwrap(store.menuReading(for: agent))
+            XCTAssertEqual(current.account, reading.account)
+            XCTAssertEqual(current.source, reading.source)
+            XCTAssertEqual(current.groups, reading.groups)
+        }
+        XCTAssertNil(store.quota.readings[.cursor])
+    }
+
+    @MainActor
     func testQueuedMonitoringProbeSkipsAgentPausedBeforeDequeue() async {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }

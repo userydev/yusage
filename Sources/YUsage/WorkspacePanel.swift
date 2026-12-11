@@ -116,7 +116,7 @@ struct WorkspacePanel: View {
 private extension AccountStatus {
     var tint: Color {
         switch self {
-        case .connected, .sharedGrok: .green
+        case .connected: .green
         case .signIn, .permission: .orange
         default: .secondary
         }
@@ -145,7 +145,7 @@ private struct AgentAccountPanel: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(agent.name).font(.title2.bold())
                         Text(locale.text(status.label))
-                            .foregroundStyle(status == .connected || status == .sharedGrok ? Color.green : Color.secondary)
+                            .foregroundStyle(status == .connected ? Color.green : Color.secondary)
                     }
                     Spacer()
                     Button(locale.text("重新检测")) { Task { await store.refresh(agent: agent) } }
@@ -252,7 +252,7 @@ private struct AgentAccountPanel: View {
                             }
                             LabeledContent(locale.text("额度来源"), value: locale.text(reading.source.label))
                         }
-                        if let issue = store.issues[agent] {
+                        if let issue = store.issues[agent.quotaOwner] {
                             Text(locale.text(issue.label)).foregroundStyle(.secondary)
                         }
                     }
@@ -271,8 +271,7 @@ private extension Agent {
         case .codex: "codex login"
         case .claude: "claude auth login"
         case .antigravity: "agy"
-        case .cursor: "cursor-agent login"
-        case .grok: "grok login"
+        case .cursor, .grok: "grok login"
         case .opencode: "opencode auth login"
         case .kimi: "kimi login"
         case .copilot: "copilot"
@@ -285,8 +284,7 @@ private extension Agent {
         case .codex: "https://learn.chatgpt.com/docs/auth"
         case .claude: "https://code.claude.com/docs/en/authentication"
         case .antigravity: "https://antigravity.google/docs/cli/reference"
-        case .cursor: "https://prod.cursor.com/docs/cli/reference/authentication"
-        case .grok: "https://docs.x.ai/build/enterprise#authentication"
+        case .cursor, .grok: "https://docs.grok.com/build/overview"
         case .opencode: "https://opencode.ai/docs/cli/"
         case .kimi: "https://moonshotai.github.io/kimi-cli/en/reference/kimi-command.html"
         case .copilot: "https://github.com/github/app"
