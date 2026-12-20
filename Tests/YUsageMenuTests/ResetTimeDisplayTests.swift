@@ -74,6 +74,17 @@ final class ResetTimeDisplayTests: XCTestCase {
         XCTAssertTrue(item.metadata(.english, at: now, upcoming: false, systemZone: shanghai).contains("Pacific Time Nov 30, 10:19 PM"))
     }
 
+    func testTiboLandingDeadlineIsShownAsAnUpperBound() throws {
+        let item = try notice(.tiboMirror, fixture: "tibo-mirror-2026-12-11.json", id: "3n4gc2pesjp2s")
+        let now = try XCTUnwrap(isoDate("2026-12-12T01:00:00Z"))
+        let pacific = TimeZone(identifier: "America/Los_Angeles")!
+        XCTAssertEqual(item.localizedTitle(in: .simplifiedChinese), "Codex 计划重置额度")
+        XCTAssertEqual(item.effectiveResetStamp(.simplifiedChinese, at: now, style: .full, systemZone: shanghai)?.text,
+                       "预计 今天 12:00 前（太平洋时间 12月11日 20:00）")
+        XCTAssertEqual(item.summary(in: .english, at: now, systemZone: pacific), "Expected by today 8:00 PM · Eligibility not announced")
+        XCTAssertNil(item.countdown(.simplifiedChinese, at: now))
+    }
+
     func testNotificationsUseFullResetTimeAndKeepCardTimesLocal() {
         let oldZone = NSTimeZone.default
         NSTimeZone.default = shanghai

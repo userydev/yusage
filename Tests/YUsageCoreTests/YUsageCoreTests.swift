@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import XCTest
 @testable import YUsageCore
 
@@ -172,182 +171,84 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(history.first).source.canConfirmReset)
     }
 
-    func testClaudeFallbackRejectsSignedOutAndMismatchedSnapshots() throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let files = UsageFiles(directory: directory)
-        let data = Data(#"{"rate_limits":{"five_hour":{"used_percentage":90}}}"#.utf8)
-        let bridge = try XCTUnwrap(ProviderDecoders.claudeStatusLine(data, at: start))
-        try files.write(bridge, to: "claude-statusline.json")
-        let desktop = directory.appending(path: "history.json")
-        try Data(#"{"samples":[{"org":"one","t":1795999900000,"u":{"fh":1}},{"org":"two","t":1796000000000,"u":{"fh":2}}]}"#.utf8)
-            .write(to: desktop)
-        func fallback(_ issue: ProbeIssue, account: String?, org: String?) -> ProbeReport {
-            LocalProviders.claudeFallback(ProbeReport(issue: issue), account: account, organization: org,
-                                          files: files, desktop: desktop, at: start)
+    func testClaudeLocalReadRequiresMatchingIdentityAndKeepsOriginalTime() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let files = UsageFiles(directory: home)
+        let env = ["CLAUDE_CODE_ACCOUNT_UUID": "alice", "CLAUDE_CODE_ORGANIZATION_UUID": "org"]
+        func read(_ environment: [String: String], _ now: Date) -> ProbeReport {
+            ClaudeLocalQuota.read(files: files, home: home, at: now, environment: environment)
         }
-        let signedOut = fallback(.signInRequired, account: nil, org: nil)
-        XCTAssertNil(signedOut.reading)
-        XCTAssertTrue(signedOut.historicalReadings.isEmpty)
-        XCTAssertEqual(signedOut.issue, .signInRequired)
-        XCTAssertEqual(fallback(.throttled, account: nil, org: nil).reading?.source, .claudeStatusLine)
-        for org in [nil, "other"] as [String?] {
-            let mismatch = fallback(.throttled, account: "active", org: org)
-            XCTAssertNil(mismatch.reading)
-            XCTAssertTrue(mismatch.historicalReadings.isEmpty)
-        }
-        let matched = fallback(.throttled, account: "active", org: "one")
-        XCTAssertEqual(matched.reading?.account, opaqueID("one"))
-        XCTAssertEqual(matched.historicalReadings.map(\.account), [opaqueID("one")])
+        XCTAssertEqual(read(env, start).issue, .noLocalSnapshot)
+        let identity = ClaudeCacheIdentity.current(home: home, environment: env)
+        let data = Data(#"{"private":"ignored","rate_limits":{"five_hour":{"used_percentage":23,"resets_at":1796000200},"seven_day":{"used_percentage":34}}}"#.utf8)
+        try LocalProviders.captureClaudeStatusLine(data, into: files, identity: identity, at: start)
+        let reading = try XCTUnwrap(read(env, start.addingTimeInterval(20)).reading)
+        XCTAssertEqual(reading.source, .claudeStatusLine)
+        XCTAssertEqual(reading.capturedAt, start)
+        XCTAssertEqual(reading.groups.first?.windows[.fiveHours]?.used, 23)
+        XCTAssertEqual(reading.groups.first?.windows[.week]?.used, 34)
+        XCTAssertEqual(reading.groups.first?.windows[.fiveHours]?.resetAt, start.addingTimeInterval(200))
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(reading), as: UTF8.self).contains("ignored"))
+        XCTAssertNil(read([:], start).reading)
+        XCTAssertNil(read(["CLAUDE_CODE_ACCOUNT_UUID": "bob", "CLAUDE_CODE_ORGANIZATION_UUID": "org"], start).reading)
+        XCTAssertNil(read(env, start.addingTimeInterval(-1)).reading)
+        let stale = try XCTUnwrap(read(env, start.addingTimeInterval(1_801)).reading)
+        XCTAssertTrue(stale.isStale(at: start.addingTimeInterval(1_801)))
+        XCTAssertEqual(stale.capturedAt, start)
+
+        let desktop = home.appending(path: "Library/Application Support/Claude/plan-usage-history.json")
+        try FileManager.default.createDirectory(at: desktop.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"samples":[{"org":"org","t":1796000100000,"u":{"fh":26}},{"org":"other","t":1796000200000,"u":{"fh":99}}]}"#.utf8).write(to: desktop)
+        XCTAssertEqual(read(env, start.addingTimeInterval(300)).reading?.source, .claudeStatusLine)
+        let history = read(env, start.addingTimeInterval(1_801))
+        XCTAssertEqual(history.reading?.source, .claudeDesktop)
+        XCTAssertEqual(history.reading?.capturedAt, start.addingTimeInterval(100))
+        XCTAssertEqual(history.historicalReadings.count, 1)
+        XCTAssertNil(read([:], start.addingTimeInterval(1_801)).reading)
+        try Data("bad".utf8).write(to: desktop)
+        try Data("bad".utf8).write(to: home.appending(path: "claude-statusline.json"))
+        XCTAssertEqual(read(env, start).issue, .noLocalSnapshot)
     }
 
-    func testClaudeStatusLineCaptureMatchesCurrentAccountAndRejectsSwitchedLogin() throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let files = UsageFiles(directory: directory)
-        let profileURL = directory.appending(path: ".claude.json")
-        func profile(_ id: String, email: String) throws -> ClaudeCacheIdentity {
-            let config = Data("""
-                {"oauthAccount":{"accountUuid":"\(id)","organizationUuid":"org","emailAddress":"\(email)","profileFetchedAt":\(start.addingTimeInterval(-30).timeIntervalSince1970 * 1000)}}
-                """.utf8)
-            try config.write(to: profileURL)
-            return try XCTUnwrap(ClaudeCacheIdentity.current(home: directory, environment: [:]))
-        }
-        func login(_ email: String) -> ClaudeCodeUsage.Login {
-            ClaudeCodeUsage.Login(loggedIn: true, apiProvider: "firstParty", authMethod: "oauth",
-                                  email: email, orgId: "org")
-        }
-        func cached(_ account: String?, org: String?) -> QuotaReading? {
-            LocalProviders.claudeFallback(ProbeReport(issue: .throttled), account: account, organization: org,
-                                          files: files, desktop: directory.appending(path: "absent"), at: start).reading
-        }
-        let data = Data(#"{"cost":{"total_duration_ms":2000},"rate_limits":{"five_hour":{"used_percentage":23}}}"#.utf8)
-        let first = try profile("a", email: "a@example.test")
-        try LocalProviders.captureClaudeStatusLine(data, into: files, identity: first, at: start)
-        let oauthKey = opaqueID("a:org")
-        XCTAssertEqual(ClaudeCacheIdentity.account(for: login("A@example.test"), profile: first), oauthKey)
-        XCTAssertEqual(cached(oauthKey, org: "org")?.groups.first?.windows[.fiveHours]?.used, 23)
-        let second = try profile("b", email: "b@example.test")
-        XCTAssertNil(cached(ClaudeCacheIdentity.account(for: login("b@example.test"), profile: second), org: "org"))
-        XCTAssertNil(cached(ClaudeCacheIdentity.account(for: login("b@example.test"), profile: first), org: "org"))
-        XCTAssertNil(cached(nil, org: "org"))
-        XCTAssertNil(cached(nil, org: nil))
-
-        let olderSession = Data(#"{"cost":{"total_duration_ms":60000},"rate_limits":{"five_hour":{"used_percentage":90}}}"#.utf8)
-        try LocalProviders.captureClaudeStatusLine(olderSession, into: files, identity: second, at: start)
-        XCTAssertNil(cached(second.accountKey, org: "org"))
-
-        let orgOnly = ClaudeCacheIdentity.current(home: directory, environment: ["CLAUDE_CODE_ORGANIZATION_UUID": "org"])
-        try LocalProviders.captureClaudeStatusLine(data, into: files, identity: orgOnly, at: start)
-        XCTAssertEqual(cached(nil, org: "org")?.source, .claudeStatusLine)
-        XCTAssertNil(cached(nil, org: "other"))
-        XCTAssertNil(cached(second.accountKey, org: "org"))
-    }
-
-    func testKeychainProbeRestoresInteractionAfterSuccessAndFailure() throws {
-        func interactionAllowed() throws -> Bool {
-            var state = DarwinBoolean(false)
-            guard SecKeychainGetUserInteractionAllowed(&state) == errSecSuccess else { throw ProbeIssue.unavailable }
-            return state.boolValue
-        }
-        let initial = try interactionAllowed()
-        defer { SecKeychainSetUserInteractionAllowed(initial) }
-        for allowed in [true, false] {
-            XCTAssertEqual(SecKeychainSetUserInteractionAllowed(allowed), errSecSuccess)
-            XCTAssertFalse(try LocalProviders.withNoninteractiveKeychain { try interactionAllowed() })
-            XCTAssertEqual(try interactionAllowed(), allowed)
-            XCTAssertThrowsError(try LocalProviders.withNoninteractiveKeychain { () throws -> Void in
-                XCTAssertFalse(try interactionAllowed())
-                throw ProbeIssue.credentialsUnavailable
-            })
-            XCTAssertEqual(try interactionAllowed(), allowed)
-        }
-    }
-
-    func testClaudeCodeUsageReadsBothWindowsAndTheirResetTimes() throws {
-        let iso = ISO8601DateFormatter()
-        let now = try XCTUnwrap(iso.date(from: "2026-11-28T22:00:00Z"))
-        let response = """
-          Current session
-          27% used
-          Resets 4:30pm (America/Los_Angeles)
-          Current week (all models)
-          67% remaining
-          Resets Dec 1, 3am (UTC)
-          Current week (Sonnet only)
-          99% used
-          Resets Dec 2, 2am (UTC)
-        """
-        let reading = try XCTUnwrap(ClaudeCodeUsage.reading(from: response, account: "fixture", at: now))
-        let windows = try XCTUnwrap(reading.groups.first?.windows)
-        XCTAssertEqual(reading.source, .claudeCLI)
-        XCTAssertEqual(windows[.fiveHours]?.remaining, 73)
-        XCTAssertEqual(windows[.fiveHours]?.resetAt, iso.date(from: "2026-11-29T00:30:00Z"))
-        XCTAssertEqual(windows[.week]?.remaining, 67)
-        XCTAssertEqual(windows[.week]?.resetAt, iso.date(from: "2026-12-01T03:00:00Z"))
-    }
-
-    func testClaudeCodeUsageReadsResetsWithWindowProgress() throws {
-        let iso = ISO8601DateFormatter()
-        let now = try XCTUnwrap(iso.date(from: "2026-12-11T21:42:00Z"))
-        let response = """
-          Current session
-          16% used
-          Resets 4:40pm (America/Los_Angeles) · 2h 58m of 5h
-          Current week (all models)
-          49% used
-          Resets Dec 15 at 12pm (America/Los_Angeles) · day 4 of 7
-          Current week (Fable)
-          34% used
-          Resets Dec 16 at 12pm (America/Los_Angeles)
-        """
-        let reading = try XCTUnwrap(ClaudeCodeUsage.reading(from: response, account: "fixture", at: now))
-        let windows = try XCTUnwrap(reading.groups.first?.windows)
-        XCTAssertEqual(windows[.fiveHours]?.resetAt, iso.date(from: "2026-12-12T00:40:00Z"))
-        XCTAssertEqual(windows[.week]?.resetAt, iso.date(from: "2026-12-15T20:00:00Z"))
-    }
-
-    func testClaudeCodeUsageDoesNotTreatModelOnlyQuotaAsSharedQuota() {
-        let scoped = "Current week (Sonnet only)\n20% used\nResets Dec 1, 3am (UTC)"
-        XCTAssertNil(ClaudeCodeUsage.reading(from: scoped, account: "fixture", at: start))
-    }
-
-    func testClaudeCodeUsageRecognizesScreenReaderTrustAndCommandPrompts() {
-        let trust = """
-            Quick safety check: Is this a project you created or one you trust?
-            y. Yes, I trust this folder
-            n. No, exit
-            Enter y/n:
-            Enter to confirm · Esc to cancel
-            """
-        XCTAssertEqual(ClaudeCodeUsage.probeFolderTrustReply(in: trust), "y\r")
-        XCTAssertEqual(ClaudeCodeUsage.probeFolderTrustReply(in: "Workspace trust\nYes, proceed"), "\r")
-        XCTAssertNil(ClaudeCodeUsage.probeFolderTrustReply(in: "Enter y/n:\ny. Yes, continue"))
-        XCTAssertFalse(ClaudeCodeUsage.commandPromptIsReady(in: trust))
-        XCTAssertFalse(ClaudeCodeUsage.commandPromptIsReady(in: "An unrelated shell\n$"))
-        XCTAssertTrue(ClaudeCodeUsage.commandPromptIsReady(in: "Claude Code v2.1.314\nClaude Max\n$"))
-        XCTAssertTrue(ClaudeCodeUsage.commandPromptIsReady(in: "❯ "))
+    func testClaudePreSwitchSessionCannotOverwriteNewProfileSnapshot() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let files = UsageFiles(directory: home)
+        try Data(#"{"oauthAccount":{"accountUuid":"a","organizationUuid":"org","profileFetchedAt":1795999970000}}"#.utf8)
+            .write(to: home.appending(path: ".claude.json"))
+        let profile = try XCTUnwrap(ClaudeCacheIdentity.current(home: home, environment: [:]))
+        let first = Data(#"{"cost":{"total_duration_ms":2000},"rate_limits":{"five_hour":{"used_percentage":23}}}"#.utf8)
+        let old = Data(#"{"cost":{"total_duration_ms":60000},"rate_limits":{"five_hour":{"used_percentage":90}}}"#.utf8)
+        try LocalProviders.captureClaudeStatusLine(first, into: files, identity: profile, at: start)
+        try LocalProviders.captureClaudeStatusLine(old, into: files, identity: profile, at: start)
+        let read = ClaudeLocalQuota.read(files: files, home: home, at: start, environment: [:])
+        XCTAssertEqual(read.reading?.groups.first?.windows[.fiveHours]?.used, 23)
+        var ledger = QuotaLedger()
+        _ = ledger.record(.init(agent: .claude, account: "legacy", source: .claudeCLI,
+                                capturedAt: start.addingTimeInterval(10), groups: []), now: start)
+        XCTAssertTrue(ledger.reconcileClaudeSnapshot(read.reading))
+        _ = ledger.record(try XCTUnwrap(read.reading), now: start)
+        XCTAssertEqual(ledger.readings[.claude]?.source, .claudeStatusLine)
+        XCTAssertFalse(ledger.reconcileClaudeSnapshot(read.reading))
+        XCTAssertTrue(ledger.reconcileClaudeSnapshot(nil))
+        XCTAssertNil(ledger.readings[.claude])
     }
 
     func testClaudeGrantActivationSupportsAdvanceAndConfirmedCount() throws {
         let scheduled = start.addingTimeInterval(90)
-        let fixture = Data("""
-          {"seven_day":{"utilization":51,"resets_at":"2026-12-08T18:30:00Z"},
-           "cedar_ember":{"eligible":true,"grants":[
-             {"resets_left":2,"resets_total":2,"starts_at":"\(scheduled.formatted(.iso8601))","ends_at":"2026-12-10T00:00:00Z","paused":false},
-             {"resets_left":1,"starts_at":"unknown","paused":false},
-             {"resets_left":1,"paused":true}
-           ]}}
-          """.utf8)
+        let expiry = scheduled.addingTimeInterval(3600)
         var ledger = CreditLedger()
-        let before = try ProviderDecoders.claudeOAuth(fixture, account: "fixture-account", at: start)
-        let prior = try XCTUnwrap(before.credits)
+        let prior = CreditReading(agent: .claude, source: "legacy", account: "fixture-account", capturedAt: start,
+                                  value: .inventory(count: 0, grants: nil),
+                                  scheduled: [.init(id: "grant", quantity: 2, startsAt: scheduled, expiresAt: expiry)])
         XCTAssertEqual(prior.availableCount, 0)
         XCTAssertEqual(prior.scheduled?.first?.quantity, 2)
         XCTAssertEqual(ledger.record(prior).map(\.kind), [.announcement])
-        let after = try ProviderDecoders.claudeOAuth(fixture, account: "fixture-account", at: scheduled.addingTimeInterval(5))
-        let active = try XCTUnwrap(after.credits)
+        let active = CreditReading(agent: .claude, source: "legacy", account: "fixture-account",
+                                   capturedAt: scheduled.addingTimeInterval(5), value: .inventory(count: 2, grants: nil),
+                                   inventoryExpirations: [.init(quantity: 2, expiresAt: expiry)])
         XCTAssertEqual(active.availableCount, 2)
         XCTAssertNotNil(active.earliestExpiry)
         XCTAssertEqual(ledger.record(active).map(\.kind), [.arrival])
@@ -359,16 +260,11 @@ final class YUsageCoreTests: XCTestCase {
         let later = start.addingTimeInterval(1_200)
         let pendingStart = start.addingTimeInterval(90)
         let pendingEnd = start.addingTimeInterval(1_800)
-        let fixture = Data("""
-          {"seven_day":{"utilization":51},"cedar_ember":{"eligible":true,"grants":[
-            {"paused":false,"resets_left":2,"ends_at":"\(near.formatted(.iso8601))"},
-            {"paused":false,"resets_left":1,"ends_at":"\(later.formatted(.iso8601))"},
-            {"paused":false,"resets_left":1},
-            {"paused":false,"resets_left":3,"starts_at":"\(pendingStart.formatted(.iso8601))","ends_at":"\(pendingEnd.formatted(.iso8601))"}
-          ]}}
-          """.utf8)
         var ledger = CreditLedger()
-        let reading = try XCTUnwrap(ProviderDecoders.claudeOAuth(fixture, account: "fixture", at: start).credits)
+        let reading = CreditReading(agent: .claude, source: "legacy", account: "fixture", capturedAt: start,
+                                    value: .inventory(count: 4, grants: nil),
+                                    scheduled: [.init(id: "grant", quantity: 3, startsAt: pendingStart, expiresAt: pendingEnd)],
+                                    inventoryExpirations: [.init(quantity: 2, expiresAt: near), .init(quantity: 1, expiresAt: later)])
         XCTAssertEqual(reading.availableCount, 4)
         _ = ledger.record(reading)
         let dates = ledger.calendarExpirations()
@@ -513,7 +409,6 @@ final class YUsageCoreTests: XCTestCase {
             ("com.openai.codex", .codex),
             ("com.anthropic.claudefordesktop", .claude),
             ("com.google.antigravity", .antigravity),
-            ("com.todesktop.230313mzl4w4u92", .grok),
             ("com.anysphere.sand", .grok)
         ]
         for (bundle, agent) in supported {
@@ -533,7 +428,7 @@ final class YUsageCoreTests: XCTestCase {
         let codex = try XCTUnwrap(Agent.codex.desktopBundleIdentifier)
         let claude = try XCTUnwrap(Agent.claude.desktopBundleIdentifier)
         let cursor = try XCTUnwrap(Agent.cursor.desktopBundleIdentifier)
-        let eligible: [Agent] = [.codex, .claude, .antigravity, .grok]
+        let eligible: [Agent] = [.codex, .claude, .antigravity]
         func visible(_ running: Set<String>) -> [Agent] {
             selection.agents(mode: .followApps, pinned: [.antigravity], pendingEvent: .grok,
                              eligible: eligible, runningBundleIdentifiers: running)
@@ -546,10 +441,10 @@ final class YUsageCoreTests: XCTestCase {
     func testGrokBotAndCursorShareOneQuotaInAllMenuModes() throws {
         let cursor = try XCTUnwrap(Agent.cursor.desktopBundleIdentifier)
         let bot = try XCTUnwrap(Agent.grok.desktopBundleIdentifier)
-        let eligible: [Agent] = [.codex, .cursor, .grok]
+        let eligible: [Agent] = [.codex, .grok]
         var selection = MenuSelection()
-        for bundle in [cursor, bot] {
-            selection.setFrontmost(bundleIdentifier: bundle, now: start)
+        for (index, bundle) in [cursor, bot].enumerated() {
+            XCTAssertEqual(selection.setFrontmost(bundleIdentifier: bundle, now: start), index == 0)
             for mode in [MenuMode.pinned, .rotate, .events] {
                 XCTAssertEqual(selection.agents(mode: mode, pinned: [.codex], pendingEvent: nil, eligible: eligible), [.grok])
             }
@@ -571,9 +466,55 @@ final class YUsageCoreTests: XCTestCase {
         var selection = MenuSelection()
         selection.setFrontmost(bundleIdentifier: "com.todesktop.230313mzl4w4u92", now: start)
         for mode in [MenuMode.pinned, .rotate, .events] {
-            XCTAssertEqual(selection.agents(mode: mode, pinned: [.cursor], pendingEvent: .cursor, eligible: [.grok]), [.grok])
+            XCTAssertEqual(selection.agents(mode: mode, pinned: [.cursor], pendingEvent: .cursor, eligible: [.claude]), [.claude])
             XCTAssertTrue(selection.agents(mode: mode, pinned: [.cursor], pendingEvent: .cursor, eligible: []).isEmpty)
         }
+    }
+
+    func testAgentManagersShowPinnedQuotasAndRestoreTheSelectedMode() throws {
+        let codex = try XCTUnwrap(Agent.codex.desktopBundleIdentifier)
+        let grok = try XCTUnwrap(Agent.grok.desktopBundleIdentifier)
+        let eligible: [Agent] = [.codex, .claude, .grok, .kimi, .copilot]
+        let pinned: [Agent] = [.claude, .cursor, .kimi, .copilot]
+        let shown: [Agent] = [.claude, .grok, .kimi, .copilot]
+        for manager in ["com.stablyai.orca", "com.t3tools.t3code", "com.cmuxterm.app", "local.ydouble"] {
+            var selection = MenuSelection()
+            selection.setFrontmost(bundleIdentifier: codex, now: start)
+            XCTAssertTrue(selection.setFrontmost(bundleIdentifier: manager, now: start))
+            for mode in MenuMode.allCases {
+                XCTAssertEqual(selection.effectiveMode(mode), .pinned, manager)
+                XCTAssertEqual(selection.agents(mode: mode, pinned: pinned, pendingEvent: .codex,
+                                                eligible: eligible, runningBundleIdentifiers: [codex, grok]), shown, manager)
+            }
+            XCTAssertFalse(selection.advance(mode: .rotate, panelOpen: false,
+                                             now: start.addingTimeInterval(60), eligible: eligible))
+
+            XCTAssertTrue(selection.setFrontmost(bundleIdentifier: "com.apple.finder", now: start))
+            XCTAssertEqual(selection.effectiveMode(.followApps), .followApps)
+            XCTAssertEqual(selection.agents(mode: .followApps, pinned: pinned, pendingEvent: .codex,
+                                            eligible: eligible, runningBundleIdentifiers: [grok]), [.grok])
+            XCTAssertEqual(selection.agents(mode: .events, pinned: pinned, pendingEvent: .codex, eligible: eligible), [.codex])
+        }
+    }
+
+    func testKimiUsageReadsBothPeriodsAndTheirResetTimes() throws {
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-11T22:00:00Z"))
+        let fixture = Data(#"""
+            {"usage":{"limit":"100","used":30,"resetTime":"2026-12-15T12:00:00Z"},
+             "limits":[{"window":{"duration":"300","timeUnit":"TIME_UNIT_MINUTE"},
+                        "detail":{"limit":50,"remaining":"35","resetIn":1200}},
+                       {"window":{"duration":2,"timeUnit":"HOUR"},"detail":{"limit":1,"used":1}}]}
+            """#.utf8)
+        let report = try KimiCodeQuota.read(fixture, account: "fixture", at: now)
+        let reading = try XCTUnwrap(report.reading)
+        let windows = try XCTUnwrap(reading.groups.first?.windows)
+        XCTAssertEqual(report.login, .authenticated)
+        XCTAssertEqual(reading.source, .kimiCode)
+        XCTAssertEqual(Set(windows.keys), [.fiveHours, .week])
+        XCTAssertEqual(windows[.fiveHours]?.remaining, 70)
+        XCTAssertEqual(windows[.fiveHours]?.resetAt, now.addingTimeInterval(1_200))
+        XCTAssertEqual(windows[.week]?.remaining, 70)
+        XCTAssertEqual(windows[.week]?.resetAt, ISO8601DateFormatter().date(from: "2026-12-15T12:00:00Z"))
     }
 
     func testRotationUsesTwelveSecondsAndResumesAfterFrontmostOverride() {

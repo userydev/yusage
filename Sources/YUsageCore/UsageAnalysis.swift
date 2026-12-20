@@ -153,6 +153,8 @@ public struct UsageSessionSummary: Identifiable, Hashable, Sendable {
     public var model: String?
     public var start = Date(timeIntervalSince1970: 0)
     public var end = Date(timeIntervalSince1970: 0)
+    /// Last request matching the report interval and model, even for a multi-day session.
+    public var latestRequest: Date?
     /// Whole-session sum of consecutive request gaps of at most 30 minutes, in seconds.
     public var activeDuration: TimeInterval = 0
     public var requests = 0
@@ -188,6 +190,15 @@ public struct UsageSessionDetail: Hashable, Sendable {
         public init() {}
     }
     public var summary = UsageSessionSummary()
+    /// Only measured categories. Missing breakdowns are kept separate from uncached input.
+    public var tokenTypes = UsageTokenTypes()
+    public var unclassifiedTokens: Int64 = 0
+    public struct InputPeak: Hashable, Sendable {
+        public let index: Int
+        public let date: Date
+        public let uncached: Int64
+    }
+    public var largestUncachedInput: InputPeak?
     /// One point per request, downsampled to at most 400 (keep rebuild and compaction points).
     public var points: [Point] = []
     public init() {}

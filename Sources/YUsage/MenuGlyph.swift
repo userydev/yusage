@@ -5,6 +5,7 @@ import YUsageCore
 extension Agent {
     var symbol: String {
         switch self {
+        case .gemini: "sparkle"
         case .codex: "terminal"
         case .claude: "asterisk"
         case .antigravity: "circle.hexagongrid"
@@ -19,13 +20,16 @@ extension Agent {
 
     func ink(dark: Bool) -> NSColor {
         switch self {
+        case .gemini: NSColor(srgbRed: dark ? 0.52 : 0.12, green: dark ? 0.74 : 0.36, blue: dark ? 1 : 0.84, alpha: 1)
         case .codex: NSColor(srgbRed: dark ? 0.75 : 0.36, green: dark ? 0.70 : 0.28, blue: dark ? 1 : 0.77, alpha: 1)
         case .claude: NSColor(srgbRed: dark ? 1 : 0.64, green: dark ? 0.66 : 0.29, blue: dark ? 0.51 : 0.18, alpha: 1)
         case .antigravity: NSColor(srgbRed: dark ? 0.52 : 0.16, green: dark ? 0.71 : 0.36, blue: dark ? 1 : 0.74, alpha: 1)
         case .cursor: NSColor(white: dark ? 0.89 : 0.19, alpha: 1)
         case .grok: NSColor(srgbRed: dark ? 0.67 : 0.19, green: dark ? 0.80 : 0.34, blue: dark ? 0.87 : 0.41, alpha: 1)
         case .opencode: NSColor(white: dark ? 0.83 : 0.34, alpha: 1)
-        case .kimi, .copilot, .deepseek: .secondaryLabelColor
+        case .kimi: NSColor(srgbRed: dark ? 0.63 : 0.20, green: dark ? 0.77 : 0.38, blue: dark ? 1 : 0.74, alpha: 1)
+        case .copilot: NSColor(white: dark ? 0.86 : 0.27, alpha: 1)
+        case .deepseek: .secondaryLabelColor
         }
     }
 

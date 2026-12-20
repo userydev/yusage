@@ -32,16 +32,16 @@ struct MenuDisplaySettings: View {
                         .pinned: "选中的 Agent 额度集中显示在一个 YUsage 菜单栏项里。受监控的 Agent 在前台时，优先显示它的额度。",
                         .followApps: Self.followAppsExplanation
                     ], preview: modePreview)
-            if store.settings.mode != .followApps {
-                Menu(locale.text("常驻 Agent")) {
-                    ForEach(store.activeAgents) { agent in
-                        Button { store.togglePinned(agent) } label: {
-                            Label(agent.name, systemImage: store.pinnedQuotaAgents.contains(agent) ? "checkmark.square" : "square")
-                        }
+            Menu(locale.text("常驻 Agent")) {
+                ForEach(store.activeAgents) { agent in
+                    Button { store.togglePinned(agent) } label: {
+                        Label(agent.name, systemImage: store.pinnedQuotaAgents.contains(agent) ? "checkmark.square" : "square")
                     }
                 }
-                .fixedSize()
-            } else if expandedExplanation != Self.followAppsExplanation {
+            }
+            .fixedSize()
+            .help(locale.text("Orca、T3 Code、cmux 或 YDouble 在前台时，菜单栏会显示选中的常驻额度。"))
+            if store.settings.mode == .followApps && expandedExplanation != Self.followAppsExplanation {
                 Text(locale.text("按住 ⌘ 将额度图标拖到对应应用图标右边"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -132,11 +132,11 @@ struct MenuDisplaySettings: View {
     }
 
     private static let followAppsExplanation = """
-        1. 选中「跟随应用」，打开要跟随的桌面应用，并在「Agent 与登录」中确认已启用额度监控。
+        1. 选中「跟随应用」，打开要跟随的桌面应用，并在「Agent 管理」中确认已启用额度监控。
         2. 悬停在菜单栏的额度图标上，确认它对应哪个 Agent。
         3. 按住 ⌘，把额度图标拖到对应应用原有菜单栏图标的右侧，再松开。
 
-        应用退出后，对应的额度图标会收起。
+        Cursor 和 Grok Bot 共用一个 Grok Build 额度图标。额度图标在对应应用全部退出后收起。
         """
 
     @ViewBuilder

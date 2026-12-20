@@ -71,6 +71,16 @@ public struct CreditReading: Codable, Sendable {
         return nil
     }
 
+    public func availableCount(at now: Date) -> Int? {
+        guard case let .inventory(count, grants) = value else { return nil }
+        let elapsed = grants?.filter { $0.expiresAt.map { $0 <= now } ?? false }.count ?? 0
+        return max(0, count - elapsed)
+    }
+
+    public func nextExpiry(at now: Date) -> Date? {
+        calendarExpirations.filter { !$0.scheduled && $0.time > now }.map(\.time).min()
+    }
+
     public var earliestExpiry: Date? {
         guard case let .inventory(_, grants) = value else { return nil }
         return grants?.compactMap(\.expiresAt).min() ?? inventoryExpirations?.map(\.expiresAt).min() ?? inventoryExpiry
@@ -130,6 +140,7 @@ public struct CreditAnnouncement: Codable, Identifiable, Sendable {
         let hosts: [String] = switch agent {
         case .codex: ["openai.com", "help.openai.com", "learn.chatgpt.com", "developers.openai.com"]
         case .claude: ["anthropic.com", "www.anthropic.com", "claude.com", "support.claude.com", "code.claude.com"]
+        case .gemini: []
         case .antigravity: ["antigravity.google", "support.google.com", "blog.google", "one.google.com"]
         case .cursor: ["cursor.com"]
         case .grok: ["x.ai", "docs.x.ai", "grok.com"]
@@ -215,6 +226,7 @@ public extension UsageNotice {
     }
 
     var isApproximate: Bool { publication?.approximate ?? false }
+    var hasDeliveryDeadline: Bool { publication?.deliveryIsDeadline == true }
     var sourceTimeZone: TimeZone? { publication?.timeZone }
     var publishedAt: Date? { publication?.publishedAt }
     var author: String? { publication.flatMap { $0.author.isEmpty ? nil : $0.author } }
@@ -313,6 +325,10 @@ public struct CreditLedger: Codable, Sendable {
         }
     }
 
+    public mutating func clearMissingClaudeInventory() -> Bool {
+        readings.removeValue(forKey: .claude) != nil
+    }
+
     public mutating func record(_ reading: CreditReading) -> [UsageNotice] {
         let old = readings[reading.agent]
         if old?.source == reading.source, old?.account == reading.account,
@@ -385,7 +401,7 @@ public struct CreditLedger: Codable, Sendable {
 
     public mutating func markAllRead(agent: Agent?) {
         guard let agent else { unread.removeAll(); return }
-        unread.subtract(activity.lazy.filter { $0.agent == agent }.map(\.id))
+        unread.subtract(activity.lazy.filter { $0.agent.quotaOwner == agent.quotaOwner }.map(\.id))
     }
 
     public func isUnread(_ id: String) -> Bool { unread.contains(id) }
@@ -531,7 +547,7 @@ public struct CreditLedger: Codable, Sendable {
         let cutoff = now.addingTimeInterval(-90 * 86_400)
         let rows = activity.filter {
             $0.category != nil && $0.messageDate(at: now) >= cutoff && (!unreadOnly || isUnread($0.id))
-                && (agent == nil || $0.agent == agent)
+                && (agent == nil || $0.agent.quotaOwner == agent?.quotaOwner)
         }
         return Array(rows.sorted {
             let a = $0.schedule(at: now) == .upcoming, b = $1.schedule(at: now) == .upcoming
@@ -546,7 +562,7 @@ public struct CreditLedger: Codable, Sendable {
         messages(at: now).filter { isUnread($0.id) && $0.isInAlertWindow(at: now) }
     }
 
-    public func hasUnread(agent: Agent) -> Bool { alerting(at: .now).contains { $0.agent == agent } }
+    public func hasUnread(agent: Agent) -> Bool { alerting(at: .now).contains { $0.agent.quotaOwner == agent.quotaOwner } }
 
     private mutating func append(_ notices: [UsageNotice], now: Date) {
         activity.insert(contentsOf: notices, at: 0)

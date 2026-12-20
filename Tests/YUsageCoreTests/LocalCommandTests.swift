@@ -3,6 +3,36 @@ import XCTest
 @testable import YUsageCore
 
 final class LocalCommandTests: XCTestCase {
+    func testCopilotReadsFramedLoginAndMonthlyQuotaReplies() async throws {
+        let script = #"""
+        read_frame() {
+            local header length blank
+            IFS=' ' read -r header length || return 1
+            length=$(printf '%s' "$length" | tr -d '\r')
+            IFS= read -r blank || return 1
+            IFS= read -r -n "$length" payload
+        }
+        send_frame() {
+            local count
+            count=$(printf '%s' "$1" | wc -c)
+            printf 'Content-Length: %d\r\n\r\n%s' "$count" "$1"
+        }
+        read_frame || exit 1
+        [[ "$payload" == *'"method":"auth.getStatus"'* ]] || exit 1
+        send_frame '{"jsonrpc":"2.0","id":1,"result":{"isAuthenticated":true,"login":"fixture","host":"github.com"}}'
+        read_frame || exit 1
+        [[ "$payload" == *'"method":"account.getQuota"'* ]] || exit 1
+        send_frame '{"jsonrpc":"2.0","id":2,"result":{"quotaSnapshots":{"chat":{"hasQuota":true,"isUnlimitedEntitlement":false,"entitlementRequests":50,"remainingPercentage":65,"resetDate":"2099-01-01T00:00:00Z"},"premium_interactions":{"hasQuota":false},"ai_credits":null}}}'
+        """#
+        let data = try await LocalCommand.run(URL(fileURLWithPath: "/bin/bash"), ["-c", script], mode: .copilotQuota)
+        let reading = try XCTUnwrap(CopilotQuota.read(data, at: .now).reading)
+        let window = try XCTUnwrap(reading.groups.first?.windows[.month])
+        XCTAssertEqual(reading.agent, .copilot)
+        XCTAssertEqual(reading.groups.map(\.id), ["chat"])
+        XCTAssertEqual(window.remaining, 65)
+        XCTAssertEqual(window.resetAt, ISO8601DateFormatter().date(from: "2099-01-01T00:00:00Z"))
+    }
+
     func testDuplicateInitializeRepliesSendQuotaRequestOnlyOnce() async throws {
         let script = #"""
         IFS= read -r initialization || exit 1

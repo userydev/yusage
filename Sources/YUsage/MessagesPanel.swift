@@ -59,8 +59,8 @@ struct MessagesPanel: View {
     }
 
     private func filters(_ items: [UsageNotice]) -> some View {
-        let agents = Agent.allCases.filter { candidate in
-            [.codex, .claude, .antigravity].contains(candidate) || candidate == agent || items.contains { $0.agent == candidate }
+        let agents = Agent.displayedAgents.filter { candidate in
+            [.codex, .claude, .antigravity].contains(candidate) || candidate == agent || items.contains { $0.agent.quotaOwner == candidate }
         }
         let selection = Picker(locale.text("按 Agent 筛选"), selection: $agent) {
             Text(locale.text("全部")).tag(nil as Agent?)
@@ -72,7 +72,7 @@ struct MessagesPanel: View {
             Spacer(minLength: 4)
             Button(agent.map { locale.text("%@ 全部标为已读", $0.name) } ?? locale.text("全部标为已读")) {
                 store.markAllRead(agent: agent)
-            }.buttonStyle(.link).fixedSize().disabled(!items.contains { (agent == nil || $0.agent == agent) && store.credit.isUnread($0.id) })
+            }.buttonStyle(.link).fixedSize().disabled(!items.contains { (agent == nil || $0.agent.quotaOwner == agent) && store.credit.isUnread($0.id) })
         }
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) { selection.pickerStyle(.segmented).fixedSize(); controls }
@@ -259,7 +259,7 @@ private struct NewsRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 9) {
-            AgentMark(agent: item.agent).foregroundStyle(Color(nsColor: item.agent.ink(dark: appearance == .dark)))
+            AgentMark(agent: item.agent.quotaOwner).foregroundStyle(Color(nsColor: item.agent.quotaOwner.ink(dark: appearance == .dark)))
                 .frame(width: 19, height: 19).padding(.leading, 7)
                 .overlay(alignment: .leading) {
                     if unread { Circle().fill(.red).frame(width: 5, height: 5).accessibilityLabel(locale.text("未读")) }
@@ -286,7 +286,7 @@ private struct NewsRow: View {
                     Text(value).font(.system(size: 21, weight: .semibold)).monospacedDigit()
                     Text(locale.text("后生效")).font(.caption).foregroundStyle(.secondary)
                 }
-            } else { actions }
+            } else if !upcoming { actions }
         }
         .padding(.horizontal, 6).padding(.vertical, upcoming ? 10 : 5)
         .background(Color.secondary.opacity(upcoming ? 0.075 : 0), in: RoundedRectangle(cornerRadius: 7))

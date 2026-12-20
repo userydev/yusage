@@ -43,8 +43,8 @@ import YUsageCore
 struct CalendarDayEvents {
     var resets: [CalendarReset] = []
     var expirations: [CalendarCreditExpiration] = []
-    var resetAgents: [Agent] { Agent.allCases.filter { agent in resets.contains { $0.agent == agent } } }
-    var expiryAgents: [Agent] { Agent.allCases.filter { agent in expirations.contains { $0.agent == agent } } }
+    var resetAgents: [Agent] { Agent.displayedAgents.filter { agent in resets.contains { $0.agent.quotaOwner == agent } } }
+    var expiryAgents: [Agent] { Agent.displayedAgents.filter { agent in expirations.contains { $0.agent.quotaOwner == agent } } }
 }
 
 struct HeatDay: Identifiable {

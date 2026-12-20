@@ -34,7 +34,7 @@ final class PublicResetTests: XCTestCase {
         ledger.markRead(agent: .claude)
         ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONEncoder().encode(ledger))
 
-        let between = now.addingTimeInterval(599)
+        let between = now.addingTimeInterval(1_799)
         _ = await polling.poll(agents: [.claude], now: between)
         let requests = await transport.requests
         let request = try XCTUnwrap(requests[.claudeDevs]?.first)
@@ -42,7 +42,7 @@ final class PublicResetTests: XCTestCase {
         XCTAssertEqual(requests[.claudeDevs]?.count, 1)
         XCTAssertEqual(request.url?.path, "/2/profile/ClaudeDevs/statuses")
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-        let again = now.addingTimeInterval(600)
+        let again = now.addingTimeInterval(1_800)
         let second = await polling.poll(agents: [.claude], now: again)
         XCTAssertTrue(ledger.record(second.leads, now: again).added.isEmpty)
         XCTAssertEqual(ledger.activity.map(\.id), notices.map(\.id))
@@ -283,7 +283,7 @@ final class PublicResetTests: XCTestCase {
         let requests = await transport.requests
         XCTAssertEqual(requests[.tibo]?.count, 1)
         XCTAssertNil(requests[.usageBar])
-        XCTAssertEqual(requests[.tiboMirror]?.last?.value(forHTTPHeaderField: "If-None-Match"), "mirror-1")
+        XCTAssertEqual(requests[.tiboMirror]?.count, 1)
         XCTAssertNil(requests[.varun])
         let after = await polling.poll(agents: [.codex], now: now.addingTimeInterval(1_200))
         XCTAssertTrue(after.failed.isEmpty)
@@ -293,6 +293,9 @@ final class PublicResetTests: XCTestCase {
         XCTAssertEqual(ledger.record(first.leads, now: now).added.count, 3)
         XCTAssertTrue(ledger.record(after.leads, now: now.addingTimeInterval(1_200)).added.isEmpty)
         XCTAssertTrue(ledger.activity.allSatisfy { $0.sourceURL?.host == "x.com" })
+        _ = await polling.poll(agents: [.codex], now: now.addingTimeInterval(3_600))
+        let scheduled = await transport.requests
+        XCTAssertEqual(scheduled[.tiboMirror]?.last?.value(forHTTPHeaderField: "If-None-Match"), "mirror-1")
     }
 
     func testFxTwitterRecoversFromNotFoundWithOneRetry() async throws {
@@ -305,12 +308,42 @@ final class PublicResetTests: XCTestCase {
         let first = await polling.poll(agents: [.codex], now: now)
         XCTAssertTrue(first.failed.isEmpty)
         XCTAssertEqual(first.latestPost(for: .codex)?.sourceURL.host, "x.com")
-        let next = await polling.poll(agents: [.codex], now: now.addingTimeInterval(600))
+        let next = await polling.poll(agents: [.codex], now: now.addingTimeInterval(1_800))
         XCTAssertTrue(next.failed.isEmpty)
         let requests = await transport.requests
         XCTAssertEqual(requests[.tibo]?.map(\.cachePolicy), [.reloadIgnoringLocalCacheData, .useProtocolCachePolicy, .reloadIgnoringLocalCacheData])
         XCTAssertEqual(requests[.tibo]?.last?.value(forHTTPHeaderField: "If-None-Match"), "fresh")
         XCTAssertEqual(requests[.tiboMirror]?.count, 1)
+    }
+
+    func testTiboLandingDeadlineIsRecordedWhenOnlyTheMirrorReadsTheAnnouncement() async throws {
+        let now = try time("2026-12-12T01:00:00Z")
+        let deadline = try time("2026-12-12T04:00:00Z")
+        let transport = MockPublicFeeds([
+            .tibo: [.http(404)],
+            .tiboMirror: [.http(200, fixture: try fixture("tibo-mirror-2026-12-11.json"))]
+        ])
+        let polling = PublicResetPolling { request in try await transport.fetch(request) }
+        let report = await polling.poll(agents: [.codex], now: now)
+        XCTAssertEqual(report.failed, [.tibo])
+        let latest = try XCTUnwrap(report.latestPost(for: .codex))
+        XCTAssertEqual(latest.quote, "Reset lands by 8pm PST.")
+        XCTAssertEqual(latest.stage, .announced)
+        XCTAssertEqual(latest.deliveryAt, deadline)
+        XCTAssertEqual(latest.scope, "适用范围未公布")
+
+        var ledger = CreditLedger()
+        let notice = try XCTUnwrap(ledger.record(report.leads, now: now).toNotify.first)
+        XCTAssertEqual(notice.title, "Codex 计划重置额度")
+        XCTAssertEqual(notice.schedule(at: now), .upcoming)
+        XCTAssertTrue(notice.hasDeliveryDeadline)
+        ledger = try JSONDecoder().decode(CreditLedger.self, from: JSONEncoder().encode(ledger))
+        let original = try PublicResetSource.tibo.decode(fixture("tibo-2026-12-11.json"))
+        XCTAssertTrue(ledger.record(original + report.leads, now: now).added.isEmpty)
+        XCTAssertEqual(ledger.activity.count, 1)
+        XCTAssertEqual(ledger.activity.first?.sourceURL, original.first?.sourceURL)
+        XCTAssertEqual(ledger.activity.first?.hasDeliveryDeadline, true)
+        XCTAssertEqual(ledger.activity.first?.schedule(at: deadline), .elapsed)
     }
 
     func testManualRetrySkipsHealthySourcesAndHonorsServerDelay() async throws {
@@ -384,7 +417,10 @@ final class PublicResetTests: XCTestCase {
         XCTAssertTrue(recovered.failed.isEmpty)
         let requests = await transport.requests
         XCTAssertEqual(requests[.curated]?.count, 3)
-        XCTAssertEqual(requests[.geminiReset]?.last?.value(forHTTPHeaderField: "If-Modified-Since"), "Thu, 26 Nov 2026 07:19:24 GMT")
+        XCTAssertEqual(requests[.geminiReset]?.count, 1)
+        _ = await polling.poll(agents: [.antigravity], now: now.addingTimeInterval(1_800))
+        let scheduled = await transport.requests
+        XCTAssertEqual(scheduled[.geminiReset]?.last?.value(forHTTPHeaderField: "If-Modified-Since"), "Thu, 26 Nov 2026 07:19:24 GMT")
         let later = await polling.poll(agents: [.antigravity], now: now.addingTimeInterval(72 * 3600 + 1))
         XCTAssertTrue(later.leads.isEmpty)
     }

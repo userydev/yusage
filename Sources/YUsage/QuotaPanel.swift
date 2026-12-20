@@ -6,6 +6,7 @@ struct QuotaPanel: View {
     @ObservedObject var store: UsageStore
     let openWorkspace: (WorkspaceRoute) -> Void
     var fixedNow: Date? = nil
+    @State private var expanded: Set<Agent> = []
     @Environment(\.colorScheme) private var appearance
 
     private let inset: CGFloat = 16
@@ -28,7 +29,7 @@ struct QuotaPanel: View {
                     if store.activeAgents.isEmpty {
                         VStack(spacing: 9) {
                             Text(locale.text("暂无启用的额度监控")).foregroundStyle(.secondary)
-                            Button(locale.text("打开 Agent 与登录")) { openWorkspace(.account(.codex)) }
+                            Button(locale.text("打开 Agent 管理")) { openWorkspace(.account(.codex)) }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
@@ -49,6 +50,11 @@ struct QuotaPanel: View {
     private var header: some View {
         HStack(spacing: 9) {
             Text(locale.text("额度一览")).font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
+            if store.offline {
+                Label(locale.text("本次仅本地读取"), systemImage: "wifi.slash")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .help(locale.text("本次启动仅显示缓存，已暂停联网查询。"))
+            }
             Spacer()
             Button { Task { await store.refresh(forceCredits: true) } } label: {
                 Group {
@@ -57,8 +63,8 @@ struct QuotaPanel: View {
                 }.frame(width: 26, height: 26).contentShape(Rectangle())
             }
             .disabled(store.refreshing)
-            .help(locale.text("刷新本机额度"))
-            .accessibilityLabel(locale.text(store.refreshing ? "正在读取额度" : "刷新本机额度"))
+            .help(locale.text("刷新全部监控额度"))
+            .accessibilityLabel(locale.text(store.refreshing ? "正在读取额度" : "刷新全部监控额度"))
             AppSettingsButton(store: store)
         }
         .buttonStyle(.plain)
@@ -91,7 +97,7 @@ struct QuotaPanel: View {
         .help(locale.group(selected.name)).accessibilityLabel(locale.text("选择 %@ 额度模型组", agent.name))
     }
 
-    private func balanceButton(_ agent: Agent, value: String) -> some View {
+    private func balanceButton(_ agent: Agent, value: String, now: Date) -> some View {
         Button { openWorkspace(.messages(agent)) } label: {
             HStack(spacing: 4) {
                 Image(systemName: "ticket")
@@ -100,7 +106,7 @@ struct QuotaPanel: View {
             .font(.caption).foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
-        .help(locale.text("查看 %@ 消息", agent.name) + (store.credit.readings[agent]?.earliestExpiry.map {
+        .help(locale.text("查看 %@ 消息", agent.name) + (store.credit.readings[agent]?.nextExpiry(at: now).map {
             locale.text(" · 最早到期 %@", locale.noteDate($0))
         } ?? ""))
     }
@@ -168,14 +174,16 @@ struct QuotaPanel: View {
 
     private func agentMenu(_ agent: Agent) -> some View {
         Menu {
-            Toggle(isOn: Binding(get: { store.settings.resets.contains(agent) }, set: { enabled in
-                store.setAlerts(enabled, kind: .reset, agent: agent)
-            })) { Label(locale.text("周期重置提醒"), systemImage: "bell") }
-            Toggle(isOn: Binding(get: { store.notificationAuthorization == .allowed && store.publicNotificationsEnabled(agent) }, set: { enabled in
-                store.setAlerts(enabled, kind: .announcement, agent: agent)
-            })) { Label(locale.text("公开重置消息通知"), systemImage: "bell.badge") }
-            Button(locale.text("查看 %@ 消息", agent.name)) { openWorkspace(.messages(agent)) }
-            Button(locale.text("Agent 与登录…")) { openWorkspace(.account(agent)) }
+            if agent != .gemini {
+                Toggle(isOn: Binding(get: { store.settings.resetNotificationsEnabled(agent) }, set: { enabled in
+                    store.setAlerts(enabled, kind: .reset, agent: agent)
+                })) { Label(locale.text("周期重置提醒"), systemImage: "bell") }
+                Toggle(isOn: Binding(get: { store.notificationAuthorization == .allowed && store.publicNotificationsEnabled(agent) }, set: { enabled in
+                    store.setAlerts(enabled, kind: .announcement, agent: agent)
+                })) { Label(locale.text("公开重置消息通知"), systemImage: "bell.badge") }
+                Button(locale.text("查看 %@ 消息", agent.name)) { openWorkspace(.messages(agent)) }
+            }
+            Button(locale.text("Agent 管理…")) { openWorkspace(.account(agent)) }
         } label: { Image(systemName: "ellipsis").frame(width: 24, height: 20) }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help(locale.text("%@ 提醒与记录", agent.name)).accessibilityLabel(locale.text("%@ 提醒与记录", agent.name))
@@ -185,7 +193,9 @@ struct QuotaPanel: View {
         guard let reading = store.credit.readings[agent] else { return nil }
         let value: String
         switch reading.value {
-        case let .inventory(count, _): value = locale.cardCount(store.receiptCount(for: agent, at: now) ?? count)
+        case .inventory:
+            guard let count = reading.availableCount(at: now) else { return nil }
+            value = locale.text("重置卡 %@", locale.cardCount(count))
         case let .balance(balance, unit): value = balance.formatted(.number.locale(locale.foundation)) + " " + locale.text(unit)
         }
         return now.timeIntervalSince(reading.capturedAt) > 1_800 ? locale.text("上次 %@", value) : value
@@ -276,6 +286,14 @@ private extension QuotaPanel {
                     .padding(.top, 3)
             }
             .frame(minHeight: 54, alignment: .topLeading)
+            if let reading, reading.hasQuotaDetails, expanded.contains(agent) {
+                QuotaDetailsView(reading: reading, locale: locale, now: now)
+            }
+            if agent == .gemini { GoogleBalancesRow(store: store, now: now) }
+            QuotaMethodRow(agent: agent, store: store, now: now) {
+                openWorkspace(.account(agent))
+            }
+            .padding(.top, 3)
             agentUpdates(agent, activity: activity, now: now, ink: ink)
         }
         .padding(.vertical, 11)
@@ -338,36 +356,61 @@ private extension QuotaPanel {
         let actions = agentMenu(agent)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                AgentMark(agent: agent).foregroundStyle(ink)
-                    .frame(width: 19, height: 19).accessibilityHidden(true)
-                Text(agent.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                    .help(reading.map { locale.text($0.source.label) + " · " + PanelDate.dateAndTime($0.capturedAt) } ?? agent.name)
+                let name = HStack(spacing: 5) {
+                    AgentMark(agent: agent).foregroundStyle(ink)
+                        .frame(width: 18, height: 18).accessibilityHidden(true)
+                    Text(agent.name).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                        .accessibilityAddTraits(.isHeader)
+                    if reading?.hasQuotaDetails == true {
+                        Image(systemName: expanded.contains(agent) ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+                let source = reading.map { locale.text($0.source.label) + " · " + PanelDate.dateAndTime($0.capturedAt) }
+                if reading?.hasQuotaDetails == true {
+                    let action = locale.text(expanded.contains(agent) ? "收起额度详情" : "展开额度详情")
+                    Button {
+                        if !expanded.insert(agent).inserted { expanded.remove(agent) }
+                    } label: { name }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(agent.name + " · " + action)
+                    .help([source, action].compactMap { $0 }.joined(separator: " · "))
+                } else {
+                    name.help(source ?? agent.name)
+                }
                 if inlineActions {
                     Spacer(minLength: 4)
                     actions
                 }
             }
-            if let reading, reading.isStale(at: now) {
+            if let info = reading?.codexDetails, info.ordinaryUsageAllowed == false || info.spendControlReached == true {
+                Text(locale.text(info.ordinaryUsageAllowed == false ? "订阅额度暂不可用" : "已达消费上限"))
+                    .font(.caption).foregroundStyle(warningColor)
+            }
+            if let reading, reading.source == .geminiImport {
+                Text(locale.text("导入快照 · %@", PanelDate.stamp(reading.capturedAt, relativeTo: now)))
+                    .font(.caption).foregroundStyle(reading.isStale(at: now) ? warningColor : Color.secondary)
+            } else if let reading, reading.isStale(at: now) {
                 Text(locale.text("上次读数 %@", PanelDate.stamp(reading.capturedAt, relativeTo: now)))
                     .font(.caption).foregroundStyle(warningColor)
-            } else if group?.windows.isEmpty != false || store.issues[agent] != nil {
+            } else if agent == .gemini && reading == nil {
+                Text(locale.text("等待用量面板")).font(.caption).foregroundStyle(.secondary)
+            } else if group?.windows.isEmpty != false || (agent != .gemini && store.issues[agent] != nil) {
                 Text(locale.text(store.issues[agent]?.label ?? (store.refreshing ? "正在读取额度…" : "暂无额度读数")))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let groups = reading?.groups, groups.count > 1, let group {
                 modelGroupMenu(groups, selected: group, agent: agent)
             }
-            if let value = creditValue(agent, now: now) {
-                balanceButton(agent, value: value)
+            if agent != .antigravity || !store.activeAgents.contains(.gemini),
+               let value = creditValue(agent, now: now) {
+                balanceButton(agent, value: value, now: now)
             }
             if agent == .codex, let value = store.codexCreditValue(at: now) {
                 Text(value).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .help(value)
-            }
-            if group?.windows.isEmpty != false {
-                Button(locale.text("管理登录")) { openWorkspace(.account(agent)) }.buttonStyle(.link).font(.caption)
             }
             if !inlineActions {
                 actions

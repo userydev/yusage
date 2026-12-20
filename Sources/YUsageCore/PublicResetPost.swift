@@ -71,8 +71,8 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
 
     var interval: TimeInterval {
         switch self {
-        case .tibo, .claudeDevs, .varun, .geminiReset: 600
-        case .tiboMirror, .curated: 900
+        case .tibo, .claudeDevs, .varun, .geminiReset: 1_800
+        case .tiboMirror, .curated: 3_600
         case .usageBar: 3_600
         }
     }
@@ -107,6 +107,9 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
     public internal(set) var localizedRetraction: [String: String]?
     var calibrated: Bool?
     var followUp: Bool?
+    var deliveryIsDeadline: Bool?
+
+    fileprivate static let undisclosedAudience = "适用范围未公布"
 
     var urls: Set<URL> {
         let accepted = (aliases ?? []).filter { source != .curated || CuratedResetFeed.isMirror($0, for: agent) }
@@ -184,6 +187,9 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
             let links = best.urls.union(other.urls).subtracting([best.sourceURL]).sorted { $0.absoluteString < $1.absoluteString }
             best.aliases = links.isEmpty ? nil : links
         }
+        if best.deliveryAt != nil && best.deliveryAt == other.deliveryAt {
+            best.deliveryIsDeadline = best.deliveryIsDeadline ?? other.deliveryIsDeadline
+        }
         if best.source == .curated {
             if old.calibrated == true || best.deliveryAt != other.deliveryAt || best.scope != other.scope
                 || best.timeZone != other.timeZone || (best.approximate ?? false) != (other.approximate ?? false) {
@@ -196,6 +202,7 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
                 best.timeZone = other.timeZone
                 best.timeZoneInferred = other.timeZoneInferred
                 best.approximate = other.approximate
+                best.deliveryIsDeadline = other.deliveryIsDeadline
             }
             best.scope = best.scope ?? other.scope
         }
@@ -204,6 +211,7 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
 
     public var hasLimitedAudience: Bool {
         // A model qualifier describes what was reset, independently of the audience.
+        if scope == Self.undisclosedAudience { return false }
         if scope?.contains("适用条件见原帖") == true { return true }
         let audience = scope?.components(separatedBy: " · ").first?.lowercased()
         let unrestricted = ["全部用户", "所有用户", "all users", "everyone", "all plans", "所有模型", "gemini", "argon", "gemini、argon"]
@@ -211,6 +219,9 @@ public struct PublicCreditLead: Codable, Equatable, Sendable {
     }
 
     public var quotaTitle: String {
+        if scope == Self.undisclosedAudience {
+            return isAnnouncement ? "计划重置额度" : "额度已重置"
+        }
         if hasLimitedAudience {
             return isAnnouncement ? "计划重置部分用户额度" : "部分用户额度已重置"
         }
@@ -250,7 +261,8 @@ extension PublicCreditLead {
                   curatedID: try c.decodeIfPresent(String.self, forKey: .curatedID), localizedScope: try c.decodeIfPresent([String: String].self, forKey: .localizedScope),
                   localizedNote: try c.decodeIfPresent([String: String].self, forKey: .localizedNote),
                   localizedRetraction: try c.decodeIfPresent([String: String].self, forKey: .localizedRetraction),
-                  calibrated: try c.decodeIfPresent(Bool.self, forKey: .calibrated), followUp: try c.decodeIfPresent(Bool.self, forKey: .followUp))
+                  calibrated: try c.decodeIfPresent(Bool.self, forKey: .calibrated), followUp: try c.decodeIfPresent(Bool.self, forKey: .followUp),
+                  deliveryIsDeadline: try c.decodeIfPresent(Bool.self, forKey: .deliveryIsDeadline))
     }
 }
 
@@ -307,9 +319,12 @@ enum ResetPostParser {
         let sentences = text.matches(of: /(?:\d\.(?=\d)|[^.!?\n])+[.!?]?/).map { sentence in
             let quote = String(sentence.output).trimmingCharacters(in: .whitespacesAndNewlines)
             let clause = quote.lowercased().replacingOccurrences(of: "’", with: "'")
-            return (quote: quote, clause: clause)
+            let landing = agent == .codex && isStatement(clause) ? PublicResetTime.landingSchedule(clause, published: published) : nil
+            return (quote: quote, clause: clause, landing: landing)
         }
-        let nextReset = agent == .codex ? sentences.firstIndex { isStatement($0.clause) && $0.clause.matches(resetAgain) } : nil
+        let nextReset = agent == .codex ? sentences.firstIndex {
+            $0.landing != nil || (isStatement($0.clause) && $0.clause.matches(resetAgain))
+        } : nil
         var leads: [PublicCreditLead] = []
         for (index, sentence) in sentences.enumerated() {
             let clause = sentence.clause
@@ -322,6 +337,8 @@ enum ResetPostParser {
             if let confirmation {
                 let category = confirmation.contextual ? referencedPreview?.category ?? .quotaReset : .quotaReset
                 classification = (category, .rollout, confirmation.action)
+            } else if sentence.landing != nil {
+                classification = (.quotaReset, .announced, #"\breset\b"#)
             } else if schedulesAnother {
                 classification = (.quotaReset, .announced, #"\breset again\b"#)
             } else {
@@ -331,11 +348,12 @@ enum ResetPostParser {
             let (category, stage, action) = classification
             let actionRange = clause.range(of: action, options: .regularExpression)
             let resetEnd = actionRange?.upperBound ?? clause.firstMatch(of: /\breset(?:s|ting)?\b/)?.range.upperBound
-            let time = stage == .announced ? PublicResetTime.parse(clause, published: published, reported: delivery,
-                                                                  inferPacific: category == .quotaReset, afterAction: resetEnd) : nil
+            let time = stage == .announced ? sentence.landing ?? PublicResetTime.parse(clause, published: published, reported: delivery,
+                inferPacific: category == .quotaReset, afterAction: resetEnd) : nil
             let context = confirmation?.contextual == true ? referencedPreview : nil
             let scope = agent == .claude && category == .cardAnnouncement ? claudeCard(in: [clause])?.scope :
                 audience(clause: clause, post: post, plans: plans, agent: agent) ?? context?.scope
+                ?? (sentence.landing != nil ? PublicCreditLead.undisclosedAudience : nil)
             let deadline = /\b(?:use|apply) it(?: any ?time)? (?:before|until|by) ([a-z]+ \d{1,2} at \d{1,2}(?::\d{2})?\s*[ap]m (?:pt|pst|pdt|utc))\b/.ignoresCase()
             let timing: String?
             if agent == .claude, category == .cardAnnouncement, let match = text.firstMatch(of: deadline) {
@@ -349,7 +367,7 @@ enum ResetPostParser {
             let signature = clause[start...].prefix(while: { $0 != "(" })
                 .split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
             var quote = sentence.quote
-            if schedulesAnother, let following = sentences.dropFirst(index + 1).first,
+            if schedulesAnother, sentence.landing == nil, let following = sentences.dropFirst(index + 1).first,
                following.clause.matches(#"\b(?:eod|end of (?:the )?day)\b"#) {
                 quote += " " + following.quote
             }
@@ -357,7 +375,7 @@ enum ResetPostParser {
                 stage: stage, scope: scope, deliveryAt: time?.date, timing: timing, mirrorSignature: signature,
                 legacyID: legacyID, agent: agent, category: category, quote: String(quote.prefix(200)),
                 approximate: time?.approximate, timeZone: time?.zone, timeZoneInferred: time?.inferredZone == true ? true : nil,
-                followUp: leads.isEmpty ? nil : true))
+                followUp: leads.isEmpty ? nil : true, deliveryIsDeadline: time?.isDeadline == true ? true : nil))
             if stage != .rollout || !anotherFollows { break }
         }
         return leads

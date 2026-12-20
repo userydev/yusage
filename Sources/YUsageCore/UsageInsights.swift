@@ -50,7 +50,7 @@ public enum UsageInsights {
 
     private static func quotaCard(_ cycles: [QuotaCycleRecord], agent: Agent?, now: Date) -> UsageInsight? {
         let summaries = QuotaCycleSummary.make(cycles, now: now)
-        let candidates = summaries.filter { (agent == nil || $0.agent == agent) && $0.hits.count >= 2 }
+        let candidates = summaries.filter { (agent == nil || $0.agent == agent?.quotaOwner) && $0.hits.count >= 2 }
         guard let tight = candidates.max(by: { $0.hits.count < $1.hits.count }),
               let start = tight.recent.first?.start, let end = tight.recent.last?.end else { return nil }
         var spare: (Agent, Double)?

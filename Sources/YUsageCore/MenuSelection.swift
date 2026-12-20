@@ -16,7 +16,14 @@ public enum MenuMode: String, CaseIterable, Codable, Identifiable, Sendable {
 
 public struct MenuSelection {
     static let dwell: TimeInterval = 12
-    private var frontmost: Agent?
+    private enum Frontmost: Equatable {
+        case agent(Agent)
+        case manager
+    }
+    private static let managerBundleIdentifiers: Set<String> = [
+        "com.stablyai.orca", "com.t3tools.t3code", "com.cmuxterm.app", "local.ydouble"
+    ]
+    private var frontmost: Frontmost?
     private var cycleIndex = 0
     private var rotationAt: Date?
 
@@ -24,13 +31,23 @@ public struct MenuSelection {
 
     @discardableResult
     public mutating func setFrontmost(bundleIdentifier: String?, now: Date) -> Bool {
-        let agent = bundleIdentifier.flatMap { identifier in
-            Agent.allCases.first { $0.desktopBundleIdentifier == identifier }
+        let application: Frontmost? = bundleIdentifier.flatMap { identifier in
+            if Self.managerBundleIdentifiers.contains(identifier) { return .manager }
+            return Agent.supportedAgents.first { $0.desktopBundleIdentifier == identifier }.map { .agent($0.quotaOwner) }
         }
-        guard agent != frontmost else { return false }
-        frontmost = agent
+        guard application != frontmost else { return false }
+        frontmost = application
         rotationAt = now.addingTimeInterval(Self.dwell)
         return true
+    }
+
+    public func effectiveMode(_ mode: MenuMode) -> MenuMode {
+        frontmost == .manager ? .pinned : mode
+    }
+
+    private var foregroundAgent: Agent? {
+        if case .agent(let agent) = frontmost { return agent }
+        return nil
     }
 
     public mutating func advance(
@@ -38,7 +55,7 @@ public struct MenuSelection {
         eligible: [Agent] = Agent.allCases.filter(\.monitorsQuota)
     ) -> Bool {
         let quotas = Self.quotaAgents(eligible)
-        guard mode == .rotate, quotas.count > 1, frontmost.map(eligible.contains) != true, !panelOpen else {
+        guard effectiveMode(mode) == .rotate, quotas.count > 1, foregroundAgent.map(quotas.contains) != true, !panelOpen else {
             rotationAt = nil
             return false
         }
@@ -56,8 +73,9 @@ public struct MenuSelection {
         mode: MenuMode, pinned: [Agent], pendingEvent: Agent?,
         eligible: [Agent] = Agent.allCases.filter(\.monitorsQuota), runningBundleIdentifiers: Set<String> = []
     ) -> [Agent] {
-        if mode != .followApps, let frontmost, eligible.contains(frontmost) { return [frontmost.quotaOwner] }
+        let mode = effectiveMode(mode)
         let quotas = Self.quotaAgents(eligible)
+        if mode != .followApps, let foregroundAgent, quotas.contains(foregroundAgent) { return [foregroundAgent] }
         guard let first = quotas.first else { return [] }
         let favorites = Self.quotaAgents(pinned).filter(quotas.contains)
         switch mode {
@@ -67,7 +85,7 @@ public struct MenuSelection {
             let eventQuota = pendingEvent?.quotaOwner
             return [eventQuota.flatMap { quotas.contains($0) ? $0 : nil } ?? favorites.first ?? first]
         case .followApps:
-            let runningQuotas = Set(eligible.compactMap { agent -> Agent? in
+            let runningQuotas = Set(Agent.supportedAgents.compactMap { agent -> Agent? in
                 guard let bundle = agent.desktopBundleIdentifier, runningBundleIdentifiers.contains(bundle) else { return nil }
                 return agent.quotaOwner
             })

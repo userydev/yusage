@@ -6,6 +6,7 @@ struct PublicResetTime {
     var approximate = false
     var zone: TimeZone?
     var inferredZone = false
+    var isDeadline = false
 
     private static let unsupportedZones: Set<String> = [
         "cet", "cest", "bst", "jst", "ist", "kst", "hkt", "sgt", "aest", "aedt", "awst", "nzst", "nzdt",
@@ -46,6 +47,19 @@ struct PublicResetTime {
         if schedule.last == "." || schedule.last == "!" { schedule = schedule.dropLast() }
         guard let match = schedule.wholeMatch(of: clock) else { return false }
         return match.5 == nil || schedule.contains(/\bat\s+/)
+    }
+
+    static func landingSchedule(_ clause: String, published: Date) -> Self? {
+        let landing = /^(?:(?:a|the|another) )?(?:(?:codex|global|full|usage|quota) )*reset (?:lands|will land|is landing|landing) (by|before|at)\s+/
+        guard let action = clause.prefixMatch(of: landing) else { return nil }
+        let schedule = clause[action.range.upperBound...]
+        guard let match = schedule.prefixMatch(of: clock) else { return nil }
+        let tail = schedule[match.range.upperBound...].trimmingCharacters(in: .whitespaces)
+        guard tail.isEmpty || tail == "." || tail == "!" || tail.prefixMatch(of: /^(?:,\s*)?(?:for|on|to)\s+/) != nil,
+              var time = parseClock(match, in: schedule, published: published, inferPacific: true),
+              time.date >= published else { return nil }
+        time.isDeadline = action.1 != "at"
+        return time
     }
 
     // Foundation accepts fixed offsets through ±18:00. Validate the entire token before constructing one.

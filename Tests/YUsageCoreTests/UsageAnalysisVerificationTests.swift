@@ -51,7 +51,10 @@ final class UsageAnalysisVerificationTests: XCTestCase {
         let local = UsageCalendarMonth(containing: indexed)
         for bucket in report.buckets where bucket.start >= query.interval.start {
             guard let next = query.calendar.date(byAdding: .day, value: 1, to: bucket.start), next <= indexed else { continue }
-            XCTAssertEqual(bucket.byAgent.mapValues(\.tokens), snapshot.days[local.key(bucket.start)] ?? [:])
+            let amounts = (snapshot.days[local.key(bucket.start)] ?? [:]).reduce(into: [Agent: Int64]()) { totals, row in
+                totals[row.key.quotaOwner, default: 0] += row.value
+            }
+            XCTAssertEqual(bucket.byAgent.mapValues(\.tokens), amounts)
         }
         XCTAssertGreaterThan(report.totals.requests, 0)
         XCTAssertEqual(report.buckets.reduce(Int64(0)) { $0 + $1.byAgent.values.reduce(0) { $0 + $1.tokens } }, total.tokens)

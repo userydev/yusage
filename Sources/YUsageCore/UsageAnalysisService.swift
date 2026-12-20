@@ -34,17 +34,24 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
         return try withDatabase { db in
             var report = UsageAnalysisReport()
             report.query = query
-            report.indexing = indexing
+            report.query.agent = query.agent?.quotaOwner
+            report.indexing = Set(indexing.map(\.quotaOwner))
             for agent in Agent.allCases {
                 try db?.run("SELECT stamp FROM requests WHERE agent=? ORDER BY stamp LIMIT 1", [.text(agent.rawValue)]) {
-                    report.earliestRecord[agent] = $0.date(0)
+                    let first = $0.date(0)
+                    let owner = agent.quotaOwner
+                    report.earliestRecord[owner] = min(report.earliestRecord[owner] ?? first, first)
                 }
             }
             var current = AnalysisPeriod(query, range: query.interval)
             try current.read(db)
             report.totals = current.totals
             report.buckets = current.buckets
-            report.sessions = current.sessions.sorted(by: sessionOrder)
+            report.sessions = current.sessions.map { row in
+                var session = row
+                session.agent = row.agent.quotaOwner
+                return session
+            }.sorted(by: sessionOrder)
             report.projects = current.projects.values.sorted { ranksBefore($0.amount, $1.amount, tie: ($0.project ?? "") < ($1.project ?? "")) }
             report.contextBins = current.bins
             report.rhythm = current.rhythm
@@ -57,11 +64,11 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
                 try period.read(db, comparison: true)
                 report.previousTotals = period.totals
                 report.previousBuckets = period.buckets
-                let starts = query.agent.map { report.earliestRecord[$0].map { [$0] } ?? [] } ?? Array(report.earliestRecord.values)
+                let starts = report.query.agent.map { report.earliestRecord[$0].map { [$0] } ?? [] } ?? Array(report.earliestRecord.values)
                 report.previousComplete = !starts.isEmpty && starts.allSatisfy { $0 <= range.start }
                 previous = period
             }
-            report.agents = Agent.allCases.map { agent in
+            report.agents = Agent.displayedAgents.map { agent in
                 var row = UsageAgentShare()
                 row.agent = agent
                 row.firstRecord = report.earliestRecord[agent]
@@ -99,6 +106,9 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
             guard let summary = period.sessions.first else { return nil }
             var detail = UsageSessionDetail()
             detail.summary = summary
+            detail.tokenTypes = period.totals.tokenTypes
+            detail.unclassifiedTokens = period.totals.amountWithoutDetails.tokens
+            detail.summary.agent = summary.agent.quotaOwner
             var previous: Int?
             guard summary.contextRequests > 0 else { return detail }
             // Reserve one slot for the measured peak, even when events exhaust the sample budget.
@@ -109,9 +119,13 @@ public struct UsageAnalysisService: UsageAnalysisProviding {
             let keepNormal = min(399 - keepImportant, normal)
             var rowIndex = 0, eventIndex = 0, ordinaryIndex = 0
             var eventKept = 0, ordinaryKept = 0
-            try db.run("SELECT stamp,context,rebuild,detailed FROM requests WHERE file_id=? ORDER BY stamp,key", [.integer(file)]) {
+            try db.run("SELECT stamp,context,rebuild,detailed,input FROM requests WHERE file_id=? ORDER BY stamp,key", [.integer(file)]) {
                 rowIndex += 1
                 let context = $0.int(1), rebuild = $0.int(2) != 0
+                let fresh = sqlite3_column_int64($0, 4)
+                if $0.int(3) != 0 && fresh > (detail.largestUncachedInput?.uncached ?? 0) {
+                    detail.largestUncachedInput = .init(index: rowIndex, date: $0.date(0), uncached: fresh)
+                }
                 guard $0.int(3) != 0, RequestContext.eligible(agent: summary.agent, size: context) else { previous = nil; return }
                 let compaction = previous.map { compacts($0, context) } ?? false
                 previous = context
@@ -374,7 +388,7 @@ private struct AnalysisPeriod {
         }
         var previousID: Int64?
         try db.run("""
-            SELECT file_id,first,model,detailed,rebuild,n,input,read,write,output,low,high,contexts
+            SELECT file_id,first,model,detailed,rebuild,n,input,read,write,output,low,high,contexts,last
             \(rows)
             """, rowArgs) { row in
                 try Task.checkCancellation()
@@ -389,7 +403,7 @@ private struct AnalysisPeriod {
                     previousID = id
                     if raw.contains(id) {
                         try db.run("""
-                            SELECT file_id,stamp,model,detailed,rebuild,1,input,read,write,output,context,context,NULL
+                            SELECT file_id,stamp,model,detailed,rebuild,1,input,read,write,output,context,context,NULL,stamp
                             FROM requests WHERE file_id=? AND stamp>=? AND stamp<? ORDER BY stamp,key
                             """, [.integer(id), .real(start), .real(end)]) { consume($0, comparison: comparison) }
                     }
@@ -429,8 +443,8 @@ private struct AnalysisPeriod {
     }
 
     private mutating func consume(_ r: OpaquePointer, comparison: Bool) {
-        let agent = current.row.agent, project = current.row.projectKey ?? "", model = SQL.text(r, 2)
-        let a = query.agent == nil || query.agent == agent
+        let agent = current.row.agent.quotaOwner, project = current.row.projectKey ?? "", model = SQL.text(r, 2)
+        let a = query.agent == nil || query.agent?.quotaOwner == agent
         let m = query.model == nil || query.model == model
         let p = selectedProject == nil || selectedProject == project
         guard (m && p) || (a && p) || (a && m) else { return }
@@ -472,7 +486,7 @@ private struct AnalysisPeriod {
         }
         guard a && m && p else { return }
         let n = r.int(5)
-        let eligible = detailed && RequestContext.eligible(agent: agent, size: peak)
+        let eligible = detailed && RequestContext.eligible(agent: current.row.agent, size: peak)
         let rebuild = eligible && r.int(4) != 0
         let cause: UsageCause
         if !eligible { cause = .normal }
@@ -489,6 +503,7 @@ private struct AnalysisPeriod {
             current.previousContext = nil
         }
         if !comparison {
+            current.row.latestRequest = max(current.row.latestRequest ?? .distantPast, r.date(13))
             if eligible { current.sum += context }
             if eligible && minContext > query.longContextThreshold { current.row.overThreshold += sum }
             current.row.amount += sum
@@ -506,16 +521,20 @@ private struct AnalysisPeriod {
                 current.append(context: value, index: index, threshold: query.longContextThreshold, rebuild: rebuild)
             }
         }
+        // Aggregate reports retain their historical fallback. In an individual
+        // session, show missing usage as a separate, unclassified bucket.
+        if !detail || detailed {
+            totals.tokenTypes.uncachedInput += input
+            totals.tokenTypes.cacheRead += read
+            totals.tokenTypes.cacheWrite += write
+            totals.tokenTypes.output += output
+        }
+        if !detailed { totals.requestsWithoutDetails += n; totals.amountWithoutDetails += sum }
         guard !detail else { return }
         let time = slot(stamp)
         activeDays.insert(time.day)
         totals.requests += n
         totals.amount += sum
-        totals.tokenTypes.uncachedInput += input
-        totals.tokenTypes.cacheRead += read
-        totals.tokenTypes.cacheWrite += write
-        totals.tokenTypes.output += output
-        if r.int(3) == 0 { totals.requestsWithoutDetails += n; totals.amountWithoutDetails += sum }
         if eligible {
             totals.contextRequests += n
             contextSum += context

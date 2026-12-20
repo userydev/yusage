@@ -16,7 +16,7 @@ extension UsageNotice {
         }
         let shortTitle = locale.text(key)
         guard includesAgent else { return shortTitle }
-        return agent.name + (locale == .english && category != nil ? ": " : " ") + shortTitle
+        return agent.quotaOwner.name + (locale == .english && category != nil ? ": " : " ") + shortTitle
     }
 
     func localizedBody(in locale: AppLocale) -> String {
@@ -174,7 +174,7 @@ extension UsageNotice {
     }
 
     func countdown(_ locale: AppLocale, at now: Date, includeApproximation: Bool = true) -> String? {
-        guard schedule(at: now) == .upcoming, let effectiveAt else { return nil }
+        guard !hasDeliveryDeadline, schedule(at: now) == .upcoming, let effectiveAt else { return nil }
         let minutes = max(1, Int(ceil(effectiveAt.timeIntervalSince(now) / 60)))
         let hours = minutes / 60
         let duration: String
@@ -188,7 +188,11 @@ extension UsageNotice {
                              systemZone: TimeZone = NSTimeZone.default) -> ResetStamp? {
         guard let effectiveAt else { return nil }
         if category == .quotaReset {
-            return locale.resetStamp(effectiveAt, now: now, style: style, approximate: isApproximate, systemZone: systemZone)
+            let stamp = locale.resetStamp(effectiveAt, now: now, style: style, approximate: isApproximate, systemZone: systemZone)
+            if hasDeliveryDeadline {
+                return ResetStamp(local: locale.text("预计 %@ 前", stamp.local), pacific: stamp.pacific)
+            }
+            return stamp
         }
         let stamp = locale.newsStamp(effectiveAt, now: now, zone: systemZone, approximate: isApproximate)
         return ResetStamp(local: isApproximate && locale == .simplifiedChinese ? locale.text("约%@", stamp) : stamp)
@@ -202,6 +206,9 @@ extension UsageNotice {
                  systemZone: TimeZone = NSTimeZone.default) -> String {
         let assumed = inferenceNote(locale)
         if let stamp = effectiveResetStamp(locale, at: now, style: style, systemZone: systemZone) {
+            if hasDeliveryDeadline, schedule(at: now) == .upcoming {
+                return [stamp.text, localizedScope(locale), assumed].compactMap { $0 }.joined(separator: " · ")
+            }
             if let left = countdown(locale, at: now, includeApproximation: false) {
                 if category != .quotaReset { return stamp.text + " · " + locale.text("还有 %@", left) }
                 let summary = locale.text("%@ · 还有 %@", stamp.text, left)

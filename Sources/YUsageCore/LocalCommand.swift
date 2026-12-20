@@ -4,20 +4,23 @@ import os
 
 enum LocalCommand {
     enum Mode: Sendable {
-        case output, codexRateLimits
+        case output, codexRateLimits, copilotQuota
 
         var initialize: String? {
             switch self {
             case .output: nil
             case .codexRateLimits:
                 #"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"yusage","version":"0.1.0"}}}"#
+            case .copilotQuota:
+                #"{"jsonrpc":"2.0","id":1,"method":"\#(QuotaQuery.copilotAuth)","params":{}}"#
             }
         }
 
         var requests: [String] {
             switch self {
             case .output: []
-            case .codexRateLimits: [#"{"method":"initialized"}"#, #"{"id":2,"method":"account/rateLimits/read"}"#]
+            case .codexRateLimits: [#"{"method":"initialized"}"#, #"{"id":2,"method":"\#(QuotaQuery.codexMethod)"}"#]
+            case .copilotQuota: [#"{"jsonrpc":"2.0","id":2,"method":"\#(QuotaQuery.copilotMethod)","params":{}}"#]
             }
         }
     }
@@ -95,6 +98,7 @@ enum LocalCommand {
 
         let stdout = Pipe()
         let initialize = mode.initialize
+        let framed = mode == .copilotQuota
         let stdin = initialize == nil ? nil : Pipe()
         process.standardOutput = stdout
         process.standardInput = stdin.map { $0 as Any } ?? FileHandle.nullDevice
@@ -117,12 +121,13 @@ enum LocalCommand {
             let fd = stdin.fileHandleForWriting.fileDescriptor
             guard fcntl(fd, F_SETNOSIGPIPE, 1) != -1 else { throw ProbeIssue.unavailable }
             try setNonblocking(fd)
-            try write(initialize, to: fd, deadline: deadline)
+            try write(initialize, framed: framed, to: fd, deadline: deadline)
         }
 
         let fd = stdout.fileHandleForReading.fileDescriptor
         try setNonblocking(fd)
         var initialized = false
+        var authReply: [String: Any]?
         var accumulator = Data()
         var buffer = [UInt8](repeating: 0, count: 16_384)
         while true {
@@ -143,22 +148,41 @@ enum LocalCommand {
             accumulator.append(contentsOf: buffer.prefix(count))
             guard accumulator.count <= 4_000_000 else { throw ProbeIssue.invalidResponse }
             guard let stdin else { continue }
-            while let lineEnd = accumulator.firstIndex(of: 10) {
-                let line = Data(accumulator[..<lineEnd])
-                accumulator.removeSubrange(...lineEnd)
-                guard let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+            while let message = try readMessage(from: &accumulator, framed: framed) {
+                guard let object = try? JSONSerialization.jsonObject(with: message) as? [String: Any],
                       let id = object["id"] as? Int else { continue }
                 if id == 1, !initialized {
                     guard object["result"] != nil else { throw ProbeIssue.invalidResponse }
                     initialized = true
+                    if framed { authReply = object }
                     for request in mode.requests {
-                        try write(request, to: stdin.fileHandleForWriting.fileDescriptor, deadline: deadline)
+                        try write(request, framed: framed, to: stdin.fileHandleForWriting.fileDescriptor, deadline: deadline)
                     }
                 } else if id == 2 {
-                    return line
+                    if let authReply { return try JSONSerialization.data(withJSONObject: [authReply, object]) }
+                    return message
                 }
             }
         }
+    }
+
+    private static func readMessage(from data: inout Data, framed: Bool) throws -> Data? {
+        if !framed {
+            guard let end = data.firstIndex(of: 10) else { return nil }
+            let message = Data(data[..<end])
+            data.removeSubrange(...end)
+            return message
+        }
+        guard let separator = data.range(of: Data("\r\n\r\n".utf8)) else { return nil }
+        let header = String(decoding: data[..<separator.lowerBound], as: UTF8.self)
+        guard let length = header.components(separatedBy: "\r\n").first(where: { $0.lowercased().hasPrefix("content-length:") }),
+              let size = Int(length.dropFirst("Content-Length:".count).trimmingCharacters(in: .whitespaces)),
+              size > 0, size <= 4_000_000 else { throw ProbeIssue.invalidResponse }
+        guard data.endIndex - separator.upperBound >= size else { return nil }
+        let end = separator.upperBound + size
+        let message = Data(data[separator.upperBound..<end])
+        data.removeSubrange(data.startIndex..<end)
+        return message
     }
 
     private static func setNonblocking(_ fd: Int32) throws {
@@ -166,8 +190,10 @@ enum LocalCommand {
         guard flags != -1, fcntl(fd, F_SETFL, flags | O_NONBLOCK) != -1 else { throw ProbeIssue.unavailable }
     }
 
-    private static func write(_ line: String, to fd: Int32, deadline: Deadline) throws {
-        try Data((line + "\n").utf8).withUnsafeBytes { bytes in
+    private static func write(_ message: String, framed: Bool, to fd: Int32, deadline: Deadline) throws {
+        let bytes = Data(message.utf8)
+        let frame = framed ? Data("Content-Length: \(bytes.count)\r\n\r\n".utf8) + bytes : bytes + Data([10])
+        try frame.withUnsafeBytes { bytes in
             guard let base = bytes.baseAddress else { return }
             var offset = 0
             while offset < bytes.count {

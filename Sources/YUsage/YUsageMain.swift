@@ -28,6 +28,37 @@ struct YUsageMain {
         }
         let root = ProcessInfo.processInfo.environment["YUSAGE_DATA_DIR"]
         let files = root.map { UsageFiles(directory: URL(fileURLWithPath: $0, isDirectory: true)) } ?? UsageFiles()
+        if let origin = CommandLine.arguments.dropFirst().first, origin.hasPrefix("chrome-extension://") {
+            guard origin == ChromeBridge.origin else { return }
+            ChromeBridge.run(files: files)
+            return
+        }
+        if CommandLine.arguments.contains("--capture-claude-statusline") {
+            captureClaudeInput(files)
+            return
+        }
+        if CommandLine.arguments.contains("--probe-claude-local") {
+            let report = await LocalProviders(files: files).read(.claude)
+            if let snapshot = report.reading {
+                print(snapshot.source.label, snapshot.capturedAt.formatted(.iso8601))
+                for period in [QuotaPeriod.fiveHours, .week] {
+                    if let window = snapshot.groups.first?.windows[period] {
+                        print(period.rawValue, window.remaining, window.resetAt?.formatted(.iso8601) ?? "—")
+                    }
+                }
+                if let cards = report.credits {
+                    print("重置卡", cards.availableCount ?? 0, cards.earliestExpiry?.formatted(.iso8601) ?? "—")
+                }
+            } else {
+                print(ProbeIssue.noLocalSnapshot.label)
+            }
+            return
+        }
+        if CommandLine.arguments.contains("--offline"),
+           CommandLine.arguments.contains("--probe") || CommandLine.arguments.contains("--probe-public-feeds") {
+            print("离线模式只支持 --probe-claude-local")
+            return
+        }
         if CommandLine.arguments.contains("--probe-public-feeds") {
             let report = await PublicResetPolling().poll(now: .now)
             for source in PublicResetSource.polled {
@@ -40,10 +71,6 @@ struct YUsageMain {
         }
         if CommandLine.arguments.contains("--probe") {
             await probe(files)
-            return
-        }
-        if CommandLine.arguments.contains("--capture-claude-statusline") {
-            captureClaudeInput(files)
             return
         }
         let app = NSApplication.shared
@@ -69,11 +96,11 @@ struct YUsageMain {
         let providers = LocalProviders(files: files)
         var lines: [ProbeLine] = []
         await withTaskGroup(of: (Agent, ProbeReport).self) { group in
-            for agent in MenuSelection.quotaAgents(Agent.allCases) {
+            for agent in Agent.displayedAgents {
                 group.addTask { (agent, await providers.read(agent)) }
             }
             for await (agent, result) in group {
-                for client in Agent.allCases where client.quotaOwner == agent {
+                for client in Agent.supportedAgents where client.quotaOwner == agent {
                     lines.append(ProbeLine(
                         agent: client.name, source: result.reading?.source.label, issue: result.issue?.label,
                         capturedAt: result.reading?.capturedAt, groups: result.reading?.groups ?? [],
@@ -155,7 +182,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     private var chromeLocale: AppLocale?
 
     init(files: UsageFiles) {
-        store = UsageStore(files: files)
+        store = UsageStore(files: files, offline: CommandLine.arguments.contains("--offline"))
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -194,7 +221,9 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
         store.openMessages = { [weak self] in self?.showWorkspace(.messages($0)) }
         store.start()
-        if CommandLine.arguments.contains("--show-workspace") {
+        if CommandLine.arguments.contains("--show-quotas") {
+            showWorkspace(.overview)
+        } else if CommandLine.arguments.contains("--show-workspace") {
             showWorkspace()
         } else if CommandLine.arguments.contains("--show-panel") {
             Task { @MainActor [weak self] in
@@ -285,6 +314,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     func popoverDidClose(_ notification: Notification) {
         if !popover.isShown {
             popoverAnchor = nil
+            popover.contentViewController = nil
             stopPopoverClickMonitoring()
         }
     }
@@ -382,7 +412,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         })
         let single = MenuGlyphImage.combinedWidth(periodCounts: counts.values.max().map { [$0] } ?? [],
                                                 reservingNews: reservingNews)
-        guard store.settings.mode == .pinned else { return single }
+        guard menuSelection.effectiveMode(store.settings.mode) == .pinned else { return single }
         // Keep the slot wide enough for the full pinned list while a foreground app takes priority.
         let pinned = MenuSelection().agents(mode: .pinned, pinned: store.settings.pinned,
                                             pendingEvent: nil, eligible: eligible)
@@ -392,7 +422,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     }
 
     private func visibleAgents(at now: Date, news: MenuNews) -> [Agent] {
-        let mode = store.settings.mode
+        let mode = menuSelection.effectiveMode(store.settings.mode)
         let eligible = store.activeAgents
         let running: Set<String> = mode == .followApps ? Set(NSWorkspace.shared.runningApplications.compactMap {
             $0.isTerminated ? nil : $0.bundleIdentifier
@@ -401,7 +431,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         let recent = store.lastNotice.flatMap { $0.kind == .reset && now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
         return menuSelection.agents(
             mode: mode, pinned: store.settings.pinned, pendingEvent: pending?.agent ?? recent,
-            eligible: store.activeQuotaClients, runningBundleIdentifiers: running
+            eligible: eligible, runningBundleIdentifiers: running
         )
     }
 
@@ -415,9 +445,9 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
 
     private func tickMenu() {
         let now = Date.now
-        let mode = store.settings.mode
+        let mode = menuSelection.effectiveMode(store.settings.mode)
         let changed = menuSelection.advance(
-            mode: mode, panelOpen: popover.isShown, now: now, eligible: store.activeQuotaClients
+            mode: mode, panelOpen: popover.isShown, now: now, eligible: store.activeAgents
         )
         let snapshot = store.menuNews(at: now)
         let news = snapshot.news
@@ -483,7 +513,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         let news = snapshot.news
         let visible = visibleAgents(at: now, news: news)
         displayedNews = snapshot
-        let separate = store.settings.mode == .followApps && !visible.isEmpty
+        let separate = menuSelection.effectiveMode(store.settings.mode) == .followApps && !visible.isEmpty
         synchronizeAgentItems(separate ? visible : [])
         let glyphs = visible.map { agent in
             MenuGlyph(
@@ -547,7 +577,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
             return
         }
         if glyphs.isEmpty {
-            let title = "YUsage · " + locale.text("Agent 与登录")
+            let title = "YUsage · " + locale.text("Agent 管理")
             button.toolTip = title
             button.setAccessibilityLabel(title)
             return

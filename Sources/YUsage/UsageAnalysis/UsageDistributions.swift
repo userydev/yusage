@@ -265,29 +265,11 @@ extension UsageDashboard {
     }
 }
 
-/// Lay out descending positive weights in strips, minimizing the worst aspect ratio.
-func projectRects(weights: [Double], size: CGSize) -> [CGRect] {
-    let total = weights.reduce(0,+)
-    guard total > 0, size.width > 0, size.height > 0 else { return Array(repeating: .zero,count: weights.count) }
-    let areas = weights.map { $0 / total * size.width * size.height }
-    var result: [CGRect] = [], remaining = CGRect(origin: .zero,size: size), i = 0
-    func worst(_ strip: ArraySlice<Double>, _ side: Double) -> Double {
-        let sum = strip.reduce(0,+), square = side * side
-        return max(square * (strip.first ?? 0) / (sum*sum), sum*sum / (square * (strip.last ?? 1)))
+struct UsageHeatScale {
+    private let cuts: [Double]
+    init(_ amounts: [Double]) {
+        let nonzero = amounts.filter { $0 > 0 }.sorted()
+        cuts = nonzero.isEmpty ? [] : (1...4).map { nonzero[$0 * nonzero.count / 5] }
     }
-    while i < areas.count {
-        let vertical = remaining.width >= remaining.height, side = vertical ? remaining.height : remaining.width
-        var end = i+1
-        while end < areas.count && worst(areas[i...end],side) <= worst(areas[i..<end],side) { end += 1 }
-        let thickness = areas[i..<end].reduce(0,+)/side
-        var along = vertical ? remaining.minY : remaining.minX
-        for a in areas[i..<end] {
-            let length = a / thickness
-            result.append(vertical ? CGRect(x: remaining.minX,y: along,width: thickness,height: length) : CGRect(x: along,y: remaining.minY,width: length,height: thickness))
-            along += length
-        }
-        remaining = remaining.divided(atDistance: thickness, from: vertical ? .minXEdge : .minYEdge).remainder
-        i = end
-    }
-    return result
+    func level(_ amount: Double) -> Int { amount > 0 ? 1 + cuts.filter { amount > $0 }.count : 0 }
 }

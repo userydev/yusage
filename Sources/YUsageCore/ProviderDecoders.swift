@@ -49,10 +49,17 @@ enum ProviderDecoders {
             ))
         }
         let balance = result.rateLimitsByLimitId?["codex"]?.credits?.value ?? result.rateLimits?.credits?.value
-        let reading = groups.isEmpty && balance == nil ? nil : QuotaReading(
+        let main = result.rateLimitsByLimitId?["codex"] ?? result.rateLimits
+        var reading = groups.isEmpty && balance == nil ? nil : QuotaReading(
             agent: .codex, account: account, source: .codexAppServer, capturedAt: date,
             groups: groups, codexCreditBalance: balance
         )
+        let plan = quotaLabel(main?.planType ?? result.rateLimits?.planType)
+        let reason = quotaLabel(main?.rateLimitReachedType)
+        if plan != nil || result.ordinaryUsageAllowed != nil || main?.spendControlReached != nil || reason != nil {
+            reading?.codexDetails = CodexDetails(plan: plan, ordinaryUsageAllowed: result.ordinaryUsageAllowed,
+                                                 spendControlReached: main?.spendControlReached, limitReason: reason)
+        }
         return ProbeReport(reading: reading, issue: groups.isEmpty ? .noWindows : nil, credits: credits)
     }
 
@@ -89,14 +96,6 @@ enum ProviderDecoders {
         }
         return CreditReading(agent: .antigravity, source: "Antigravity CLI", account: "local-agy", capturedAt: date,
                              value: .balance(balance, unit: "Google AI 积分"))
-    }
-
-    static func claudeOAuth(_ data: Data, account: String, at date: Date) throws -> ProbeReport {
-        let value = try JSONDecoder().decode(ClaudeOAuthUsage.self, from: data)
-        let windows = claudeWindows(value.fiveHour?.window, value.sevenDay?.window)
-        return report(agent: .claude, account: account, source: .claudeOAuth, at: date,
-                      groups: windows.isEmpty ? [] : [QuotaGroup(id: "claude", name: "共用额度", windows: windows)],
-                      credits: value.creditReading(account: account, at: date))
     }
 
     static func claudeStatusLine(_ data: Data, identity: ClaudeCacheIdentity? = nil, at date: Date) throws -> QuotaReading? {
@@ -157,9 +156,10 @@ private struct CodexReply: Decodable {
         let rateLimits: RateLimits?
         let rateLimitsByLimitId: [String: RateLimits]?
         let rateLimitResetCredits: CreditSummary?
+        let ordinaryUsageAllowed: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case accountId, rateLimits, rateLimitsByLimitId, rateLimitResetCredits
+            case accountId, rateLimits, rateLimitsByLimitId, rateLimitResetCredits, ordinaryUsageAllowed
         }
 
         init(from decoder: Decoder) throws {
@@ -167,6 +167,7 @@ private struct CodexReply: Decodable {
             accountId = try fields.decodeIfPresent(String.self, forKey: .accountId)
             rateLimits = try fields.decodeIfPresent(RateLimits.self, forKey: .rateLimits)
             rateLimitsByLimitId = try fields.decodeIfPresent([String: RateLimits].self, forKey: .rateLimitsByLimitId)
+            ordinaryUsageAllowed = try? fields.decode(Bool.self, forKey: .ordinaryUsageAllowed)
             rateLimitResetCredits = try? fields.decode(CreditSummary.self, forKey: .rateLimitResetCredits)
         }
     }
@@ -177,9 +178,12 @@ private struct CodexReply: Decodable {
         let primary: Window?
         let secondary: Window?
         let credits: CreditSnapshot?
+        let planType: String?
+        let rateLimitReachedType: String?
+        let spendControlReached: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case limitId, limitName, primary, secondary, credits
+            case limitId, limitName, primary, secondary, credits, planType, rateLimitReachedType, spendControlReached
         }
 
         init(from decoder: Decoder) throws {
@@ -188,6 +192,9 @@ private struct CodexReply: Decodable {
             limitName = try fields.decodeIfPresent(String.self, forKey: .limitName)
             primary = try fields.decodeIfPresent(Window.self, forKey: .primary)
             secondary = try fields.decodeIfPresent(Window.self, forKey: .secondary)
+            planType = try? fields.decode(String.self, forKey: .planType)
+            rateLimitReachedType = try? fields.decode(String.self, forKey: .rateLimitReachedType)
+            spendControlReached = try? fields.decode(Bool.self, forKey: .spendControlReached)
             credits = try? fields.decode(CreditSnapshot.self, forKey: .credits)
         }
     }
@@ -277,84 +284,6 @@ private struct AGYCredits: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case remainingCredits = "remaining_credits"
-    }
-}
-
-private struct ClaudeOAuthUsage: Decodable {
-    let fiveHour: Window?
-    let sevenDay: Window?
-    let resets: ResetInventory?
-
-    enum CodingKeys: String, CodingKey {
-        case fiveHour = "five_hour"
-        case sevenDay = "seven_day"
-        case resets = "cedar_ember"
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        fiveHour = try? container.decode(Window.self, forKey: .fiveHour)
-        sevenDay = try? container.decode(Window.self, forKey: .sevenDay)
-        resets = try? container.decode(ResetInventory.self, forKey: .resets)
-    }
-
-    struct Window: Decodable {
-        let utilization: Double?
-        let resetsAt: String?
-        var window: QuotaWindow? { utilization.flatMap { QuotaWindow(used: $0, resetAt: isoDate(resetsAt)) } }
-
-        enum CodingKeys: String, CodingKey {
-            case utilization
-            case resetsAt = "resets_at"
-        }
-    }
-
-    func creditReading(account: String, at date: Date) -> CreditReading? {
-        guard let resets, resets.eligible, resets.grants.count <= 200 else { return nil }
-        var count = 0
-        var expirations: [CreditInventoryExpiration] = []
-        var pending: [ScheduledCredit] = []
-        for grant in resets.grants {
-            guard !grant.paused, (1...50).contains(grant.resetsLeft),
-                  grant.resetsTotal.map({ $0 >= grant.resetsLeft }) ?? true else { continue }
-            let start = isoDate(grant.startsAt)
-            let end = isoDate(grant.endsAt)
-            guard grant.startsAt == nil || start != nil, grant.endsAt == nil || end != nil,
-                  end.map({ $0 > date }) ?? true else { continue }
-            if let start, start > date {
-                guard end.map({ $0 > start }) ?? true else { continue }
-                let id = [grant.startsAt ?? "", grant.endsAt ?? "", String(grant.resetsLeft)].joined(separator: "|")
-                pending.append(ScheduledCredit(id: opaqueID(id), quantity: grant.resetsLeft, startsAt: start, expiresAt: end))
-            } else {
-                count += grant.resetsLeft
-                if let end { expirations.append(CreditInventoryExpiration(quantity: grant.resetsLeft, expiresAt: end)) }
-            }
-        }
-        guard count <= 50 else { return nil }
-        return CreditReading(agent: .claude, source: "Claude Code 用量", account: account, capturedAt: date,
-                             value: .inventory(count: count, grants: nil), scheduled: pending,
-                             inventoryExpirations: expirations)
-    }
-
-    struct ResetInventory: Decodable {
-        let eligible: Bool
-        let grants: [Grant]
-    }
-
-    struct Grant: Decodable {
-        let resetsLeft: Int
-        let resetsTotal: Int?
-        let startsAt: String?
-        let endsAt: String?
-        let paused: Bool
-
-        enum CodingKeys: String, CodingKey {
-            case resetsLeft = "resets_left"
-            case resetsTotal = "resets_total"
-            case startsAt = "starts_at"
-            case endsAt = "ends_at"
-            case paused
-        }
     }
 }
 

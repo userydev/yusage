@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 public enum Agent: String, CaseIterable, Codable, Identifiable, Sendable {
-    case codex, claude, antigravity, cursor, grok, opencode, kimi, copilot, deepseek
+    case codex, claude, gemini, antigravity, cursor, grok, opencode, kimi, copilot, deepseek
 
     public var id: Self { self }
 
@@ -10,6 +10,7 @@ public enum Agent: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .codex: "Codex"
         case .claude: "Claude Code"
+        case .gemini: "Gemini"
         case .antigravity: "Antigravity"
         case .cursor: "Cursor"
         case .grok: "Grok Build"
@@ -24,6 +25,7 @@ public enum Agent: String, CaseIterable, Codable, Identifiable, Sendable {
         switch self {
         case .codex: "com.openai.codex"
         case .claude: "com.anthropic.claudefordesktop"
+        case .gemini: "com.google.GeminiMacOS"
         case .antigravity: "com.google.antigravity"
         case .cursor: "com.todesktop.230313mzl4w4u92"
         case .grok: "com.anysphere.sand"
@@ -33,21 +35,23 @@ public enum Agent: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 
     public var quotaOwner: Agent { self == .cursor ? .grok : self }
+    public static let supportedAgents = allCases.filter { $0 != .deepseek }
+    public static let displayedAgents = supportedAgents.filter { $0.quotaOwner == $0 }
 
     public var monitorsQuota: Bool {
         switch self {
-        case .codex, .claude, .antigravity, .cursor, .grok: true
-        case .opencode, .kimi, .copilot, .deepseek: false
+        case .codex, .claude, .gemini, .antigravity, .cursor, .grok, .kimi, .copilot: true
+        case .opencode, .deepseek: false
         }
     }
 
     public func periods(in group: QuotaGroup?) -> [QuotaPeriod] {
         switch self {
-        case .codex, .claude, .antigravity:
+        case .codex, .claude, .gemini, .antigravity, .kimi:
             return [.fiveHours, .week]
-        case .cursor, .grok:
+        case .cursor, .grok, .copilot:
             return QuotaPeriod.allCases.filter { group?.windows[$0] != nil }
-        case .opencode, .kimi, .copilot, .deepseek:
+        case .opencode, .deepseek:
             return []
         }
     }
@@ -108,22 +112,28 @@ public struct QuotaWindow: Codable, Hashable, Sendable {
 }
 
 public enum QuotaSource: String, Codable, Sendable {
-    case codexAppServer, claudeOAuth, claudeCLI, claudeStatusLine, claudeDesktop, antigravityCLI, cursorDesktop, grokCLI
+    case geminiUsage, geminiImport, geminiWeb, codexAppServer, claudeOAuth, claudeCLI, claudeStatusLine, claudeDesktopCache, claudeDesktop, antigravityCLI, cursorDesktop, grokCLI, kimiCode, copilotCLI
 
     public var label: String {
         switch self {
+        case .geminiWeb: "Gemini 网页 · Chrome 扩展"
+        case .geminiUsage: "Gemini 用量限额"
+        case .geminiImport: "手动导入 Gemini 用量"
         case .codexAppServer: "Codex CLI"
         case .claudeOAuth: "Claude Code 登录"
         case .claudeCLI: "Claude Code /usage"
-        case .claudeStatusLine: "Claude Code 状态栏"
-        case .claudeDesktop: "Claude Desktop 快照"
+        case .claudeStatusLine: "Claude Code Status Line"
+        case .claudeDesktopCache: "Claude Desktop 本地缓存"
+        case .claudeDesktop: "Claude Desktop 用量历史"
         case .antigravityCLI: "Antigravity CLI"
         case .cursorDesktop: "Cursor 本机登录"
         case .grokCLI: "Grok Build CLI"
+        case .kimiCode: "Kimi Code 登录"
+        case .copilotCLI: "GitHub Copilot CLI"
         }
     }
 
-    public var canConfirmReset: Bool { self != .claudeDesktop }
+    public var canConfirmReset: Bool { self != .claudeDesktop && self != .geminiUsage && self != .geminiImport && self != .geminiWeb }
 }
 
 public struct QuotaGroup: Codable, Hashable, Identifiable, Sendable {
@@ -150,6 +160,9 @@ public struct QuotaReading: Codable, Sendable {
     public let capturedAt: Date
     public let groups: [QuotaGroup]
     public let codexCreditBalance: CodexCreditBalance?
+    public internal(set) var claudeDetails: ClaudeDetails?
+    public internal(set) var codexDetails: CodexDetails?
+    public internal(set) var grokDetails: GrokDetails?
     /// Last cadence identified by both endpoints of this subscription.
     var confirmedSubscriptionPeriod: QuotaPeriod?
 
@@ -170,7 +183,7 @@ public struct QuotaReading: Codable, Sendable {
 
 public enum ProbeIssue: String, Error, Codable, Sendable {
     case missingClient, unsupportedClient, signInRequired, credentialsUnavailable, noWindows
-    case unavailable, throttled, timedOut, invalidResponse
+    case unavailable, throttled, timedOut, invalidResponse, noLocalSnapshot
 
     public var label: String {
         switch self {
@@ -179,6 +192,7 @@ public enum ProbeIssue: String, Error, Codable, Sendable {
         case .signInRequired: "需要在本机客户端登录"
         case .credentialsUnavailable: "本机登录凭据暂不可读"
         case .noWindows: "账户未返回可识别的额度周期"
+        case .noLocalSnapshot: "等待本地额度快照"
         case .unavailable: "暂时读不到额度"
         case .throttled: "额度接口暂时限流"
         case .timedOut: "额度查询超时"
@@ -196,6 +210,7 @@ public struct ProbeReport: Sendable {
     public var issue: ProbeIssue?
     public var historicalReadings: [QuotaReading]
     public var credits: CreditReading?
+    public var googleBalances: [GoogleUnit: GoogleBalance] = [:]
     public var login: LoginEvidence?
 
     public init(

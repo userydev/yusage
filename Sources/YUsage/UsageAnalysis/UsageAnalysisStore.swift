@@ -3,9 +3,9 @@ import Observation
 import YUsageCore
 
 enum AnalysisRange: String, CaseIterable {
-    case seven = "7 天", thirty = "30 天", month = "本月", year = "一年"
+    case day = "单日", seven = "7 天", thirty = "30 天", month = "本月", year = "一年"
 }
-enum SessionOrder: String, CaseIterable { case value, context, duration }
+enum SessionOrder: String, CaseIterable { case recent, value, context, duration }
 enum TrendGrouping { case agent, cause }
 
 enum IndexReadIssue: Equatable {
@@ -28,7 +28,7 @@ struct AnalysisPeriod: Equatable {
     let comparison: String
     let weekly: Bool
 
-    init(range: AnalysisRange, offset: Int, drill: Date?, now: Date, calendar c: Calendar) {
+    init(range: AnalysisRange, offset: Int, drill: Date?, selectedDay: Date?, now: Date, calendar c: Calendar) {
         let today = c.startOfDay(for: now)
         func day(_ n: Int, _ d: Date) -> Date { c.date(byAdding: .day, value: n, to: d)! }
         let start: Date, end: Date, prior: Date
@@ -38,6 +38,11 @@ struct AnalysisPeriod: Equatable {
             end = day(7, start)
             prior = day(-7, start)
             comparison = "上一周"
+        } else if range == .day {
+            start = min(selectedDay ?? today, today)
+            end = day(1, start)
+            prior = day(-1, start)
+            comparison = "前一天"
         } else if range == .month {
             start = c.date(byAdding: .month, value: -offset, to: c.dateInterval(of: .month, for: today)!.start)!
             end = c.date(byAdding: .month, value: 1, to: start)!
@@ -97,11 +102,17 @@ private struct SessionRanking: Sendable {
             (cause, sorted.reduce(0) { $0 + (($1.byCause[cause]?.value(metric) ?? 0) > 0 ? 1 : 0) })
         })
     }
+
+    static func moreRecent(_ a: UsageSessionSummary, _ b: UsageSessionSummary) -> Bool {
+        let lhs = a.latestRequest ?? a.end, rhs = b.latestRequest ?? b.end
+        return lhs == rhs ? a.id < b.id : lhs > rhs
+    }
 }
 
 private struct PreparedAnalysis {
     let claudeRebuildMajority: Bool
     let rankings: [UsageMetric: SessionRanking]
+    let recent: [UsageSessionSummary]
     let insights: [UsageMetric: [UsageInsight]]
 }
 
@@ -127,7 +138,9 @@ private func prepareAnalysis(_ report: UsageAnalysisReport, previous: UsageAnaly
     let metrics: [UsageMetric] = [.cost, .tokens]
     let rankings = Dictionary(uniqueKeysWithValues: metrics.map { ($0, SessionRanking(report.sessions, metric: $0)) })
     let suggestions = Dictionary(uniqueKeysWithValues: metrics.map { ($0, Array(insights(report, $0, cycles, now).prefix(4))) })
-    return PreparedAnalysis(claudeRebuildMajority: claudeRebuildMajority(in: report.sessions), rankings: rankings, insights: suggestions)
+    let recent = report.sessions.sorted(by: SessionRanking.moreRecent)
+    return PreparedAnalysis(claudeRebuildMajority: claudeRebuildMajority(in: report.sessions), rankings: rankings,
+                            recent: recent, insights: suggestions)
 }
 
 @MainActor @Observable
@@ -140,6 +153,7 @@ final class UsageAnalysisStore {
     let calendar: Calendar
     private(set) var range = AnalysisRange.thirty
     private(set) var offset = 0
+    private var selectedDay: Date?
     private(set) var drill: Date?
     private var yearOffset = 0
     var agent: Agent? { didSet { filtersChanged() } }
@@ -151,12 +165,18 @@ final class UsageAnalysisStore {
         project = project?.key == filter.key ? nil : filter
     }
     var threshold: Int { didSet { if threshold != oldValue { filtersChanged() } } }
-    var metric = UsageMetric.cost { didSet { visible = 8; updateEffective(); updateInsights() } }
-    var cause: UsageCause?
-    var order = SessionOrder.value { didSet { visible = 8 } }
+    var metric = UsageMetric.cost { didSet { updateEffective(); updateInsights(); updateSessions() } }
+    private(set) var cause: UsageCause?
+    private(set) var order = SessionOrder.recent
     var grouping = TrendGrouping.agent
-    var visible = 8
-    let projectHover = ProjectHover()
+    private(set) var sessionRows: [UsageSessionSummary] = []
+    private(set) var sessionPage = 0
+    let pageSize = 8
+    var pageRows: ArraySlice<UsageSessionSummary> {
+        sessionRows.dropFirst(sessionPage * pageSize).prefix(pageSize)
+    }
+    private var explicitSelection = false
+    private var recentSessions: [UsageSessionSummary] = []
     private var sessionRankings: [UsageMetric: SessionRanking] = [:]
     let dashboard = DashboardReport()
     private(set) var report: UsageAnalysisReport? { didSet { dashboard.apply(report) } }
@@ -186,18 +206,42 @@ final class UsageAnalysisStore {
         self.clock = clock
     }
 
-    var period: AnalysisPeriod { AnalysisPeriod(range: range, offset: offset, drill: drill, now: clock(), calendar: calendar) }
+    var period: AnalysisPeriod {
+        AnalysisPeriod(range: range, offset: offset, drill: drill, selectedDay: selectedDay, now: clock(), calendar: calendar)
+    }
     var canAdvance: Bool {
-        drill != nil ? calendar.date(byAdding: .day, value: 7, to: period.display.start)! <= clock() : offset > 0
+        if range == .day { return period.display.start < calendar.startOfDay(for: clock()) }
+        return drill != nil ? calendar.date(byAdding: .day, value: 7, to: period.display.start)! <= clock() : offset > 0
     }
     private(set) var effective = UsageMetric.cost
     private func updateEffective() {
         let amount = report?.totals.amount
         effective = metric == .cost && (amount?.tokens ?? 0) > 0 && amount?.cost == 0 ? .tokens : metric
     }
-    func changeRange(_ value: AnalysisRange) { range = value; offset = 0; drill = nil; filtersChanged() }
+    func changeRange(_ value: AnalysisRange) {
+        range = value
+        offset = 0
+        drill = nil
+        selectedDay = value == .day ? calendar.startOfDay(for: clock()) : nil
+        filtersChanged()
+    }
+    func showDay(_ date: Date) {
+        let day = calendar.startOfDay(for: date)
+        let today = calendar.startOfDay(for: clock())
+        guard day <= today else { return }
+        range = .day
+        drill = nil
+        selectedDay = day
+        offset = 0
+        filtersChanged()
+    }
     func page(_ delta: Int) {
         guard delta > 0 || canAdvance else { return }
+        if let selectedDay {
+            guard let target = calendar.date(byAdding: .day, value: -delta, to: selectedDay) else { return }
+            showDay(target)
+            return
+        }
         offset += delta
         filtersChanged()
     }
@@ -210,7 +254,16 @@ final class UsageAnalysisStore {
     }
     func returnToYear() { drill = nil; offset = yearOffset; filtersChanged() }
     func clearFilters() { agent = nil; model = nil; project = nil }
-    func selectCause(_ value: UsageCause?) { cause = value; order = .value; visible = 8; closeSession() }
+    func selectCause(_ value: UsageCause?) {
+        cause = value
+        if value != nil { order = .value }
+        updateSessions()
+    }
+    func sortSessions(_ value: SessionOrder) {
+        guard order != value else { return }
+        order = value
+        updateSessions()
+    }
     func toggleCause(_ value: UsageCause) { selectCause(cause == value ? nil : value) }
 
     private func filtersChanged() { refresh() }
@@ -318,13 +371,11 @@ final class UsageAnalysisStore {
                 let prepared = await prepareAnalysis(report, previous: self.report, cycles: cycles, now: self.clock(), insights: self.makeInsights)
                 try Task.checkCancellation()
                 let changed = prepared != nil
-                if self.displayedSelection != selection {
-                    self.visible = 8
-                    self.closeSession()
-                }
+                let keepSelection = self.displayedSelection == selection && self.explicitSelection
                 if let prepared {
                     if self.claudeOwnsMostRebuilds != prepared.claudeRebuildMajority { self.claudeOwnsMostRebuilds = prepared.claudeRebuildMajority }
                     self.sessionRankings = prepared.rankings
+                    self.recentSessions = prepared.recent
                     self.preparedInsights = self.cycles == cycles ? prepared.insights : [:]
                     if self.reportPeriod != period { self.reportPeriod = period }
                     if let selected = self.project,
@@ -339,10 +390,7 @@ final class UsageAnalysisStore {
                 self.displayedSelection = selection
                 if self.reportIsStale { self.reportIsStale = false }
                 if self.error != nil { self.error = nil }
-                if changed, let id = self.expanded {
-                    if report.sessions.contains(where: { $0.id == id }) { self.openSession(id) }
-                    else { self.closeSession() }
-                }
+                if changed { self.updateSessions(preservingSelection: keepSelection) }
             } catch {
                 guard !Task.isCancelled else { return }
                 if self.indexIssue == nil {
@@ -362,9 +410,43 @@ final class UsageAnalysisStore {
         } ?? []
         if next != insights { insights = next }
     }
+    private func updateSessions(preservingSelection: Bool = false) {
+        let ranking = sessionRankings[effective]
+        if order == .recent && cause == nil { sessionRows = recentSessions }
+        else if order == .value && cause == nil { sessionRows = ranking?.rows ?? [] }
+        else { sessionRows = ranked(ranking?.rows ?? []) }
+        if preservingSelection, let id = expanded, let index = sessionRows.firstIndex(where: { $0.id == id }) {
+            sessionPage = index / pageSize
+            loadDetail(sessionRows[index])
+        } else {
+            sessionPage = 0
+            explicitSelection = false
+            if let first = sessionRows.first { loadDetail(first) }
+            else { closeSession() }
+        }
+    }
+
+    func changeSessionPage(_ delta: Int) {
+        let page = sessionPage + delta
+        guard sessionRows.indices.contains(page * pageSize) else { return }
+        sessionPage = page
+        explicitSelection = true
+        loadDetail(sessionRows[page * pageSize])
+    }
+
     func openSession(_ id: String) {
+        // Insight links can point outside the active cause filter.
+        if cause != nil && !sessionRows.contains(where: { $0.id == id }) { selectCause(nil) }
+        if !sessionRows.contains(where: { $0.id == id }) { sortSessions(.recent) }
+        guard let index = sessionRows.firstIndex(where: { $0.id == id }) else { closeSession(); return }
+        sessionPage = index / pageSize
+        explicitSelection = true
+        loadDetail(sessionRows[index])
+    }
+
+    private func loadDetail(_ session: UsageSessionSummary) {
         detailTask?.cancel()
-        guard let session = report?.sessions.first(where: { $0.id == id }) else { closeSession(); return }
+        let id = session.id
         if expanded != id {
             detail = nil
             detailUnavailable = false
@@ -388,15 +470,15 @@ final class UsageAnalysisStore {
         sessionRankings[effective]?.counts[cause] ?? 0
     }
 
-    var byValue: [UsageSessionSummary] { sessionRankings[effective]?.rows ?? [] }
-
     func ranked(_ rows: [UsageSessionSummary]) -> [UsageSessionSummary] {
+        if order == .recent && cause == nil { return rows.sorted(by: SessionRanking.moreRecent) }
         let order = order, cause = cause, metric = effective
         func amount(_ row: UsageSessionSummary) -> Double {
             cause.map { row.byCause[$0]?.value(metric) ?? 0 } ?? row.amount.value(metric)
         }
         func score(_ s: UsageSessionSummary) -> Double {
             switch order {
+            case .recent: return (s.latestRequest ?? s.end).timeIntervalSinceReferenceDate
             case .value: return amount(s)
             case .context: return s.averageContext
             case .duration: return s.activeDuration

@@ -28,6 +28,7 @@ public struct CalendarReset: Codable, Hashable, Sendable {
 }
 
 public struct QuotaLedger: Codable, Sendable {
+    public var googleBalances: [GoogleUnit: GoogleBalance]?
     public private(set) var readings: [Agent: QuotaReading] = [:]
     public private(set) var lastResets: [Agent: UsageNotice]?
     private var buckets: [String: [Int: Double]] = [:]
@@ -118,6 +119,21 @@ public struct QuotaLedger: Codable, Sendable {
     }
 
     public init() {}
+
+    // Invalidate only the current display and reset baseline. Keep historical usage intact.
+    public mutating func reconcileClaudeSnapshot(_ snapshot: QuotaReading?) -> Bool {
+        guard let old = readings[.claude] else { return false }
+        if let snapshot, old.source == snapshot.source, old.account == snapshot.account,
+           old.capturedAt == snapshot.capturedAt {
+            guard old.groups != snapshot.groups || old.claudeDetails != snapshot.claudeDetails else { return false }
+            readings[.claude] = snapshot
+            return true
+        }
+        guard old.account != snapshot?.account || old.source != snapshot?.source else { return false }
+        readings[.claude] = nil
+        datedResetBaselines?[.claude] = nil
+        return true
+    }
 
     public mutating func record(_ reading: QuotaReading, now: Date) -> [UsageNotice] {
         let previous = readings[reading.agent]
@@ -211,6 +227,7 @@ public struct QuotaLedger: Codable, Sendable {
         switch reading.source {
         case .antigravityCLI: !reading.account.isEmpty && reading.account != "local-agy"
         case .grokCLI: !reading.account.isEmpty && reading.account != "local-grok"
+        case .copilotCLI: !reading.account.isEmpty && reading.account != "local-copilot"
         default: true
         }
     }

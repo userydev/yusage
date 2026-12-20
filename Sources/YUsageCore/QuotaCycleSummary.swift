@@ -81,8 +81,10 @@ public struct QuotaCycleSummary: Equatable, Sendable {
 
     public static func make(_ records: [QuotaCycleRecord], now: Date) -> [Self] {
         let agents = Dictionary(grouping: records, by: \.agent)
-        return Agent.allCases.compactMap { agent in
-            let groups = Dictionary(grouping: agents[agent] ?? []) { Key(group: $0.group, period: $0.period) }
+        return Agent.displayedAgents.compactMap { agent in
+            // Prefer the Grok Build series and use Cursor records for older ledgers.
+            let records = agents[agent] ?? (agent == .grok ? agents[.cursor] : nil) ?? []
+            let groups = Dictionary(grouping: records) { Key(group: $0.group, period: $0.period) }
             let series = groups.mapValues { summarize($0, now: now) }
             // Keep one row per agent. Among weekly and monthly quotas prefer the group with the strongest
             // evidence of pressure. Never add together parallel model groups or different cadences.

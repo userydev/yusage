@@ -18,7 +18,15 @@ struct MenuQuotaPanel: View {
                 }
                 .controlSize(.small)
             } else {
-                quotaContent
+                Picker(locale.text("菜单栏面板"), selection: $store.showsSessionTab) {
+                    Text(locale.text("剩余额度")).tag(false)
+                    Text(locale.text("Codex 会话")).tag(true)
+                }.pickerStyle(.segmented).labelsHidden()
+                if store.showsSessionTab {
+                    MenuSessionPanel(locale: locale, reader: store.menuSessionReader)
+                } else {
+                    quotaContent
+                }
             }
             Divider()
             footer
@@ -102,7 +110,7 @@ struct MenuQuotaPanel: View {
             ForEach(news.rows) { item in
                 Button { store.openNotice(item) } label: {
                     HStack(alignment: .top, spacing: 6) {
-                        AgentMark(agent: item.agent).foregroundStyle(Color(nsColor: item.agent.ink(dark: appearance == .dark)))
+                        AgentMark(agent: item.agent.quotaOwner).foregroundStyle(Color(nsColor: item.agent.quotaOwner.ink(dark: appearance == .dark)))
                             .frame(width: 17, height: 17)
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 4) {

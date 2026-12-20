@@ -73,7 +73,7 @@ struct ContextCurve: View {
                                 Image(systemName: "arrowtriangle.down.fill")
                                     .font(.system(size: 7)).foregroundStyle(ink)
                                     .position(x: x, y: y - 9)
-                                Text(locale.text("压缩")).font(.system(size: 9)).fixedSize()
+                                Text(locale.text("骤降")).font(.system(size: 9)).fixedSize()
                                     .padding(.horizontal, 2).background(.background.opacity(0.88))
                                     .position(x: x, y: y - 21)
                             }

@@ -13,7 +13,6 @@ struct UsageCalendarPanel: View {
     @State private var range: UsageCalendarRange
     @State private var selected: Date
     @State private var showMissing = false
-    @State private var navigation = DashboardNavigation()
     @State private var locale: AppLocale
     @State private var shape: PixelShape
     private var dark: Bool { appearance == .dark }
@@ -44,9 +43,9 @@ struct UsageCalendarPanel: View {
                 GeometryReader { geometry in
                     ScrollViewReader { proxy in
                         ScrollView {
-                            content(width: geometry.size.width, rowVisibility: { id, visible in
-                                navigation.row(id, visible: visible, proxy: proxy)
-                            }) { anchor in navigation.show(anchor, proxy: proxy) }
+                            content(width: geometry.size.width) { anchor in
+                                withAnimation { proxy.scrollTo(anchor, anchor: .top) }
+                            }
                         }
                     }
                 }
@@ -83,7 +82,7 @@ struct UsageCalendarPanel: View {
         }
     }
 
-    private func content(width: CGFloat, rowVisibility: @escaping (String, Bool) -> Void = { _, _ in }, scroll: @escaping (DashboardAnchor) -> Void) -> some View {
+    private func content(width: CGFloat, scroll: @escaping (DashboardAnchor) -> Void) -> some View {
         let inset: CGFloat = width < 520 ? 12 : 17
         let inner = max(1, width - 2 * inset)
         return VStack(alignment: .leading, spacing: 0) {
@@ -91,19 +90,19 @@ struct UsageCalendarPanel: View {
             Divider()
             VStack(alignment: .leading, spacing: 9) {
                 CalendarDaysSection(store: store, tokens: tokens) { days in
-                    calendarOverview(days: days, width: width, inner: inner, now: fixedNow ?? .now)
+                    calendarOverview(days: days, width: width, inner: inner, now: fixedNow ?? .now, scroll: scroll)
                 }
             }.padding(.horizontal, inset).padding(.top, 14).padding(.bottom, 9)
             Divider()
             UsageDashboard(analysis: analysis, locale: locale, pageWidth: width, width: inner, shape: shape, selected: $selected,
-                           selectDay: select, scroll: scroll, setThreshold: store.setLongContextThreshold, heatColor: heatColor, rowVisibility: rowVisibility, retryIndex: { tokens.refresh() }, snapshotDate: fixedNow, fullPage: snapshotWidth != nil)
+                           selectDay: select, scroll: scroll, setThreshold: store.setLongContextThreshold, heatColor: heatColor, retryIndex: { tokens.refresh() }, snapshotDate: fixedNow, fullPage: snapshotWidth != nil)
                 .padding(.horizontal, inset).padding(.vertical, 14)
                 .background(DashboardPalette.canvas(dark: dark))
         }.frame(width: width, alignment: .leading)
         .coordinateSpace(name: "usageCalendarContent")
     }
 
-    @ViewBuilder private func calendarOverview(days: [String: [Agent: Int64]], width: CGFloat, inner: CGFloat, now: Date) -> some View {
+    @ViewBuilder private func calendarOverview(days: [String: [Agent: Int64]], width: CGFloat, inner: CGFloat, now: Date, scroll: @escaping (DashboardAnchor) -> Void) -> some View {
         let amounts = tokens.amounts
         let firstMonth = range.key(range.monthStarts[0]).prefix(7)
         let lastMonth = range.key(range.monthStarts.last!).prefix(7)
@@ -113,7 +112,7 @@ struct UsageCalendarPanel: View {
         rangeHeading
         calendarGrid(amounts: amounts, peak: peak, events: events, layout: layout, narrow: width < 520, today: range.calendar.startOfDay(for: now))
         legend
-        dayDetails(days: days, events[range.key(selected)] ?? CalendarDayEvents(), cardWidth: inner - 28, now: now)
+        dayDetails(days: days, events[range.key(selected)] ?? CalendarDayEvents(), cardWidth: inner - 28, now: now, scroll: scroll)
             .padding(.vertical, 12).padding(.horizontal, 14)
             .background(Color.secondary.opacity(dark ? 0.065 : 0.035), in: RoundedRectangle(cornerRadius: 8))
             .padding(.vertical, 8)
@@ -344,7 +343,7 @@ struct UsageCalendarPanel: View {
         let group: String?
 
         init(_ reset: CalendarReset) {
-            agent = reset.agent
+            agent = reset.agent.quotaOwner
             period = reset.period
             group = reset.group
         }
@@ -369,10 +368,12 @@ struct UsageCalendarPanel: View {
         }
     }
 
-    private func dayDetails(days: [String: [Agent: Int64]], _ events: CalendarDayEvents, cardWidth: CGFloat, now: Date) -> some View {
+    private func dayDetails(days: [String: [Agent: Int64]], _ events: CalendarDayEvents, cardWidth: CGFloat, now: Date, scroll: @escaping (DashboardAnchor) -> Void) -> some View {
         let compact = cardWidth < 600
         let key = range.key(selected)
-        let amounts = days[key] ?? [:]
+        let amounts = (days[key] ?? [:]).reduce(into: [Agent: Int64]()) { totals, row in
+            totals[row.key.quotaOwner, default: 0] += row.value
+        }
         let sorted = amounts.sorted { $0.value == $1.value ? $0.key.rawValue < $1.key.rawValue : $0.value > $1.value }
         let total = amounts.values.reduce(0, +)
         let future = range.calendar.startOfDay(for: selected) > range.calendar.startOfDay(for: now)
@@ -385,6 +386,12 @@ struct UsageCalendarPanel: View {
                     .font(.system(size: 23, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
                     .accessibilityLabel(locale.text("当日合计 %@", UsageTokenFormat.full(total, locale: locale)))
                     .usageHoverHelp(UsageTokenFormat.full(total, locale: locale))
+                if !future {
+                    Button(locale.text("查看当日会话")) {
+                        analysis.showDay(selected)
+                        scroll(.sessions)
+                    }.font(.caption).buttonStyle(.link)
+                }
             } else {
                 CalendarDayStatus(tokens: tokens, future: future, locale: locale)
                     .font(.callout).foregroundStyle(.secondary)
@@ -419,7 +426,7 @@ struct UsageCalendarPanel: View {
                         expiryMark.font(.system(size: 12)).frame(width: 14, height: 14).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             let quantity = expiry.quantity.map { " · " + locale.cardCount($0) } ?? ""
-                            Text(expiry.agent.name + quantity).font(.system(size: 12, weight: .medium))
+                            Text(expiry.agent.quotaOwner.name + quantity).font(.system(size: 12, weight: .medium))
                             let time = PanelDate.clock.string(from: expiry.time)
                             let status = expiry.time <= now ? "原定到期 %@" : expiry.scheduled ? "计划到期 %@" : "到期 %@"
                             Text(locale.text(status, time)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
@@ -447,7 +454,7 @@ struct UsageCalendarPanel: View {
                         }
                     }
                 }
-                let monitored = fixtureAgents ?? Agent.allCases.filter { store.clients[$0]?.installed == true || store.quota.readings[$0] != nil }
+                let monitored = fixtureAgents.map(MenuSelection.quotaAgents) ?? store.availableAgents
                 let missing = monitored.filter { amounts[$0] == nil }
                 if !missing.isEmpty && !future {
                     DisclosureGroup(locale.text("未取得记录（%lld）", missing.count), isExpanded: $showMissing) {
@@ -528,6 +535,7 @@ struct UsageCalendarPanel: View {
     private func select(_ date: Date) {
         if !range.includes(date) { range = UsageCalendarRange(anchoredOn: date) }
         selected = date
+        if analysis.range == .day { analysis.showDay(date) }
         showMissing = false
     }
 }

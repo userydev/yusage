@@ -32,12 +32,13 @@ The gear in **Usage Calendar** opens the same settings.
 
 | Menu Bar Mode | Behavior |
 | --- | --- |
-| Pinned | Show up to two selected agents in one YUsage menu bar item. |
+| Pinned | Show up to four selected agents in one YUsage menu bar item. |
 | Rotate | Switch agents every 12 seconds. |
 | Events | Prioritize an agent with an unread reset message or a recent reset. |
 | Follow Apps | Give each running, monitored desktop agent a separate quota item. Hold ⌘ and drag it beside that app’s menu bar icon. |
 
 In Pinned, Rotate, and Events modes, a monitored agent in the foreground takes priority. Grok Bot and Cursor use the same Grok Build sign-in and quota, and share one menu bar item in Follow Apps mode.
+When Orca, T3 Code, cmux, or YDouble is in front, the menu bar shows your pinned quotas. The selected mode resumes when you leave the manager.
 A red horn, ticket, or dot also marks unread reset or card messages.
 
 <details>
@@ -55,10 +56,17 @@ A red horn, ticket, or dot also marks unread reset or card messages.
    Applications. Requires **macOS 14 or later** and supports Apple silicon and Intel.
 2. Sign in to the agents you want to monitor, then open YUsage. Click its menu bar item for quota, and use the
    window button at the bottom to open the main window.
-3. Open **Agents & Sign-in** to check your connection. Use **Check Again** to refresh it or **Sign in to Claude Code…**
-   to start the terminal sign-in. [Claude Code authentication](https://code.claude.com/docs/en/authentication)
+3. Open **Agent Management** to see how a check works, enable monitoring or refresh an agent. View limits and reset cards in **Quota Overview**. Sign in through Claude Code itself. [Claude Code authentication](https://code.claude.com/docs/en/authentication)
 
 The release includes a SHA-256 checksum. The DMG contains an ad-hoc signed app. [Apple’s guide to opening the app](https://support.apple.com/en-us/102445)
+
+## Inspect session usage
+
+- **Menu bar → Codex session** follows the last local thread opened in Codex Desktop. When the selection is unavailable, the panel labels the fallback as recent activity. You can also select a thread manually. While open, it checks local logs every three seconds for turn status, model, requests, cache hits, reasoning usage, and the latest input as a fraction of the model context window.
+- **Usage Calendar → View day’s sessions** opens the selected day. Filter by period or project and sort by recent request, cost or tokens, context size, or duration. Rows reflect the filtered period. Details cover the full session and appear below the list in narrow windows.
+- **Session details → Context sources** identifies opening instructions, memory, project rules, the skill catalog, and tool results in Codex logs. Detected skill reads appear separately from available skills. Cached input and reasoning output each count once. Visible text estimates use roughly four UTF-8 bytes per token. Keep these estimates separate from measured totals.
+
+Session analysis runs locally and requires no conversation uploads or Accessibility permission.
 
 ## What’s in the main window
 
@@ -88,14 +96,26 @@ The screenshots use sample account quota and usage data.
 | Agent | Quota or sign-in | Local token records |
 | --- | --- | --- |
 | Codex | Signed-in Codex App Server. | Session and archive logs. |
-| Claude Code | Subscription usage endpoint, CLI `/usage`, status line, or Claude Desktop snapshot. | Project session `.jsonl` logs. |
+| Claude Code | Local Claude Desktop usage cache first, then status line and matching Desktop history. | Project session `.jsonl` logs. |
+| Gemini | 5-hour and weekly quotas, resets, Google AI credits, balance available in Flow and Colab compute units. | Not collected. |
 | Antigravity | Signed-in `agy` **1.1.11+**, via `/quota`. | Desktop and CLI session logs. |
 | Cursor | Shares the Grok Build CLI sign-in and quota. | Local `state.vscdb`. |
 | Grok Build | `grok whoami --format json` checks sign-in and `grok usage --json` reads quota. | Per-turn counts in session `usage.json`. |
 | OpenCode | Detects local authentication configuration. | Local `opencode.db`. |
-| Kimi Code | Detects local authentication configuration. | Session `wire.jsonl` logs. |
-| GitHub Copilot | Detects the desktop app. | Local `session-store.db`. |
-| DeepSeek TUI | Detects local authentication configuration and shows a setup command. | — |
+| Kimi Code | Reads the 5-hour and weekly quotas for the CLI sign-in. | Session `wire.jsonl` logs. |
+| GitHub Copilot | Reads monthly account quotas through the signed-in Copilot CLI. | Local `session-store.db`. |
+
+**The [YUsage Chrome extension](docs/chrome.md) checks Gemini usage, Google AI credits, the balance available in Flow and Colab compute units every 10 minutes.** Keep Chrome running and signed in. No open pages or Accessibility access are required. Use **刷新全部** in Chrome for an immediate online check. **Read locally** in YUsage checks local snapshots and authorized panels. Flow may include Google AI credits. Do not add the balances together. Disable Gemini monitoring to pause the extension checks.
+
+In **Quota Overview**, click an agent name with a chevron to expand details without sending a request. Claude shows model limits, usage mix, pace and extra usage. Codex shows plan and availability. Grok and Cursor show metered spend. Antigravity lists all model groups. Matching Google AI credit values appear once with separate timestamps. The app does not assume the accounts match.
+
+**Claude personal quota stays offline.** YUsage locates and validates local Claude Desktop usage responses for the current organization. Quota and card inventory keep separate response timestamps. Desktop responses up to 15 minutes old take priority, followed by status line snapshots up to 30 minutes old and recent Desktop history. Newer history samples may reuse a verified reset time for the same organization and cycle when usage has not dropped. A missing or unsupported cache never triggers a network request. Public news is independent.
+
+In **Quota Overview**, hover over a refresh button to preview commands, API requests or file paths. Select the method to see the steps and copy commands or paths. Hover over the agent name for the actual source and reading time. **Refresh quota** checks just that agent, even when its client is closed. It requires a valid sign-in, respects rate limits and leaves monitoring settings unchanged. For Claude, **Refresh locally** only rereads the Desktop cache, Claude Code Status Line snapshot and Desktop usage history. “No new data” leaves the original reading time intact.
+
+With the app closed, `open /Applications/YUsage.app --args --offline --show-quotas` opens the overview with network checks and public feeds paused for this launch. A normal launch resumes the previous settings.
+
+**Automatic refresh** waits 10 minutes after each quota check round. Claude reads local files only. Claude Code triggers snapshot capture when its Status Line updates. Other agents reuse cached readings. Foreground apps and recognized CLI processes normally refresh every 10 minutes. Background apps wait at least 15 minutes, typically until the 20-minute mark. Closed clients pause until a known reset or a manual refresh. Detected rate limits delay retries for 15 to 120 minutes, including manual checks.
 
 [Quota providers](Sources/YUsageCore/LocalProviders.swift) · [Token record readers](Sources/YUsageCore/DailyTokenSources.swift)
 
@@ -107,11 +127,11 @@ The app polls these **five sources**. Check their status in **Messages** or turn
 
 | Agent | Publisher or tracker | How YUsage reads it | Typical interval |
 | --- | --- | --- | --- |
-| Codex | [Tibo on X](https://x.com/thsottiaux) | Original posts through the third-party [FxTwitter timeline](https://api.fxtwitter.com/2/profile/thsottiaux/statuses?count=20&with_replies=1). | 10 min |
-| Codex | [Tibo’s Bluesky mirror](https://bsky.app/profile/thsottiaux-bot.eurosky.social) | [Bluesky public author feed](https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=thsottiaux-bot.eurosky.social&limit=50). | 15 min |
-| Claude Code | [ClaudeDevs on X](https://x.com/ClaudeDevs) | Public card posts through the [FxTwitter timeline](https://api.fxtwitter.com/2/profile/ClaudeDevs/statuses?count=20&with_replies=1). | 10 min |
-| Antigravity | [GeminiReset](https://geminireset.com/methodology/) | Third-party [RSS](https://geminireset.com/feed.xml) covering one-off resets from `@_mohansolo`, `@_anshulr`, and `@antigravity`. | 10 min |
-| All agents | YUsage Curated | The maintainers publish, correct, or withdraw entries in GitHub [`feed/resets.json`](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json). | 15 min |
+| Codex | [Tibo on X](https://x.com/thsottiaux) | Original posts through the third-party [FxTwitter timeline](https://api.fxtwitter.com/2/profile/thsottiaux/statuses?count=20&with_replies=1). | 30 min |
+| Codex | [Tibo’s Bluesky mirror](https://bsky.app/profile/thsottiaux-bot.eurosky.social) | [Bluesky public author feed](https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=thsottiaux-bot.eurosky.social&limit=50). | 60 min |
+| Claude Code | [ClaudeDevs on X](https://x.com/ClaudeDevs) | Public card posts through the [FxTwitter timeline](https://api.fxtwitter.com/2/profile/ClaudeDevs/statuses?count=20&with_replies=1). | 30 min |
+| Antigravity | [GeminiReset](https://geminireset.com/methodology/) | Third-party [RSS](https://geminireset.com/feed.xml) covering one-off resets from `@_mohansolo`, `@_anshulr`, and `@antigravity`. | 30 min |
+| All agents | YUsage Curated | The maintainers publish, correct, or withdraw entries in GitHub [`feed/resets.json`](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json). | 60 min |
 
 Public feeds are fetched anonymously. Matching originals, mirrors, and curated entries are merged.
 [Feed configuration](Sources/YUsageCore/PublicResetPost.swift) · [Curated feed format](docs/feed.md)
@@ -121,7 +141,7 @@ Public feeds are fetched anonymously. Matching originals, mirrors, and curated e
 | Data | Account source used to confirm it |
 | --- | --- |
 | Codex reset cards | `rateLimitResetCredits` from the Codex App Server’s `account/rateLimits/read`. The response’s `credits` field supplies the separate credit balance. [Codex reset guide](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex) |
-| Claude Code reset cards | `cedar_ember.grants` from the signed-in Claude Code usage endpoint `api.anthropic.com/api/oauth/usage?cedar_ember=1`. It supplies counts, start times, and expirations. [Claude reset guide](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset) |
+| Claude Code reset cards | Remaining uses, activation, and expiry come from cached Desktop `cedar_ember.grants`. Paused, expired, and unavailable cards are excluded. Missing inventory stays unknown. |
 | Antigravity quota and credits | `agy /quota` for model quota and `/credits` for the separate Google AI credit balance. |
 | Routine quota resets | The account’s quota window and used percentage. The reset stays pending until readings show a new window and restored quota. |
 
@@ -150,7 +170,8 @@ sh scripts/build-app.sh
 open .build/YUsage.app
 ```
 
-- `swift run YUsage --probe` shows local quota sources and readings.
+- `swift run YUsage --probe-claude-local` reports the Claude source, timestamp, remaining quota, reset times, and card summary offline.
+- `swift run YUsage --probe` checks all providers. Other agents can connect to the network.
 - `swift run YUsage --probe-public-feeds` checks public feed status.
 - To reuse a Claude Code status line, add `YUsage --capture-claude-statusline` with its absolute path at the start of the
   pipeline. Downstream commands receive the original input.

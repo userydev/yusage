@@ -2,7 +2,7 @@ import SwiftUI
 import Charts
 import YUsageCore
 
-enum DashboardAnchor: Hashable { case sessions, quota, row(String) }
+enum DashboardAnchor: Hashable { case sessions, quota, detail }
 
 struct UsageDashboard: View {
     let analysis: UsageAnalysisStore
@@ -15,7 +15,6 @@ struct UsageDashboard: View {
     let scroll: (DashboardAnchor) -> Void
     let setThreshold: (Int) -> Void
     let heatColor: (Int) -> Color
-    let rowVisibility: (String, Bool) -> Void
     var retryIndex: () -> Void = {}
     var snapshotDate: Date? = nil
     var fullPage = false
@@ -77,50 +76,49 @@ struct UsageDashboard: View {
             } else { note(locale.text("这段时间没有读到用量。")) }
         }
         DashboardSection { if let report = analysis.report { metrics(report) } }
-        card(.findings)
         if fullPage || !indexing || indexChartsReady { gridAndFooter }
     }
 
     @ViewBuilder private var gridAndFooter: some View {
+        if splitSessions { row(.sessions, .detail).id(DashboardAnchor.sessions) }
+        else {
+            card(.sessions).id(DashboardAnchor.sessions)
+            card(.detail).id(DashboardAnchor.detail)
+        }
+        card(.findings)
         if pageWidth >= 1000 {
             row(.trend, .causes, span: 8)
-            row(.sessions, .projects, span: 7).id(DashboardAnchor.sessions)
             row(.agents, .histogram)
             row(.rhythm, .quota).id(DashboardAnchor.quota)
         } else {
             card(.trend)
             if pageWidth >= 700 { row(.causes, .agents) }
             else { card(.causes); card(.agents) }
-            if pageWidth >= 800 { row(.sessions, .projects, span: 7).id(DashboardAnchor.sessions) }
-            else {
-                card(.sessions).id(DashboardAnchor.sessions)
-                card(.projects)
-            }
             if pageWidth >= 700 { row(.histogram, .rhythm) }
             else { card(.histogram); card(.rhythm) }
             card(.quota).id(DashboardAnchor.quota)
         }
         VStack(alignment: .leading, spacing: 3) {
             note(locale.text("等价 API 费用按各模型的公开 API 标价折算（价格表随版本更新），反映各家额度消耗的相对轻重，不是实际账单；没有公开标价的模型不计入。"))
-            note(locale.text("消耗原因按每次请求归类：先看是不是子代理，再看是不是缓存重建（缓存过期或换模型后整段重新写入），再看上下文是否超过 %@（在设置里可选 10 万、20 万或 40 万），其余算常规。子代理目前只识别 Claude Code；各家日志记录缓存的方式不同，没有缓存记录的按未缓存输入算。", limit))
+            note(locale.text("消耗原因按每次请求归类：先看是不是子代理，再看是不是缓存重建（缓存过期或换模型后整段重新写入），再看上下文是否超过 %@（在设置里可选 10 万、20 万或 40 万），其余算常规。可识别 Codex 和 Claude Code 子代理。各家日志记录缓存的方式不同，没有缓存记录的按未缓存输入算。", limit))
             note(locale.text("Grok 按轮次记录，不计入上下文统计。"))
         }
     }
 
-    private enum Block { case findings, trend, causes, sessions, projects, agents, histogram, rhythm, quota }
+    var splitSessions: Bool { pageWidth >= 690 }
+    private enum Block { case findings, trend, causes, sessions, detail, agents, histogram, rhythm, quota }
 
     private func card(_ kind: Block, at proposedWidth: CGFloat? = nil) -> some View {
         let outer = proposedWidth ?? width
         var scoped = self
         scoped.cardWidth = outer
-        return CardContents(dashboard: scoped, kind: kind, paired: proposedWidth != nil)
+        return CardContents(dashboard: scoped, kind: kind)
             .frame(width: outer, alignment: .topLeading)
     }
 
     private struct CardContents: View {
         let dashboard: UsageDashboard
         let kind: Block
-        let paired: Bool
 
         var body: some View {
             let report = dashboard.analysis.dashboard
@@ -130,7 +128,7 @@ struct UsageDashboard: View {
                 case .trend: dashboard.trend(report)
                 case .causes: dashboard.causes(report)
                 case .sessions: dashboard.sessions(report)
-                case .projects: dashboard.projects(report, paired: paired)
+                case .detail: dashboard.sessionInspector
                 case .agents: dashboard.agents(report)
                 case .histogram: dashboard.histogram(report)
                 case .rhythm: dashboard.rhythm(report)
@@ -142,7 +140,7 @@ struct UsageDashboard: View {
 
     private func row(_ first: Block, _ second: Block, span: Int = 6) -> some View {
         let left = (width + 12) * CGFloat(span) / 12 - 12
-        return DashboardRow(sessionPair: first == .sessions) {
+        return DashboardRow() {
             card(first, at: left)
             card(second, at: width - left - 12)
         }
@@ -156,9 +154,9 @@ struct UsageDashboard: View {
         VStack(alignment: .leading, spacing: 6) {
             let range = HStack(spacing: 5) {
                 Text(locale.text("用量分析")).font(.system(size: 15, weight: .semibold))
-                step("chevron.left", "上一段") { analysis.page(1) }
-                step("chevron.right", "下一段") { analysis.page(-1) }.disabled(!analysis.canAdvance)
-                segments(AnalysisRange.allCases, current: analysis.range, label: { locale.text($0.rawValue) }, action: analysis.changeRange)
+                step("chevron.left", "上一段") { changePeriod(1) }
+                step("chevron.right", "下一段") { changePeriod(-1) }.disabled(!analysis.canAdvance)
+                segments(AnalysisRange.allCases, current: analysis.range, label: { locale.text($0.rawValue) }, action: selectRange)
             }
             let metric = segments([UsageMetric.cost, .tokens], current: analysis.metric,
                                   label: { locale.text($0 == .cost ? "费用" : "Token") }) { analysis.metric = $0 }
@@ -178,7 +176,23 @@ struct UsageDashboard: View {
             }
         }
     }
+    private func changePeriod(_ delta: Int) {
+        if analysis.range == .day {
+            if let date = analysis.calendar.date(byAdding: .day, value: -delta, to: analysis.period.current.start) {
+                selectDay(date)
+            }
+        } else { analysis.page(delta) }
+    }
+    func selectRange(_ range: AnalysisRange) {
+        if range == .day {
+            let day = min(selected, analysis.clock())
+            if analysis.range != .day { analysis.showDay(day) }
+            if day != selected { selectDay(day) }
+        }
+        else { analysis.changeRange(range) }
+    }
     func periodTitle(_ p: AnalysisPeriod) -> String {
+        if analysis.range == .day { return day(p.display.start) }
         if analysis.range == .month { return p.display.start.formatted(.dateTime.year().month(.wide).locale(locale.foundation)) }
         let end = p.weekly ? p.current.end : p.display.end.addingTimeInterval(-1)
         if !analysis.calendar.isDate(p.display.start, equalTo: end, toGranularity: .year) {

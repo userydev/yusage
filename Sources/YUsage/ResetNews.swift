@@ -28,13 +28,13 @@ enum MessageSourceOutage: Equatable {
 struct MenuNews {
     let alerts: [UsageNotice]
     func mark(for agent: Agent) -> NewsMark? {
-        let items = alerts.filter { $0.agent == agent }
+        let items = alerts.filter { $0.agent.quotaOwner == agent.quotaOwner }
         if items.contains(where: { $0.category == .quotaReset }) { return .horn }
         return items.isEmpty ? nil : .ticket
     }
 
     func hiddenArrival(visible: [Agent]) -> Date? {
-        alerts.filter { !visible.contains($0.agent) }.map(\.observedAt).max()
+        alerts.filter { !visible.contains($0.agent.quotaOwner) }.map(\.observedAt).max()
     }
 
     static func tooltip(_ unread: [UsageNotice], locale: AppLocale) -> String? {

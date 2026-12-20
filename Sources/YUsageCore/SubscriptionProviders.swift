@@ -16,6 +16,11 @@ enum SubscriptionProvider {
         }
         let group = QuotaGroup(id: "subscription", name: "订阅额度", windows: [period: window])
         var reading = QuotaReading(agent: .grok, account: account, source: .grokCLI, capturedAt: date, groups: [group])
+        if let pay = usage.payAsYouGo {
+            let mode = quotaLabel(pay.mode)
+            let cents = pay.usedCents.flatMap { $0 >= 0 ? $0 : nil }
+            if mode != nil || cents != nil { reading.grokDetails = GrokDetails(mode: mode, usedCents: cents) }
+        }
         reading.confirmedSubscriptionPeriod = period
         return ProbeReport(reading: reading, login: .authenticated)
     }
@@ -25,6 +30,18 @@ enum SubscriptionProvider {
         let period: String?
         let usedPercent: Double?
         let resetsAt: WireDate?
+        let payAsYouGo: Payment?
+
+        struct Payment: Decodable {
+            let mode: String?
+            let usedCents: Int?
+            enum CodingKeys: String, CodingKey { case mode, usedCents }
+            init(from decoder: Decoder) throws {
+                let fields = try? decoder.container(keyedBy: CodingKeys.self)
+                mode = try? fields?.decode(String.self, forKey: .mode)
+                usedCents = try? fields?.decode(Int.self, forKey: .usedCents)
+            }
+        }
     }
 
     private struct WireDate: Decodable {

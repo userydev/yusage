@@ -21,10 +21,10 @@ final class UsageDashboardSnapshotTests: XCTestCase {
         let files = UsageFiles(directory: temporary)
         let now = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 11, minute: 4))!
         try seedEvents(files, now: now)
-        let states = ["default","default-wide","default-wide-dark","default-medium","default-dark","narrow","rhythm-round","rhythm-bead","session-open","session-open-other","session-open-unassigned","cause-long","year-by-cause","week-drill","tokens",
+        let states = ["default","single-day","default-wide","default-wide-dark","default-medium","default-dark","narrow","rhythm-round","rhythm-bead","session-open","session-open-other","session-open-unassigned","cause-long","year-by-cause","week-drill","tokens",
                       "solo-codex","solo-model","pending-filter","partial-failure","session-open-tiny","no-intersection","indexing","few-days","no-quota","empty","threshold-40","unpriced","read-error","limited-details","unreadable-logs"]
         for en in [false,true] {
-            for name in states where !en || name == "default" || name == "default-wide" || name == "session-open" || ["partial-failure", "limited-details", "unreadable-logs"].contains(name) {
+            for name in states where !en || name == "default" || name == "default-wide" || name == "default-medium" || name == "session-open" || ["partial-failure", "limited-details", "unreadable-logs"].contains(name) {
                 let wide = name.hasPrefix("default-wide") || name.hasPrefix("rhythm-")
                 let width: CGFloat = wide ? 1100 : name == "default-medium" ? 720 : name == "default-dark" ? 640 : name == "narrow" ? 420 : 850
                 let dark = name.hasSuffix("-dark")
@@ -58,6 +58,7 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                 let store = UsageStore(files: files)
                 let tokens = TokenCalendarStore(files: files, snapshot: snapshot)
                 switch name {
+                case "single-day": analysis.showDay(now)
                 case "cause-long": analysis.selectCause(.longContext)
                 case "limited-details": analysis.metric = .tokens; analysis.grouping = .cause
                 case "tokens": analysis.metric = .tokens
@@ -88,9 +89,7 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                     switch name {
                     case "session-open-tiny": session = ranked.first { $0.projectKey == "example.test/sample/tiny" }
                     case "session-open-other":
-                        let groups = ProjectGroup.make(report.projects, metric: analysis.effective)
-                        let keys = try XCTUnwrap(groups.first { $0.key == .other }).otherProjects.map(\.key)
-                        session = ranked.first { keys.contains($0.projectKey ?? "") }
+                        session = ranked.first { $0.project == "docs" }
                     case "session-open-unassigned": session = ranked.first { ($0.projectKey ?? "").isEmpty }
                     default: session = ranked.first
                     }
@@ -102,6 +101,7 @@ final class UsageDashboardSnapshotTests: XCTestCase {
                     analysis.agent = .codex
                     XCTAssertTrue(analysis.reportIsStale)
                 }
+                await analysis.waitForDetail()
                 let state = name.hasPrefix("default") ? "default" : name
                 let file = "\(state)-\(Int(width))-\(dark ? "dark" : "light")-\(en ? "en" : "zh").png"
                 try render(store: store, tokens: tokens, analysis: analysis, now: now, width: width, dark: dark,
@@ -151,6 +151,7 @@ final class UsageDashboardSnapshotTests: XCTestCase {
             let report = try XCTUnwrap(analysis.report)
             XCTAssertGreaterThan(report.totals.requests, 0)
             if v.name == "session-open" {
+                analysis.sortSessions(.value)
                 let first = try XCTUnwrap(analysis.ranked(report.sessions).first)
                 XCTAssertEqual(first.amount.cost, report.sessions.map(\.amount.cost).max())
                 analysis.openSession(first.id)

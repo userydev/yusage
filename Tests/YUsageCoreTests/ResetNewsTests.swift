@@ -190,6 +190,23 @@ final class ResetNewsTests: XCTestCase {
         ResetPostParser.parse(source: .tibo, url: URL(string: original)!, text: text, published: publication)
     }
 
+    func testTiboLandingStatementsDistinguishDeadlineFromScheduledTime() throws {
+        let exact = try XCTUnwrap(resetPost("Codex reset lands at 8pm PST for Pro users."))
+        XCTAssertEqual(exact.stage, .announced)
+        XCTAssertNil(exact.deliveryIsDeadline)
+        XCTAssertEqual(exact.scope, "Pro")
+        XCTAssertEqual(exact.deliveryAt, isoDate("2026-12-02T04:00:00Z"))
+        let nextDay = try XCTUnwrap(resetPost("The reset will land before 8pm PST tomorrow."))
+        XCTAssertEqual(nextDay.stage, .announced)
+        XCTAssertEqual(nextDay.deliveryIsDeadline, true)
+        XCTAssertEqual(nextDay.deliveryAt, isoDate("2026-12-02T04:00:00Z"))
+        for text in ["Reset lands by 8pm PST?", "Reset lands by 8pm PST if testing succeeds.",
+                     "The app reset lands by 8pm PST.", "Reset lands by 8pm PST in settings.",
+                     "Reset lands by 8pm CST.", "Reset lands by 25:00 PT."] {
+            XCTAssertNil(resetPost(text), text)
+        }
+    }
+
     func testClockWithoutDateUsesNextOccurrence() throws {
         for (phrase, expected, inferred) in [
             ("at 9am", "2026-12-01T17:00:00Z", true),
@@ -482,8 +499,9 @@ final class ResetNewsTests: XCTestCase {
         XCTAssertFalse(n.shouldNotify(at: now))
         ledger.markRead(id: later.noticeID)
         XCTAssertFalse(ledger.isUnread(later.noticeID))
+        XCTAssertEqual(Set(ledger.messages(at: now, agent: .grok).map(\.agent)), [.cursor, .grok])
         ledger.markAllRead(agent: .grok)
-        XCTAssertTrue(ledger.isUnread(preview.noticeID))
+        XCTAssertFalse(ledger.isUnread(preview.noticeID))
         ledger.markAllRead(agent: nil)
         XCTAssertTrue(ledger.unread.isEmpty)
     }
@@ -813,7 +831,7 @@ final class ResetNewsTests: XCTestCase {
         XCTAssertTrue(ledger.activity.isEmpty)
     }
 
-    func testWakeBypassesSuccessIntervalButPreservesRetryAfter() async throws {
+    func testWakePreservesSuccessIntervalAndRetryAfter() async throws {
         let mock = MockPublicFeeds([.curated: [.http(200, fixture: try feed([])), .http(304)],
                                     .claudeDevs: [.http(429, headers: ["Retry-After": "1200"])]])
         let poller = PublicResetPolling { try await mock.fetch($0) }
@@ -822,10 +840,10 @@ final class ResetNewsTests: XCTestCase {
         let idle = await poller.poll(agents: [.claude], now: publication.addingTimeInterval(1))
         XCTAssertTrue(idle.successfulSources.isEmpty)
         let wake = await poller.poll(agents: [.claude], now: publication.addingTimeInterval(2), onWake: true)
-        XCTAssertEqual(wake.successfulSources, [.curated])
+        XCTAssertTrue(wake.successfulSources.isEmpty)
         let requests = await mock.requests
         XCTAssertEqual(requests[.claudeDevs]?.count, 1)
-        XCTAssertEqual(requests[.curated]?.count, 2)
+        XCTAssertEqual(requests[.curated]?.count, 1)
     }
 
     func testPollReportsCuratedConditionalRequestsAndFailures() async throws {
@@ -843,15 +861,15 @@ final class ResetNewsTests: XCTestCase {
         XCTAssertFalse(good.allFailed)
         XCTAssertEqual(good.leads.map(\.agent), [.cursor])
         XCTAssertEqual(good.statuses.first?.lastFailure, publication)
-        _ = await poller.poll(agents: [.cursor], now: publication.addingTimeInterval(1199))
-        let unchanged = await poller.poll(agents: [.cursor], now: publication.addingTimeInterval(1200))
+        _ = await poller.poll(agents: [.cursor], now: publication.addingTimeInterval(3_899))
+        let unchanged = await poller.poll(agents: [.cursor], now: publication.addingTimeInterval(3_900))
         XCTAssertEqual(unchanged.leads, good.leads)
-        XCTAssertEqual(unchanged.statuses.first?.lastSuccess, publication.addingTimeInterval(1200))
+        XCTAssertEqual(unchanged.statuses.first?.lastSuccess, publication.addingTimeInterval(3_900))
         XCTAssertEqual(unchanged.statuses.first?.isFailing, false)
         let requests = await mock.requests
         XCTAssertEqual(requests[.curated]?.count, 3)
         XCTAssertEqual(requests[.curated]?.last?.value(forHTTPHeaderField: "If-None-Match"), "v1")
-        let again = await poller.poll(agents: [.cursor], now: publication.addingTimeInterval(2100))
+        let again = await poller.poll(agents: [.cursor], now: publication.addingTimeInterval(7_500))
         XCTAssertTrue(again.allFailed)
         XCTAssertEqual(again.statuses.first?.lastSuccess, unchanged.statuses.first?.lastSuccess)
         let empty = await poller.poll(agents: [], now: publication)

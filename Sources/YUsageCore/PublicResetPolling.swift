@@ -100,7 +100,7 @@ public actor PublicResetPolling {
         await withTaskGroup(of: (PublicResetSource, State).self) { group in
             for source in enabled {
                 let state = states[source] ?? State()
-                let scheduled = (!retryFailures || onWake) && (now >= state.next || (onWake && state.failures == 0))
+                let scheduled = (!retryFailures || onWake) && now >= state.next
                 let retry = retryFailures && state.status(for: source).canRetry(at: now)
                 guard scheduled || retry, inFlight.insert(source).inserted else { continue }
                 requested.insert(source)

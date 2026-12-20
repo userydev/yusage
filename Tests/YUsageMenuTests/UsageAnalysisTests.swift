@@ -43,59 +43,83 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertFalse(claudeRebuildMajority(in: [codex]))
     }
 
-    func testProjectHeatmapGroupsAndQuantilesFollowMetric() throws {
-        var projects = (1...12).map { i in
-            var p = UsageProjectShare()
-            p.project = "p\(i)"
-            p.projectKey = "org/p\(i)"
-            p.amount.cost = Double(i)
-            p.amount.tokens = Int64(13 - i)
-            p.byAgent[.codex] = p.amount
-            p.sessions = 1
-            return p
-        }
-        var unassigned = UsageProjectShare()
-        unassigned.amount.cost = 1000
-        projects.append(unassigned)
-        let groups = ProjectGroup.make(projects, metric: .cost)
-        XCTAssertEqual(groups.count, 12)
-        XCTAssertEqual(groups.first?.key, .project(""))
-        XCTAssertEqual(groups.first?.level, 0)
-        let other = try XCTUnwrap(groups.first { $0.key == .other })
-        XCTAssertEqual(other.otherProjects.map(\.name), ["p2", "p1"])
-        XCTAssertEqual(other.share.amount.cost, 3)
-        XCTAssertEqual(other.share.byAgent[.codex]?.cost, 3)
-        XCTAssertEqual(other.share.sessions, 2)
-        XCTAssertEqual(other.level, 0)
-        XCTAssertEqual(groups.first { $0.key == .project("org/p12") }?.level, 5)
-        XCTAssertEqual(groups.first { $0.key == .project("org/p3") }?.level, 1)
-        let tokens = ProjectGroup.make(projects, metric: .tokens)
-        XCTAssertEqual(tokens.first { $0.key == .other }?.otherProjects.map(\.name), ["p11", "p12"])
-        XCTAssertFalse(tokens.contains { $0.key == .project("") })
+    func testDayStaysSelectedAcrossMidnight() async {
+        var time = now
+        let s = UsageAnalysisStore(provider: UsageAnalysisFixtureProvider(now: now), insights: UsageInsights.make, clock: { time })
+        s.showDay(now)
+        await s.waitForReport()
+        let start = s.period.display.start
+        XCTAssertFalse(s.canAdvance)
+        time = s.calendar.date(byAdding: .day, value: 1, to: time)!
+        s.indexUpdated(DailyTokenSnapshot())
+        await s.waitForReport()
+        XCTAssertEqual(s.report?.query.interval.start, start)
+        XCTAssertTrue(s.canAdvance)
     }
 
-    func testSmallProjectHitTargetsRetainAllAmountsAndNames() throws {
-        let values: [(String?, Double)] = [("large", 999_999), ("tiny", 2), (nil, 1), ("smaller", 1)]
-        let projects = values.map { name, value in
-            var p = UsageProjectShare()
-            p.project = name
-            p.projectKey = name.map { "org/\($0)" }
-            p.amount.cost = value
-            p.byAgent[.codex] = p.amount
-            p.sessions = 1
-            return p
-        }
-        for size in [CGSize(width: 290, height: 80), CGSize(width: 380, height: 427)] {
-            let layout = ProjectGroup.layout(ProjectGroup.make(projects, metric: .cost), metric: .cost, size: size)
-            XCTAssertTrue(layout.allSatisfy { min($0.box.width, $0.box.height) - 2 >= 24 })
-            XCTAssertEqual(layout.map(\.group.key).count, 3)
-            let other = try XCTUnwrap(layout.first { $0.group.key == .other }?.group)
-            XCTAssertEqual(Set(other.otherProjects.map(\.name)), ["tiny", "smaller"])
-            XCTAssertEqual(Set(other.otherProjects.map(\.key)), ["org/tiny", "org/smaller"])
-            XCTAssertEqual(other.share.sessions, 2)
-            XCTAssertEqual(other.share.byAgent[.codex]?.cost, 3)
-            XCTAssertTrue(layout.contains { $0.group.key == .project("") })
-        }
+    func testSelectedDayUsesLocalBoundariesAndResetsSelectionOnProjectFilter() async throws {
+        let s = store()
+        let target = s.calendar.date(byAdding: .day, value: -8, to: now)!
+        s.showDay(target)
+        await s.waitForReport()
+        let start = s.calendar.startOfDay(for: target)
+        XCTAssertEqual(s.range, .day)
+        XCTAssertEqual(s.period.current.start, start)
+        XCTAssertEqual(s.period.current.end, s.calendar.date(byAdding: .day, value: 1, to: start))
+        XCTAssertEqual(s.report?.buckets.count, 1)
+        let missing = try XCTUnwrap(s.dashboard.projects.first { $0.projectKey == nil })
+        s.project = ProjectFilter(missing)
+        await s.waitForReport()
+        await s.waitForDetail()
+        XCTAssertFalse(s.sessionRows.isEmpty)
+        XCTAssertTrue(s.sessionRows.allSatisfy { $0.projectKey == nil })
+        XCTAssertEqual(s.detail?.summary.id, s.pageRows.first?.id)
+        s.page(-1)
+        await s.waitForReport()
+        XCTAssertEqual(s.period.current.start, s.calendar.date(byAdding: .day, value: 1, to: start))
+        let before = s.period
+        s.showDay(now.addingTimeInterval(86400))
+        XCTAssertEqual(s.period, before)
+    }
+
+    func testSessionPagesAndSelectionFollowOrderingAndIncludeUnpricedRecentActivity() async throws {
+        let s = store()
+        s.refresh(debounce: false)
+        await s.waitForReport()
+        await s.waitForDetail()
+        XCTAssertEqual(s.order, .recent)
+        XCTAssertEqual(s.sessionRows.count, s.report?.sessions.count)
+        XCTAssertEqual(s.sessionRows.map(\.end), s.sessionRows.map(\.end).sorted(by: >))
+        XCTAssertEqual(s.detail?.summary.id, s.sessionRows.first?.id)
+        XCTAssertEqual(s.pageRows.count, s.pageSize)
+        let earlier = try XCTUnwrap(s.sessionRows.last)
+        s.openSession(earlier.id)
+        await s.waitForDetail()
+        XCTAssertEqual(s.detail?.summary.id, earlier.id)
+        XCTAssertEqual(s.pageRows.last?.id, earlier.id)
+        let old = s.sessionPage
+        s.changeSessionPage(1)
+        XCTAssertEqual(s.sessionPage, old)
+        s.changeSessionPage(-1)
+        await s.waitForDetail()
+        XCTAssertEqual(s.detail?.summary.id, s.pageRows.first?.id)
+        s.sortSessions(.context)
+        await s.waitForDetail()
+        XCTAssertEqual(s.sessionPage, 0)
+        XCTAssertEqual(s.detail?.summary.id, s.pageRows.first?.id)
+        XCTAssertTrue(s.sessionRows.allSatisfy { $0.amount.cost > 0 })
+    }
+
+    func testLatestRequestInIntervalTakesPrecedenceOverSessionEnd() {
+        var a = UsageSessionSummary()
+        a.id = "cross-day"
+        a.end = now
+        a.latestRequest = now.addingTimeInterval(-10)
+        var b = a
+        b.id = "recent"
+        b.end = now.addingTimeInterval(-2)
+        b.latestRequest = b.end
+        XCTAssertEqual(store().ranked([a, b]).map(\.id), ["recent", "cross-day"])
     }
 
     func testFilteredAgentAndModelRingsHaveTheSameDenominator() async throws {
@@ -315,13 +339,12 @@ final class UsageAnalysisTests: XCTestCase {
         return store
     }
 
-    func testSameNamedProjectTilesFilterTheirOwnRemote() async throws {
+    func testSameNamedProjectMenuItemsFilterTheirOwnRemote() async throws {
         let store = try await sameNamedRepositoryStore()
-        let groups = ProjectGroup.make(store.dashboard.projects, metric: .tokens)
         for owner in ["older", "recent"] {
             let key = "example.test/\(owner)/api"
-            let tile = try XCTUnwrap(groups.first { $0.key == .project(key) })
-            store.toggleProject(ProjectFilter(tile.share))
+            let item = try XCTUnwrap(store.dashboard.projects.first { $0.projectKey == key })
+            store.project = ProjectFilter(item)
             await store.waitForReport()
             XCTAssertEqual(store.report?.query.project, key)
             XCTAssertEqual(store.project?.name, "\(owner)/api")
@@ -346,23 +369,6 @@ final class UsageAnalysisTests: XCTestCase {
         await store.waitForReport()
         XCTAssertNil(store.project)
         XCTAssertEqual(store.report?.sessions.count, 2)
-    }
-
-    func testProjectHoverIgnoresLateExitAndKeepsUnassignedDistinct() {
-        var first = UsageSessionSummary()
-        first.id = "first"
-        first.project = "project"
-        first.projectKey = "org/project"
-        var second = UsageSessionSummary()
-        second.id = "second"
-        let hover = ProjectHover()
-        hover.track(first, inside: true)
-        XCTAssertEqual(hover.project, "org/project")
-        hover.track(second, inside: true)
-        hover.track(first, inside: false)
-        XCTAssertEqual(hover.project, "")
-        hover.track(second, inside: false)
-        XCTAssertNil(hover.project)
     }
 
     func testPagingAndDrillingRetainYearPage() async throws {
@@ -425,7 +431,7 @@ final class UsageAnalysisTests: XCTestCase {
         XCTAssertEqual(ranked.map(s.value), ranked.map(s.value).sorted(by: >))
         s.toggleCause(.longContext)
         XCTAssertNil(s.cause)
-        s.order = .duration
+        s.sortSessions(.duration)
         let rows = s.ranked(report.sessions)
         let first = try XCTUnwrap(rows.first)
         s.openSession(first.id)
@@ -453,6 +459,7 @@ final class UsageAnalysisTests: XCTestCase {
         }
         XCTAssertTrue(r.sessions.contains { $0.kind == .script })
         XCTAssertTrue(r.sessions.contains { $0.kind == .subagent })
+        s.sortSessions(.value)
         let first = try XCTUnwrap(s.ranked(r.sessions).first)
         s.openSession(first.id)
         await s.waitForDetail()
@@ -476,7 +483,7 @@ final class UsageAnalysisTests: XCTestCase {
         continuous.end = now.addingTimeInterval(3_600)
         continuous.activeDuration = 3_600
         let s = store()
-        s.order = .duration
+        s.sortSessions(.duration)
         XCTAssertEqual(s.ranked([intermittent, continuous]).map(\.id), ["continuous", "intermittent"])
         XCTAssertEqual(AnalysisFormat.sessionDuration(intermittent, locale: .simplifiedChinese), "9 分钟（跨 2 天）")
         XCTAssertEqual(AnalysisFormat.sessionDuration(intermittent, locale: .english), "9 min (spanning 2 days)")

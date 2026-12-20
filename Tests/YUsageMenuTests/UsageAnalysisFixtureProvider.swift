@@ -252,6 +252,12 @@ actor UsageAnalysisFixtureProvider: UsageAnalysisProviding {
         guard let s = latest[id] else { return nil }
         var detail = UsageSessionDetail()
         detail.summary = s
+        if s.byCause.isEmpty { detail.unclassifiedTokens = s.amount.tokens }
+        else {
+            detail.tokenTypes.cacheRead.tokens = s.amount.tokens * 92 / 100
+            detail.tokenTypes.output.tokens = s.amount.tokens / 100
+            detail.tokenTypes.uncachedInput.tokens = s.amount.tokens - detail.tokenTypes.cacheRead.tokens - detail.tokenTypes.output.tokens
+        }
         guard s.contextRequests > 0 else { return detail }
         for i in 0..<s.requests {
             let position = Double(i) / Double(s.requests - 1) * 47

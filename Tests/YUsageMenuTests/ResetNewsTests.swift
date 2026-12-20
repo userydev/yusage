@@ -243,7 +243,7 @@ final class ResetNewsPresentationTests: XCTestCase {
         XCTAssertEqual(AppLocale.english.text("周期重置提醒"), "Periodic reset alerts")
         XCTAssertEqual(AppLocale.english.text("公开重置消息通知"), "Public reset notifications")
         XCTAssertEqual(AppLocale.english.text("查看 %@ 消息", "Codex"), "View Codex messages")
-        XCTAssertNotEqual(AppLocale.english.text("Agent 与登录…"), "Agent 与登录…")
+        XCTAssertNotEqual(AppLocale.english.text("Agent 管理…"), "Agent 管理…")
     }
 
     func testOpeningOriginalAndLocalNoticesMarksOnlyTheClickedMessage() throws {
@@ -332,7 +332,7 @@ final class ResetNewsPresentationTests: XCTestCase {
     func testFeedsAndNotificationPermissionsAreIndependent() {
         var settings = UsageSettings()
         let notice = NewsFixture.items[0]
-        XCTAssertEqual(settings.publicSubscriptions, Set(Agent.allCases))
+        XCTAssertEqual(settings.publicSubscriptions, Set(Agent.supportedAgents))
         XCTAssertTrue(settings.allowsNotification(notice, authorization: .allowed))
         XCTAssertFalse(settings.allowsNotification(notice, authorization: .denied))
         XCTAssertFalse(settings.allowsNotification(notice, authorization: .undetermined))

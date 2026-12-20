@@ -194,7 +194,7 @@ extension UsageDashboard {
             title = locale.text("用时最长的会话：累计 %@", active)
             body = locale.text("「%@」从 %@ 开始，累计用了 %@（不算停下超过 30 分钟的时间），%lld 次请求，平均上下文 %@。换了任务就开新会话，上下文从头算。", sessionTitle(s), stamp(s.start), active, s.requests, sessionContext(s, s.averageContext))
             foot = estimate(s.amount); action = locale.text("打开这个会话 ›")
-            perform = { analysis.openSession(s.id); scroll(.row(s.id)) }; icon = "clock"; ink = .accentColor
+            perform = { analysis.openSession(s.id); scroll(splitSessions ? .sessions : .detail) }; icon = "clock"; ink = .accentColor
         case let .quotaTight(agent, period, n, hits, wait, spare, peak):
             let group = analysis.quotaSummaries.first { $0.agent == agent && $0.period == period }
             let unit = group.map(quotaUnit) ?? locale.text("个完整周期")

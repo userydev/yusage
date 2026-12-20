@@ -50,7 +50,7 @@ extension UsageDashboard {
         let slices = zip(UsageCause.allCases, totals).compactMap { c, v -> RingSlice? in
             guard v > 0 else { return nil }
             return RingSlice(id: c.rawValue, value: v, color: shade(c).opacity(selected == nil || selected == c ? 1 : 0.22),
-                             hint: causeName(c) + " · " + amount(v) + " · " + shares[c, default: "0%"], select: { analysis.toggleCause(c) })
+                             hint: causeName(c) + " · " + amount(v) + " · " + shares[c, default: "0%"], select: { analysis.toggleCause(c); scroll(.sessions) })
         }
         let size: CGFloat = 124
         let layout = columnWidth < 330 ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 12))
@@ -69,7 +69,7 @@ extension UsageDashboard {
                 .fixedSize().menuStyle(.borderlessButton).disabled(analysis.reportIsStale)
             }
             coverageNote(r)
-            if sum > 0 { note(locale.text("点一类筛选下面的会话")) }
+            if sum > 0 { note(locale.text("点选原因查看对应会话")) }
             if sum == 0 { note(locale.text(r.amount.value(metric) > 0 ? "没有可分类的用量。" : "没有用量。")) }
             else {
                 layout {
@@ -83,7 +83,7 @@ extension UsageDashboard {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(UsageCause.allCases, id: \.self) { c in
                             let v = r.causes[c]?.value(metric) ?? 0
-                            DashboardButton { analysis.toggleCause(c) } label: {
+                            DashboardButton { analysis.toggleCause(c); scroll(.sessions) } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 4) {
                                         swatch(shade(c))
@@ -239,7 +239,10 @@ extension UsageDashboard {
                             Path { path in
                                 for i in previous.indices where days.indices.contains(i) {
                                     let point = CGPoint(x: (CGFloat(i) + 0.5) * pitch, y: size.height * (1 - previous[i] / maxY))
-                                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                                    if days.count == 1 {
+                                        path.move(to: CGPoint(x: 0, y: point.y))
+                                        path.addLine(to: CGPoint(x: size.width, y: point.y))
+                                    } else if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
                                 }
                             }.stroke(Color.primary.opacity(0.64), style: .init(lineWidth: 1.2, dash: [3, 3]))
                             if let i = selectedIndex {

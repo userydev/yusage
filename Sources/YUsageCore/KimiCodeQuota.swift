@@ -1,0 +1,96 @@
+import Foundation
+
+enum KimiCodeQuota {
+    struct Credentials: Decodable {
+        let accessToken: String
+        let expiresAt: TimeInterval
+
+        enum CodingKeys: String, CodingKey {
+            case accessToken = "access_token"
+            case expiresAt = "expires_at"
+        }
+
+        func isCurrent(at date: Date) -> Bool {
+            !accessToken.isEmpty && !accessToken.contains(where: \.isWhitespace) && expiresAt > date.timeIntervalSince1970
+        }
+
+        var account: String { opaqueID(accessToken) }
+    }
+
+    static func read(_ data: Data, account: String, at date: Date) throws -> ProbeReport {
+        let usage = try JSONDecoder().decode(Usage.self, from: data)
+        var windows: [QuotaPeriod: QuotaWindow] = [:]
+        windows[.week] = usage.usage?.window(at: date)
+        for limit in usage.limits ?? [] {
+            guard let period = limit.window?.period, windows[period] == nil else { continue }
+            windows[period] = limit.detail?.window(at: date)
+        }
+        guard !windows.isEmpty else { return ProbeReport(issue: .noWindows, login: .authenticated) }
+        let group = QuotaGroup(id: "kimi-code", name: "订阅额度", windows: windows)
+        return ProbeReport(reading: QuotaReading(agent: .kimi, account: account, source: .kimiCode,
+                                                 capturedAt: date, groups: [group]), login: .authenticated)
+    }
+
+    private struct Usage: Decodable {
+        let usage: Counter?
+        let limits: [Limit]?
+    }
+
+    private struct Limit: Decodable {
+        let window: Interval?
+        let detail: Counter?
+    }
+
+    private struct Interval: Decodable {
+        let duration: Number?
+        let timeUnit: String?
+
+        var period: QuotaPeriod? {
+            guard let duration = duration?.value else { return nil }
+            let seconds: Double
+            switch (timeUnit ?? "").uppercased() {
+            case let unit where unit.contains("MINUTE"): seconds = duration * 60
+            case let unit where unit.contains("HOUR"): seconds = duration * 3_600
+            case let unit where unit.contains("DAY"): seconds = duration * 86_400
+            default: seconds = duration
+            }
+            switch seconds {
+            case 18_000: return .fiveHours
+            case 604_800: return .week
+            default: return nil
+            }
+        }
+    }
+
+    private struct Counter: Decodable {
+        let limit: Number?
+        let used: Number?
+        let remaining: Number?
+        let resetAt: String?
+        let resetTime: String?
+        let reset_at: String?
+        let reset_time: String?
+        let resetIn: Number?
+        let reset_in: Number?
+        let ttl: Number?
+
+        func window(at date: Date) -> QuotaWindow? {
+            guard let ceiling = limit?.value, ceiling > 0,
+                  let consumed = used?.value ?? remaining?.value.map({ ceiling - $0 }) else { return nil }
+            let absolute = [resetAt, resetTime, reset_at, reset_time].lazy.compactMap(isoDate).first
+            let delay = resetIn?.value ?? reset_in?.value ?? ttl?.value
+            let relative = delay.flatMap { $0 > 0 ? date.addingTimeInterval($0) : nil }
+            return QuotaWindow(used: consumed / ceiling * 100, resetAt: absolute ?? relative)
+        }
+    }
+
+    private struct Number: Decodable {
+        let value: Double?
+
+        init(from decoder: Decoder) throws {
+            let input = try decoder.singleValueContainer()
+            let parsed = (try? input.decode(Double.self)) ?? (try? input.decode(String.self)).flatMap(Double.init)
+            value = parsed.flatMap { $0.isFinite ? $0 : nil }
+        }
+    }
+}
