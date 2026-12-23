@@ -74,12 +74,8 @@ enum ClaudeDesktopCache {
             guard let part = parts.dropFirst(status + 1).first(where: { $0.starts(with: name.utf8) }) else { return nil }
             return String(decoding: part.dropFirst(name.utf8.count), as: UTF8.self).trimmingCharacters(in: .whitespaces)
         }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
         guard header("content-type:")?.hasPrefix("application/json") == true,
-              let text = header("date:"), let date = formatter.date(from: text),
+              let text = header("date:"), text.hasSuffix(" GMT"), let date = httpDate(text),
               date <= now.addingTimeInterval(120), now.timeIntervalSince(date) < 8 * 86_400 else { return nil }
         switch header("content-encoding:") {
         case "zstd":
@@ -101,32 +97,19 @@ enum ClaudeDesktopCache {
 
 private struct DesktopUsage: Decodable {
     struct Window: Decodable {
-        let utilization: Double?
-        let utilization_precise: Double?
-        let resets_at: String?
-        enum CodingKeys: CodingKey { case utilization, utilization_precise, resets_at }
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            utilization = try? c.decode(Double.self, forKey: .utilization)
-            utilization_precise = try? c.decode(Double.self, forKey: .utilization_precise)
-            resets_at = try? c.decode(String.self, forKey: .resets_at)
-        }
+        @OptionalDetail var utilization: Double?
+        @OptionalDetail var utilization_precise: Double?
+        @OptionalDetail var resets_at: String?
         func window(at date: Date, start: Date? = nil) -> QuotaWindow? {
-            guard let used = percent(utilization_precise) ?? utilization, (0...100).contains(used) else { return nil }
+            guard let used = percent(utilization_precise) ?? percent(utilization) else { return nil }
             let end = isoDate(resets_at).flatMap { $0 > date ? $0 : nil }
             return QuotaWindow(used: used, resetAt: end, startAt: start.flatMap { $0 <= date ? $0 : nil })
         }
     }
     struct Breakdown: Decodable {
         struct Row: Decodable { let key: String; let percent: Double }
-        let window_started_at: String?
-        let rows: [Row]?
-        enum CodingKeys: CodingKey { case window_started_at, rows }
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            window_started_at = try? c.decode(String.self, forKey: .window_started_at)
-            rows = try? c.decode([Row].self, forKey: .rows)
-        }
+        @OptionalDetail var window_started_at: String?
+        @OptionalDetail var rows: [Row]?
     }
     struct Limit: Decodable {
         struct Scope: Decodable {
@@ -149,28 +132,14 @@ private struct DesktopUsage: Decodable {
         let decimal_places: Int?
         let spend_limit_reached: Bool?
     }
-    let limits: [Limit]?
-    let weekly_scoped_shares: [Share]?
-    let pace: Pace?
-    let extra_usage: Extra?
-    let five_hour: Window?
-    let seven_day: Window?
-    let seven_day_breakdown: Breakdown?
-    let cedar_ember: Inventory?
-
-    // A card schema change must not discard the independently useful quota windows.
-    enum CodingKeys: CodingKey { case five_hour, seven_day, seven_day_breakdown, cedar_ember, limits, weekly_scoped_shares, pace, extra_usage }
-    init(from decoder: Decoder) throws {
-        let fields = try decoder.container(keyedBy: CodingKeys.self)
-        five_hour = try? fields.decode(Window.self, forKey: .five_hour)
-        seven_day = try? fields.decode(Window.self, forKey: .seven_day)
-        seven_day_breakdown = try? fields.decode(Breakdown.self, forKey: .seven_day_breakdown)
-        limits = try? fields.decode([Limit].self, forKey: .limits)
-        weekly_scoped_shares = try? fields.decode([Share].self, forKey: .weekly_scoped_shares)
-        extra_usage = try? fields.decode(Extra.self, forKey: .extra_usage)
-        pace = try? fields.decode(Pace.self, forKey: .pace)
-        cedar_ember = try? fields.decode(Inventory.self, forKey: .cedar_ember)
-    }
+    @OptionalDetail var limits: [Limit]?
+    @OptionalDetail var weekly_scoped_shares: [Share]?
+    @OptionalDetail var pace: Pace?
+    @OptionalDetail var extra_usage: Extra?
+    @OptionalDetail var five_hour: Window?
+    @OptionalDetail var seven_day: Window?
+    @OptionalDetail var seven_day_breakdown: Breakdown?
+    @OptionalDetail var cedar_ember: Inventory?
 
     func reading(account: String, at date: Date) -> QuotaReading? {
         var windows: [QuotaPeriod: QuotaWindow] = [:]

@@ -6,44 +6,28 @@ public enum Agent: String, CaseIterable, Codable, Identifiable, Sendable {
 
     public var id: Self { self }
 
-    public var name: String {
+    private var client: (name: String, bundle: String?) {
         switch self {
-        case .codex: "Codex"
-        case .claude: "Claude Code"
-        case .gemini: "Gemini"
-        case .antigravity: "Antigravity"
-        case .cursor: "Cursor"
-        case .grok: "Grok Build"
-        case .opencode: "OpenCode"
-        case .kimi: "Kimi Code"
-        case .copilot: "GitHub Copilot"
-        case .deepseek: "DeepSeek TUI"
+        case .codex: ("Codex", "com.openai.codex")
+        case .claude: ("Claude Code", "com.anthropic.claudefordesktop")
+        case .gemini: ("Gemini", "com.google.GeminiMacOS")
+        case .antigravity: ("Antigravity", "com.google.antigravity")
+        case .cursor: ("Cursor", "com.todesktop.230313mzl4w4u92")
+        case .grok: ("Grok Build", "com.anysphere.sand")
+        case .copilot: ("GitHub Copilot", "com.github.githubapp")
+        case .opencode: ("OpenCode", nil)
+        case .kimi: ("Kimi Code", nil)
+        case .deepseek: ("DeepSeek TUI", nil)
         }
     }
 
-    public var desktopBundleIdentifier: String? {
-        switch self {
-        case .codex: "com.openai.codex"
-        case .claude: "com.anthropic.claudefordesktop"
-        case .gemini: "com.google.GeminiMacOS"
-        case .antigravity: "com.google.antigravity"
-        case .cursor: "com.todesktop.230313mzl4w4u92"
-        case .grok: "com.anysphere.sand"
-        case .copilot: "com.github.githubapp"
-        case .opencode, .kimi, .deepseek: nil
-        }
-    }
-
+    public var name: String { client.name }
+    public var desktopBundleIdentifier: String? { client.bundle }
     public var quotaOwner: Agent { self == .cursor ? .grok : self }
     public static let supportedAgents = allCases.filter { $0 != .deepseek }
     public static let displayedAgents = supportedAgents.filter { $0.quotaOwner == $0 }
 
-    public var monitorsQuota: Bool {
-        switch self {
-        case .codex, .claude, .gemini, .antigravity, .cursor, .grok, .kimi, .copilot: true
-        case .opencode, .deepseek: false
-        }
-    }
+    public var monitorsQuota: Bool { self != .opencode && self != .deepseek }
 
     public func periods(in group: QuotaGroup?) -> [QuotaPeriod] {
         switch self {
@@ -61,39 +45,19 @@ public enum QuotaPeriod: String, CaseIterable, Codable, Identifiable, Sendable {
     case fiveHours, week, month
 
     public var id: Self { self }
-    public var name: String {
+    private var scale: (name: String, minutes: Int, bucket: Int, caption: String) {
         switch self {
-        case .fiveHours: "5 小时额度"
-        case .week: "周额度"
-        case .month: "月额度"
+        case .fiveHours: ("5 小时额度", 300, 5, "5 分/格")
+        case .week: ("周额度", 10_080, 180, "3 时/格")
+        case .month: ("月额度", 43_200, 720, "12 时/格")
         }
     }
 
-    public var windowMinutes: Int {
-        switch self {
-        case .fiveHours: 300
-        case .week: 10_080
-        case .month: 43_200
-        }
-    }
-
-    public var bucketMinutes: Int {
-        switch self {
-        case .fiveHours: 5
-        case .week: 180
-        case .month: 720
-        }
-    }
-
+    public var name: String { scale.name }
+    public var windowMinutes: Int { scale.minutes }
+    public var bucketMinutes: Int { scale.bucket }
+    public var bucketCaption: String { scale.caption }
     public var columns: Int { windowMinutes / bucketMinutes / Self.rows }
-    public var bucketCaption: String {
-        switch self {
-        case .fiveHours: "5 分/格"
-        case .week: "3 时/格"
-        case .month: "12 时/格"
-        }
-    }
-
     public static let rows = 4
 }
 

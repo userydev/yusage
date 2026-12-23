@@ -153,13 +153,6 @@ private final class GeminiResetRSS: NSObject, XMLParserDelegate {
     private var item: [String: String] = [:]
     private var leads: [PublicCreditLead] = []
     private var foundChannel = false
-    private let dates: DateFormatter = {
-        let date = DateFormatter()
-        date.locale = Locale(identifier: "en_US_POSIX")
-        date.timeZone = TimeZone(secondsFromGMT: 0)
-        date.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        return date
-    }()
 
     static func decode(_ data: Data) throws -> [PublicCreditLead] {
         let parser = XMLParser(data: data)
@@ -192,7 +185,7 @@ private final class GeminiResetRSS: NSObject, XMLParserDelegate {
 
     private func lead() -> PublicCreditLead? {
         guard ["Confirmed reset", "Reset promised"].contains(item["category"]),
-              let date = item["pubDate"].flatMap(dates.date(from:)), let description = item["description"],
+              let date = item["pubDate"].flatMap(httpDate), let description = item["description"],
               let end = description.range(of: "” — @", options: .backwards),
               let start = description[..<end.lowerBound].range(of: "“", options: .backwards) else { return nil }
         let attribution = description[end.upperBound...].split(whereSeparator: \.isWhitespace)

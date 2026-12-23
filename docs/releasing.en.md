@@ -21,6 +21,8 @@ The default build produces an ad-hoc signed universal app in a DMG, a Chrome ZIP
 
 **Developer ID distribution** — If a Developer ID Application identity and a notarytool Keychain profile are available, set both `YUSAGE_DEVELOPER_ID` (full certificate name) and `YUSAGE_NOTARY_PROFILE` (profile name) before packaging. The script enables the hardened runtime, signs the app and DMG, submits the image for notarization and staples the ticket. Failures stop packaging. Keep credentials out of the repository. [Apple’s notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
 
+**Debug symbols** — Packaging strips local symbols from the executable inside the app before signing. SwiftPM keeps the original binary and `YUsage.dSYM` in the build directory. Before release, use `xcrun dwarfdump --uuid` to match the executable and dSYM for each architecture. Archive the matching dSYM by version for crash reports.
+
 ## Release checklist
 
 - [ ] Test a fresh browser download with normal download attributes. Check system prompts and first launch. Record actual coverage on Apple silicon, Intel and the oldest supported macOS.

@@ -28,13 +28,16 @@ enum MessageSourceOutage: Equatable {
 struct MenuNews {
     let alerts: [UsageNotice]
     func mark(for agent: Agent) -> NewsMark? {
-        let items = alerts.filter { $0.agent.quotaOwner == agent.quotaOwner }
-        if items.contains(where: { $0.category == .quotaReset }) { return .horn }
-        return items.isEmpty ? nil : .ticket
+        var mark: NewsMark?
+        for alert in alerts where alert.agent.quotaOwner == agent.quotaOwner {
+            if alert.category == .quotaReset { return .horn }
+            mark = .ticket
+        }
+        return mark
     }
 
     func hiddenArrival(visible: [Agent]) -> Date? {
-        alerts.filter { !visible.contains($0.agent.quotaOwner) }.map(\.observedAt).max()
+        alerts.lazy.filter { !visible.contains($0.agent.quotaOwner) }.map(\.observedAt).max()
     }
 
     static func tooltip(_ unread: [UsageNotice], locale: AppLocale) -> String? {
@@ -47,21 +50,25 @@ struct MenuNews {
 final class MenuNewsSnapshot {
     let news: MenuNews
     let tooltip: String?
+    let unreadCount: Int
     private let minute: Int
     private let locale: AppLocale
-    private let nextEffective: Date?
+    let nextUpdate: Date
 
     init(ledger: CreditLedger, now: Date, locale: AppLocale) {
-        let unread = ledger.messages(at: now).filter { ledger.isUnread($0.id) }
+        let unread = ledger.unread.isEmpty ? [] : ledger.messages(at: now).filter { ledger.isUnread($0.id) }
+        unreadCount = unread.count
         news = MenuNews(alerts: unread.filter { $0.isInAlertWindow(at: now) })
         tooltip = MenuNews.tooltip(unread, locale: locale)
         minute = Int(now.timeIntervalSince1970 / 60)
         self.locale = locale
-        nextEffective = news.alerts.filter(\.isPreview).compactMap(\.effectiveAt).min()
+        let boundary = Date(timeIntervalSince1970: Double(minute + 1) * 60)
+        nextUpdate = news.alerts.lazy.filter(\.isPreview).compactMap(\.effectiveAt)
+            .filter { $0 > now }.min().map { min($0, boundary) } ?? boundary
     }
 
     func isCurrent(at date: Date, locale: AppLocale) -> Bool {
-        self.locale == locale && Int(date.timeIntervalSince1970 / 60) == minute && nextEffective.map { date < $0 } != false
+        self.locale == locale && Int(date.timeIntervalSince1970 / 60) == minute && date < nextUpdate
     }
 }
 

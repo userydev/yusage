@@ -9,7 +9,7 @@ The optional extension reads Gemini quotas, Google AI credits, Flow credits and 
 ## Install or update
 
 1. Install the Mac app at `/Applications/YUsage.app`. Use **Chrome 120 or later**. Sign in to Google in **one** Chrome profile. The extension uses the default account. Multiple profiles write to the same local files.
-2. Download `YUsage-Chrome-v1.1.2.zip` from the [v0.1.6 release](https://github.com/userydev/yusage/releases/tag/v0.1.6) and unzip it. In Terminal, change to the folder containing `scripts` and `ChromeExtension`. Run the command below.
+2. Download `YUsage-Chrome-v1.1.2.zip` from the [v0.1.7 release](https://github.com/userydev/yusage/releases/tag/v0.1.7) and unzip it. In Terminal, change to the folder containing `scripts` and `ChromeExtension`. Run the command below.
 3. Open `chrome://extensions/`. Enable **Developer mode**, click **Load unpacked** and select the folder printed by the installer. In the file dialog, press **⌘⇧G** to paste the path. Keep using that folder after deleting the download.
 4. Open YUsage in Chrome and choose **Refresh all**. Confirm that the popup shows a recent time. In the Mac app, open **Quota Overview → Gemini → Read locally** to check the saved snapshot.
 

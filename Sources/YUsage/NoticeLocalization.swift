@@ -1,4 +1,5 @@
 import Foundation
+import os
 import YUsageCore
 
 extension UsageNotice {
@@ -107,59 +108,52 @@ struct ResetStamp {
 extension AppLocale {
     static let pacificZone = TimeZone(identifier: "America/Los_Angeles")!
 
+    private static let formats = OSAllocatedUnfairLock(initialState: [String: DateFormatter]())
+
+    private func stamp(_ date: Date, zone: TimeZone, format: String, localized: Bool = false) -> String {
+        let key = "\(foundation.identifier)|\(zone.identifier)|\(localized)|\(format)"
+        let formatter = Self.formats.withLock { cache in
+            if let saved = cache[key] { return saved }
+            let f = DateFormatter()
+            f.locale = foundation
+            f.timeZone = zone
+            if localized { f.setLocalizedDateFormatFromTemplate(format) } else { f.dateFormat = format }
+            if cache.count >= 24 { cache.removeAll() }
+            cache[key] = f
+            return f
+        }
+        return formatter.string(from: date)
+    }
+
+    private func dayName(_ date: Date, now: Date, zone: TimeZone) -> String? {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        return [-1: "昨天", 0: "今天", 1: "明天"][cal.dateComponents([.day], from: cal.startOfDay(for: now),
+                                                            to: cal.startOfDay(for: date)).day ?? 2]
+    }
+
     func resetStamp(_ date: Date, now: Date, style: ResetStampStyle, approximate: Bool = false,
                     systemZone: TimeZone = .current) -> ResetStamp {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = systemZone
-        let formatter = DateFormatter()
-        formatter.locale = foundation
-        formatter.calendar = calendar
-        formatter.timeZone = systemZone
         let clock = self == .english ? "h:mm a" : "HH:mm"
-        formatter.dateFormat = clock
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day
-        let local: String
-        if let days, (-1...1).contains(days) {
-            let key = days == 0 ? "今天 %@" : (days == 1 ? "明天 %@" : "昨天 %@")
-            local = text(key, formatter.string(from: date))
-        } else {
-            formatter.dateFormat = self == .english ? "MMM d, " + clock : "M月d日 " + clock
-            local = formatter.string(from: date)
+        let prefix = self == .english ? "MMM d, " : "M月d日 "
+        let local = dayName(date, now: now, zone: systemZone).map {
+            text($0 + " %@", stamp(date, zone: systemZone, format: clock))
+        } ?? stamp(date, zone: systemZone, format: prefix + clock)
+        var result = ResetStamp(local: approximate ? text(self == .english ? "约 %@" : "约%@", local) : local)
+        if systemZone.secondsFromGMT(for: date) != Self.pacificZone.secondsFromGMT(for: date) {
+            let day = self == .simplifiedChinese && style == .compact ? "M/d " : prefix
+            result.pacific = text(style == .full ? "（太平洋时间 %@）" : " · 太平洋 %@",
+                                  stamp(date, zone: Self.pacificZone, format: day + clock))
         }
-        var stamp = ResetStamp(local: approximate ? text(self == .english ? "约 %@" : "约%@", local) : local)
-        guard systemZone.secondsFromGMT(for: date) != Self.pacificZone.secondsFromGMT(for: date) else { return stamp }
-        formatter.timeZone = Self.pacificZone
-        let day = self == .english ? "MMM d, " : (style == .full ? "M月d日 " : "M/d ")
-        formatter.dateFormat = day + clock
-        stamp.pacific = text(style == .full ? "（太平洋时间 %@）" : " · 太平洋 %@", formatter.string(from: date))
-        return stamp
+        return result
     }
 
     func newsStamp(_ date: Date, now: Date, zone: TimeZone = NSTimeZone.default, relative: Bool = true, approximate: Bool = false) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day
-        let formatter = DateFormatter()
-        formatter.locale = foundation
-        formatter.timeZone = zone
-        if approximate && self == .english {
-            let day: String
-            if let days, (-1...1).contains(days) {
-                day = text(days == 0 ? "今天" : (days == 1 ? "明天" : "昨天"))
-            } else {
-                formatter.setLocalizedDateFormatFromTemplate("MMMd")
-                day = formatter.string(from: date)
-            }
-            formatter.setLocalizedDateFormatFromTemplate("jmm")
-            return text("%@约 %@", day, formatter.string(from: date))
-        }
-        if relative, let days, (-1...1).contains(days) {
-            formatter.setLocalizedDateFormatFromTemplate("jmm")
-            let key = days == 0 ? "今天 %@" : (days == 1 ? "明天 %@" : "昨天 %@")
-            return text(key, formatter.string(from: date))
-        }
-        formatter.setLocalizedDateFormatFromTemplate("MMMdjmm")
-        return formatter.string(from: date)
+        func formatted(_ template: String) -> String { stamp(date, zone: zone, format: template, localized: true) }
+        let day = dayName(date, now: now, zone: zone)
+        if approximate && self == .english { return text("%@约 %@", day.map { text($0) } ?? formatted("MMMd"), formatted("jmm")) }
+        if relative, let day { return text(day + " %@", formatted("jmm")) }
+        return formatted("MMMdjmm")
     }
 }
 

@@ -73,17 +73,17 @@ public struct CreditReading: Codable, Sendable {
 
     public func availableCount(at now: Date) -> Int? {
         guard case let .inventory(count, grants) = value else { return nil }
-        let elapsed = grants?.filter { $0.expiresAt.map { $0 <= now } ?? false }.count ?? 0
+        let elapsed = grants?.lazy.filter { $0.expiresAt.map { $0 <= now } ?? false }.count ?? 0
         return max(0, count - elapsed)
     }
 
     public func nextExpiry(at now: Date) -> Date? {
-        calendarExpirations.filter { !$0.scheduled && $0.time > now }.map(\.time).min()
+        calendarExpirations.lazy.filter { !$0.scheduled && $0.time > now }.map(\.time).min()
     }
 
     public var earliestExpiry: Date? {
         guard case let .inventory(_, grants) = value else { return nil }
-        return grants?.compactMap(\.expiresAt).min() ?? inventoryExpirations?.map(\.expiresAt).min() ?? inventoryExpiry
+        return grants?.lazy.compactMap(\.expiresAt).min() ?? inventoryExpirations?.lazy.map(\.expiresAt).min() ?? inventoryExpiry
     }
 
     fileprivate var calendarExpirations: [CalendarCreditExpiration] {
@@ -433,8 +433,8 @@ public struct CreditLedger: Codable, Sendable {
     }
 
     private func matchingNotices(for lead: PublicCreditLead, originals: [PublicCreditLead]) -> [UsageNotice] {
-        let rows = activity.filter { $0.agent == lead.agent && $0.kind == .announcement }
-        let exact = rows.filter { row in
+        let rows = activity.lazy.filter { $0.agent == lead.agent && $0.kind == .announcement }
+        let exact: [UsageNotice] = rows.filter { row in
             if let post = row.publication { return post.samePost(as: lead) }
             guard lead.followUp != true, row.id.hasPrefix("public-codex-"), let url = row.sourceURL else { return false }
             return lead.urls.contains(url) || row.id == lead.oldNoticeID
@@ -444,7 +444,7 @@ public struct CreditLedger: Codable, Sendable {
             return knownIDs.count <= 1 ? exact : exact.filter { $0.sourceURL == lead.sourceURL }
         }
         guard lead.source != .curated else { return [] }
-        let possible = rows.filter { row in
+        let possible: [UsageNotice] = rows.filter { row in
             if let post = row.publication {
                 guard !lead.conflictsWithOriginal(of: post), lead.resemblesMirror(of: post) else { return false }
                 let mirror = lead.isOriginalLink ? post : lead
@@ -545,17 +545,21 @@ public struct CreditLedger: Codable, Sendable {
 
     public func messages(at now: Date, unreadOnly: Bool = false, agent: Agent? = nil) -> [UsageNotice] {
         let cutoff = now.addingTimeInterval(-90 * 86_400)
-        let rows = activity.filter {
-            $0.category != nil && $0.messageDate(at: now) >= cutoff && (!unreadOnly || isUnread($0.id))
-                && (agent == nil || $0.agent.quotaOwner == agent?.quotaOwner)
+        guard !unreadOnly || !unread.isEmpty else { return [] }
+        // Sort small keys instead of moving full posts, translations and delivery details.
+        let owner = agent?.quotaOwner
+        let rows = activity.indices.compactMap { i -> (index: Int, upcoming: Bool, date: Date)? in
+            let item = activity[i]
+            guard item.category != nil, !unreadOnly || isUnread(item.id),
+                  owner == nil || item.agent.quotaOwner == owner else { return nil }
+            let date = item.messageDate(at: now)
+            return date >= cutoff ? (i, item.schedule(at: now) == .upcoming, date) : nil
         }
-        return Array(rows.sorted {
-            let a = $0.schedule(at: now) == .upcoming, b = $1.schedule(at: now) == .upcoming
-            if a != b { return a }
-            let lhs = $0.messageDate(at: now), rhs = $1.messageDate(at: now)
-            if lhs == rhs { return $0.id < $1.id }
-            return a ? lhs < rhs : lhs > rhs
-        }.prefix(200))
+        return rows.sorted { a, b in
+            if a.upcoming != b.upcoming { return a.upcoming }
+            if a.date == b.date { return activity[a.index].id < activity[b.index].id }
+            return a.upcoming ? a.date < b.date : a.date > b.date
+        }.prefix(200).map { activity[$0.index] }
     }
 
     public func alerting(at now: Date) -> [UsageNotice] {

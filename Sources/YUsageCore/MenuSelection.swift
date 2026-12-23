@@ -25,7 +25,7 @@ public struct MenuSelection {
     ]
     private var frontmost: Frontmost?
     private var cycleIndex = 0
-    private var rotationAt: Date?
+    public private(set) var rotationAt: Date?
 
     public init() {}
 
@@ -77,9 +77,11 @@ public struct MenuSelection {
         let quotas = Self.quotaAgents(eligible)
         if mode != .followApps, let foregroundAgent, quotas.contains(foregroundAgent) { return [foregroundAgent] }
         guard let first = quotas.first else { return [] }
-        let favorites = Self.quotaAgents(pinned).filter(quotas.contains)
+        var favorites: [Agent] { Self.quotaAgents(pinned).filter(quotas.contains) }
         switch mode {
-        case .pinned: return favorites.isEmpty ? [first] : favorites
+        case .pinned:
+            let selected = favorites
+            return selected.isEmpty ? [first] : selected
         case .rotate: return [quotas[cycleIndex % quotas.count]]
         case .events:
             let eventQuota = pendingEvent?.quotaOwner

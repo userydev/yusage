@@ -25,7 +25,7 @@ enum LocalCommand {
         }
     }
 
-    static func locate(_ name: String, extra: [URL] = []) -> URL? {
+    private static let searchPaths: [URL] = {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let usual = [
             home.appending(path: ".local/bin").path,
@@ -33,10 +33,15 @@ enum LocalCommand {
             "/opt/homebrew/bin", "/usr/local/bin"
         ]
         let path = ProcessInfo.processInfo.environment["PATH"]?.split(separator: ":").map(String.init) ?? []
-        let candidates = (usual + path.filter { $0.hasPrefix("/") }).map {
-            URL(fileURLWithPath: $0, isDirectory: true).appending(path: name)
+        return (usual + path.filter { $0.hasPrefix("/") }).map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }()
+
+    static func locate(_ name: String, extra: [URL] = []) -> URL? {
+        for directory in searchPaths {
+            let tool = directory.appending(path: name)
+            if FileManager.default.isExecutableFile(atPath: tool.path) { return tool }
         }
-        return (candidates + extra).first { FileManager.default.isExecutableFile(atPath: $0.path) }
+        return extra.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
     static func run(

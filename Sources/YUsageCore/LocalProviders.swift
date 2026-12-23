@@ -13,16 +13,37 @@ public actor LocalProviders {
     }
 
     public func read(_ agent: Agent) async -> ProbeReport {
-        switch agent {
-        case .codex: await codex()
-        case .claude: ClaudeLocalQuota.read(files: files, home: home, at: .now)
-        case .antigravity: await antigravity()
-        case .cursor, .grok: await grok()
-        case .opencode: openCode()
-        case .kimi: await kimi()
-        case .copilot: await copilot()
-        case .gemini: ProbeReport(issue: .noLocalSnapshot)
-        case .deepseek: ProbeReport(issue: .unsupportedClient)
+        var login: LoginEvidence?
+        do {
+            func executable() throws -> URL {
+                guard let url = Self.executable(for: agent) else { throw ProbeIssue.missingClient }
+                return url
+            }
+            switch agent {
+            case .claude: return ClaudeLocalQuota.read(files: files, home: home, at: .now)
+            case .opencode: return openCode()
+            case .kimi: return await kimi()
+            case .gemini: return ProbeReport(issue: .noLocalSnapshot)
+            case .deepseek: return ProbeReport(issue: .unsupportedClient)
+            case .antigravity:
+                let data = try await agy(QuotaQuery.agyQuota)
+                return try ProviderDecoders.antigravity(data, at: .now)
+            case .codex:
+                let data = try await LocalCommand.run(executable(), QuotaQuery.codex, mode: .codexRateLimits)
+                return try ProviderDecoders.codex(data, at: .now)
+            case .copilot:
+                let data = try await LocalCommand.run(executable(), QuotaQuery.copilot, mode: .copilotQuota)
+                return try CopilotQuota.read(data, at: .now)
+            case .cursor, .grok:
+                let url = try executable()
+                guard let account = try await unifiedGrokAccount(url) else { throw ProbeIssue.unsupportedClient }
+                guard account.isAuthenticated else { throw ProbeIssue.signInRequired }
+                login = .authenticated
+                let usage = try await LocalCommand.run(url, QuotaQuery.grokUsage)
+                return try SubscriptionProvider.unifiedGrok(usage, account: account.account, at: .now)
+            }
+        } catch {
+            return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse, login: login)
         }
     }
 
@@ -34,14 +55,11 @@ public actor LocalProviders {
                 "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
             ].map { URL(fileURLWithPath: $0) }
             return LocalCommand.locate("codex", extra: bundlePaths)
-        case .claude: return LocalCommand.locate("claude")
+        case .claude, .opencode, .kimi, .copilot: return LocalCommand.locate(agent.rawValue)
         case .antigravity: return LocalCommand.locate("agy")
         case .cursor, .grok:
             let bundled = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".grok/bin/grok")
             return LocalCommand.locate("grok", extra: [bundled])
-        case .opencode: return LocalCommand.locate("opencode")
-        case .kimi: return LocalCommand.locate("kimi")
-        case .copilot: return LocalCommand.locate("copilot")
         case .gemini, .deepseek: return nil
         }
     }
@@ -49,34 +67,6 @@ public actor LocalProviders {
     public func readAntigravityCredits() async -> CreditReading? {
         guard let output = try? await agy("/credits") else { return nil }
         return try? ProviderDecoders.antigravityCredits(output, at: .now)
-    }
-
-    private func codex() async -> ProbeReport {
-        guard let url = Self.executable(for: .codex) else { return ProbeReport(issue: .missingClient) }
-        do {
-            let data = try await LocalCommand.run(url, QuotaQuery.codex, mode: .codexRateLimits)
-            return try ProviderDecoders.codex(data, at: .now)
-        } catch {
-            return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse)
-        }
-    }
-
-    private func grok() async -> ProbeReport {
-        guard let executable = Self.executable(for: .grok) else { return ProbeReport(issue: .missingClient) }
-        do {
-            guard let account = try await unifiedGrokAccount(executable) else {
-                return ProbeReport(issue: .unsupportedClient)
-            }
-            guard account.isAuthenticated else { return ProbeReport(issue: .signInRequired) }
-            do {
-                let usage = try await LocalCommand.run(executable, QuotaQuery.grokUsage)
-                return try SubscriptionProvider.unifiedGrok(usage, account: account.account, at: .now)
-            } catch {
-                return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse, login: .authenticated)
-            }
-        } catch {
-            return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse)
-        }
     }
 
     private func unifiedGrokAccount(_ executable: URL) async throws -> GrokCLIAccount? {
@@ -127,25 +117,6 @@ public actor LocalProviders {
             }
         } catch {
             return ProbeReport(issue: error is DecodingError ? .invalidResponse : .unavailable)
-        }
-    }
-
-    private func antigravity() async -> ProbeReport {
-        do {
-            let data = try await agy(QuotaQuery.agyQuota)
-            return try ProviderDecoders.antigravity(data, at: .now)
-        } catch {
-            return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse)
-        }
-    }
-
-    private func copilot() async -> ProbeReport {
-        guard let executable = Self.executable(for: .copilot) else { return ProbeReport(issue: .missingClient) }
-        do {
-            let data = try await LocalCommand.run(executable, QuotaQuery.copilot, mode: .copilotQuota)
-            return try CopilotQuota.read(data, at: .now)
-        } catch {
-            return ProbeReport(issue: (error as? ProbeIssue) ?? .invalidResponse)
         }
     }
 

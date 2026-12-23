@@ -45,7 +45,13 @@ trap 'exit 143' TERM
 
 bundle="$staging/YUsage.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-install -m 755 "$binary_dir/YUsage" "$bundle/Contents/MacOS/YUsage"
+executable="$bundle/Contents/MacOS/YUsage"
+install -m 755 "$binary_dir/YUsage" "$executable"
+# Keep SwiftPM's original binary and dSYM for symbolication. Only strip the copy we sign below.
+if /usr/bin/codesign -d "$executable" 2>/dev/null; then
+    /usr/bin/codesign --remove-signature "$executable"
+fi
+/usr/bin/strip -x "$executable"
 install -m 644 "$project_dir/scripts/Info.plist" "$bundle/Contents/Info.plist"
 cp -R "$binary_dir/YUsage_YUsage.bundle" "$bundle/Contents/Resources/"
 install -m 644 "$project_dir/LICENSE" "$bundle/Contents/Resources/LICENSE.txt"

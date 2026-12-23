@@ -2,7 +2,7 @@ import Foundation
 
 /// One finished (or current) quota cycle, recorded from quota readings while YUsage runs.
 public struct QuotaCycleRecord: Hashable, Codable, Sendable {
-    public var agent: Agent = .codex
+    public var agent: Agent
     public var period: QuotaPeriod = .week
     public var start: Date?
     /// Absent in older ledgers, which stored inferred and provider starts in the same field.
@@ -14,7 +14,10 @@ public struct QuotaCycleRecord: Hashable, Codable, Sendable {
     /// First reading at or above 99.5 %.
     public var reachedLimitAt: Date?
     public var current = false
-    public init() {}
+}
+
+extension QuotaCycleRecord {
+    public init() { self.init(agent: .codex) }
 }
 
 /// One agent's displayed quota, from a single independently resetting group.
@@ -35,16 +38,17 @@ public struct QuotaCycleSummary: Equatable, Sendable {
         return start
     }
     public var shown: ArraySlice<QuotaCycleRecord> { (completed + [ongoing].compactMap { $0 }).suffix(8) }
+    public var averageWait: TimeInterval? {
+        let waits = hits.compactMap { cycle in cycle.reachedLimitAt.map { cycle.end.timeIntervalSince($0) } }
+        return waits.isEmpty ? nil : waits.reduce(0, +) / Double(waits.count)
+    }
+
     public func usesCalendarUnit(at now: Date) -> Bool {
         guard period != .fiveHours, let last = recent.last, let start = last.start else { return false }
         guard now.timeIntervalSince(last.end) <= last.end.timeIntervalSince(start) + 3720 else { return false }
         return zip(recent, recent.dropFirst()).allSatisfy { a, b in
             b.start.map { abs($0.timeIntervalSince(a.end)) <= 120 } ?? false
         }
-    }
-    public var averageWait: TimeInterval? {
-        let waits = hits.compactMap { c in c.reachedLimitAt.map { c.end.timeIntervalSince($0) } }
-        return waits.isEmpty ? nil : waits.reduce(0, +) / Double(waits.count)
     }
 
     private static func hit(_ c: QuotaCycleRecord) -> Bool { c.reachedLimitAt != nil || c.peakUsedPercent >= 99.5 }

@@ -102,4 +102,4 @@ Use repeated `--alias` options for mirrors and `--note-zh` or `--note-en` for no
 
 ## Planned integration
 
-YNews provides a compatible `/api/v1/resets` endpoint. Validate the complete snapshot, aliases, retractions and retries before switching. Version 0.1.6 uses the GitHub endpoint above.
+YNews provides a compatible `/api/v1/resets` endpoint. Validate the complete snapshot, aliases, retractions and retries before switching. Version 0.1.7 uses the GitHub endpoint above.

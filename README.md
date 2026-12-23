@@ -4,9 +4,9 @@
 
 **在 Mac 菜单栏看各个 AI 编程工具还剩多少额度、什么时候重置。** 点开图标就能比较 Codex、Claude Code、Gemini 等工具的余量。只想知道重置卡有没有到账，也可以单独开启提醒。
 
-[下载 v0.1.6](https://github.com/userydev/yusage/releases/tag/v0.1.6) · [支持的客户端](#支持的客户端) · [安装与连接](#安装与连接) · [菜单栏样式](#菜单栏样式) · [重置消息数据源](#重置消息数据源)
+[下载 v0.1.7](https://github.com/userydev/yusage/releases/tag/v0.1.7) · [支持的客户端](#支持的客户端) · [安装与连接](#安装与连接) · [菜单栏样式](#菜单栏样式) · [重置消息数据源](#重置消息数据源)
 
-**macOS 14+ · Apple 芯片和 Intel**　当前版本使用临时签名，未经 Apple 公证。首次打开前请核对下载来源，参阅 [Apple 的安全提示](https://support.apple.com/zh-cn/102445)。
+**macOS 14+ · Apple 芯片和 Intel**　v0.1.7 仅有临时签名，未经 Apple 公证。首次打开可能被 macOS 拦截，请先看[证书与首次打开](#证书与首次打开)。
 
 <img src="docs/screenshots/menu-zh-Hans.png" width="381" alt="YUsage 弹窗中的重置预告、剩余额度、到点待确认、时间未知和上次读数">
 
@@ -27,22 +27,29 @@
 
 ## 安装与连接
 
-1. 下载 `YUsage-v0.1.6-macOS.dmg`。升级时先退出旧版，将 YUsage 拖入「应用程序」并替换原应用。无需删除旧数据。
+1. 下载 `YUsage-v0.1.7-macOS.dmg`。升级时先退出旧版，将 YUsage 拖入「应用程序」并替换原应用。无需删除旧数据。
 2. 在要监控的官方客户端登录，再打开 YUsage。它常驻屏幕顶部的菜单栏。点图标看余量，点弹窗底部的窗口按钮进入 **额度一览**。
 3. 在侧栏 **Agent 管理** 选择客户端，查看获取步骤并开启监控。点 **刷新额度** 可以单独检查。Gemini 的 **读取本地** 会重读快照，联网刷新请用扩展的 **刷新全部**。
 
-<details>
-<summary>核对下载文件，或从旧版本升级</summary>
+### 证书与首次打开
 
-把安装包和同一发布页的 `YUsage-v0.1.6-SHA256SUMS.txt` 放在同一目录，在该目录运行下面的命令。确认输出为 `OK`。下载了扩展时，可把命令中的 DMG 文件名换成 `YUsage-Chrome-v1.1.2.zip`。
+v0.1.7 使用临时签名（ad hoc），没有使用 [Developer ID Application 分发证书](https://developer.apple.com/help/account/certificates/certificates-overview/)签名，也没有经过 Apple 公证。Apple Development 证书用于开发调试，不能替代分发证书。首次打开时，macOS 可能提示无法验证开发者，或 Apple 无法检查此 App 是否包含恶意软件。
+
+请从[项目发布页](https://github.com/userydev/yusage/releases/tag/v0.1.7)下载 DMG 和 `YUsage-v0.1.7-SHA256SUMS.txt`，放在同一目录，在该目录运行以下命令。检查扩展时，将 DMG 文件名换成 `YUsage-Chrome-v1.1.2.zip`。
 
 ```sh
-grep 'YUsage-v0.1.6-macOS.dmg$' YUsage-v0.1.6-SHA256SUMS.txt | shasum -a 256 -c -
+grep 'YUsage-v0.1.7-macOS.dmg$' YUsage-v0.1.7-SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
-覆盖安装保留设置、额度历史、消息和原有用量索引。旧版静音公开消息的 Agent 升级后会继续静音个人到账，可在行菜单单独开启。安装过扩展 1.1.1 的用户按[扩展升级说明](docs/chrome.md)更新并重新加载。
+输出 `OK` 只说明文件与校验清单一致，无法验证发布者身份。**校验失败、来源不明，或系统提示文件已损坏、会损害电脑时，请停止安装。**
 
-</details>
+如果只遇到上面的开发者或公证提示，且你确认来源可信、文件未经改动，可在尝试打开后，按 [Apple 的说明](https://support.apple.com/zh-cn/102445)前往「系统设置 → 隐私与安全性」，仅对 YUsage 选择「仍要打开」。无需关闭系统安全保护。
+
+### 从旧版本升级
+
+覆盖安装保留设置、额度历史、消息和原有用量索引。从 v0.1.6 升级会保留公开消息和个人到账提醒各自的开关。从 v0.1.5 或更早版本升级时，已静音公开消息的 Agent 默认也会静音个人到账提醒，可在行菜单分别调整。
+
+Chrome 扩展仍为 1.1.2，已安装此版本无需操作。使用 1.1.1 时，请按[扩展升级说明](docs/chrome.md)更新并重新加载。
 
 ## 额度一览
 

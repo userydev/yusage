@@ -120,7 +120,7 @@ struct UsageSettings: Codable {
     var selectedLanguage: AppLanguage { language ?? .system }
 }
 
-struct LocalAgentClient {
+struct LocalAgentClient: Equatable {
     let app: URL?
     let cli: URL?
     var installed: Bool { app != nil || cli != nil }
@@ -232,20 +232,20 @@ final class UsageStore: ObservableObject {
     @Published private(set) var retryingPublicSources = false
     var openMessages: ((Agent?) -> Void)?
     @Published private(set) var diskIssue = false
-    @Published private(set) var lastNotice: UsageNotice?
+    @Published private(set) var lastReset: (agent: Agent, observedAt: Date)?
 
     let offline: Bool
     private let files: UsageFiles
     var claudeQuotaPaths: ClaudeQuotaPaths { ClaudeQuotaPaths(files: files) }
     private let providers: LocalProviders
     private let quotaProbe: @Sendable (Agent, Bool) async -> ProbeReport
-    private let publicCredits = PublicResetPolling()
+    private lazy var publicCredits = PublicResetPolling()
     private let notifications = SystemNotifications()
     private let permissionAccess: any NotificationPermissionAccess
     private var lastCreditPoll: Date?
     private var chromeUpdates: AnyCancellable?
-    private var polling: Task<Void, Never>?
-    private var creditPolling: Task<Void, Never>?
+    private var polling: [Task<Void, Never>] = []
+    private var quotaNeedsSave = false
     private var refreshPolicy = QuotaRefreshPolicy()
     private var quotaQueue = RefreshQueue()
     private var creditQueue = RefreshQueue()
@@ -294,7 +294,7 @@ final class UsageStore: ObservableObject {
     }
 
     func start() {
-        guard polling == nil else { return }
+        guard polling.isEmpty else { return }
         if !offline {
             chromeUpdates = DistributedNotificationCenter.default().publisher(for: ChromeBridge.notification)
                 .receive(on: DispatchQueue.main)
@@ -307,20 +307,24 @@ final class UsageStore: ObservableObject {
             self?.openNotice(id: id, agent: agent)
         }
         let permission = Task { await refreshNotificationAuthorization() }
-        polling = Task { [weak self] in
-            await permission.value
-            while !Task.isCancelled {
-                await self?.refresh()
-                do { try await Task.sleep(for: .seconds(QuotaRefreshPolicy.pollInterval)) } catch { break }
-            }
+        func poll(every seconds: TimeInterval, _ action: @escaping @MainActor (UsageStore) async -> Void) {
+            polling.append(Task { [weak self] in
+                await permission.value
+                while !Task.isCancelled {
+                    if let self { await action(self) } else { return }
+                    do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+                }
+            })
         }
-        creditPolling = Task { [weak self] in
-            await permission.value
-            while !Task.isCancelled {
-                await self?.refreshCreditSources()
-                do { try await Task.sleep(for: .seconds(300)) } catch { break }
-            }
-        }
+        poll(every: QuotaRefreshPolicy.pollInterval) { await $0.refresh() }
+        if !offline { poll(every: 300) { await $0.refreshCreditSources() } }
+    }
+
+    func stop() {
+        polling.forEach { $0.cancel() }
+        polling.removeAll()
+        chromeUpdates = nil
+        flushQuota()
     }
 
     func retryAt(_ agent: Agent, now: Date) -> Date? {
@@ -347,8 +351,8 @@ final class UsageStore: ObservableObject {
             refreshPolicy.shouldRead($0, reading: quota.readings[$0], activity: activity,
                                      manual: manual || forceCredits, now: .now)
         }
-        guard quotaQueue.begin(agents: Set(selected), forceCredits: forceCredits,
-                               manual: manual) else { return }
+        guard !selected.isEmpty || forceCredits,
+              quotaQueue.begin(agents: Set(selected), forceCredits: forceCredits, manual: manual) else { return }
         refreshing = true
         defer { refreshing = false }
         while let request = quotaQueue.active {
@@ -365,57 +369,67 @@ final class UsageStore: ObservableObject {
     }
 
     private func probeQuotas(_ selected: Set<Agent>) async {
+        defer { flushQuota() }
         await withTaskGroup(of: (Agent, ProbeReport?).self) { group in
-            for agent in selected {
-                group.addTask { (agent, await self.readQuota(agent)) }
-            }
+            for agent in selected { group.addTask { (agent, await self.readQuota(agent)) } }
             for await (agent, report) in group {
                 let manual = quotaQueue.active?.manualAgents.contains(agent) == true
                 quotaQueue.finishProbe(agent)
                 guard let report else { continue }
-                if agent == .gemini {
-                    let changed = acceptGoogleUsage(report)
-                    if manual, case .checking = manualChecks[agent] {
-                        manualChecks[agent] = .finished(at: .now, updated: changed, issue: report.issue)
-                    }
-                    continue
-                }
-                let previousQuota = quota.readings[agent]?.capturedAt
-                let previousCards = credit.readings[agent]?.capturedAt
-                defer {
-                    if manual, case .checking = manualChecks[agent] {
-                        let updated = quota.readings[agent]?.capturedAt != previousQuota ||
-                            credit.readings[agent]?.capturedAt != previousCards
-                        manualChecks[agent] = .finished(at: .now, updated: updated, issue: report.issue)
-                    }
-                }
-                refreshPolicy.record(agent, issue: report.issue, now: .now)
-                issues[agent] = report.issue
-                login[agent] = report.login
-                if let cards = report.credits {
-                    await recordCredit(cards)
-                } else if agent == .claude, credit.clearMissingClaudeInventory() {
-                    persist(credit, to: "credits.json")
-                }
-                var next = quota
-                let reconciled = agent == .claude && next.reconcileClaudeSnapshot(report.reading)
-                if agent == .claude, !reconciled, let previous = next.readings[agent], let snapshot = report.reading,
-                   previous.capturedAt >= snapshot.capturedAt { continue }
-                if reconciled || report.reading != nil || !report.historicalReadings.isEmpty {
-                    next.seed(report.historicalReadings, now: .now)
-                    let resets = report.reading.map { next.record($0, now: .now) } ?? []
-                    quota = next
-                    persist(quota, to: "quota.json")
-                    await publish(resets)
+                let updated = agent == .gemini ? acceptGoogleUsage(report) : await apply(report, for: agent)
+                if manual, case .checking = manualChecks[agent] {
+                    flushQuota()
+                    manualChecks[agent] = .finished(at: .now, updated: updated, issue: report.issue)
                 }
             }
         }
     }
 
+    private func apply(_ report: ProbeReport, for agent: Agent) async -> Bool {
+        let previousQuota = quota.readings[agent]?.capturedAt
+        let previousCards = credit.readings[agent]?.capturedAt
+        refreshPolicy.record(agent, issue: report.issue, now: .now)
+        if issues[agent] != report.issue { issues[agent] = report.issue }
+        if login[agent] != report.login { login[agent] = report.login }
+
+        // Inventory can change while the quota snapshot stays the same.
+        if let cards = report.credits {
+            await recordCredit(cards)
+        } else if agent == .claude, credit.readings[agent] != nil {
+            _ = credit.clearMissingClaudeInventory()
+            persist(credit, to: "credits.json")
+        }
+        let cardsChanged = credit.readings[agent]?.capturedAt != previousCards
+        var next = quota
+        let reconciled = agent == .claude && next.reconcileClaudeSnapshot(report.reading)
+        if !reconciled, let previousQuota, let reading = report.reading, previousQuota >= reading.capturedAt,
+           agent == .claude || report.historicalReadings.isEmpty { return cardsChanged }
+        guard reconciled || report.reading != nil || !report.historicalReadings.isEmpty else { return cardsChanged }
+        let now = Date.now
+        if !report.historicalReadings.isEmpty { next.seed(report.historicalReadings, now: now) }
+        let resets = report.reading.map { next.record($0, now: now) } ?? []
+        quota = next
+        quotaNeedsSave = true
+        if !resets.isEmpty {
+            flushQuota()
+            await publish(resets)
+        }
+        return cardsChanged || quota.readings[agent]?.capturedAt != previousQuota
+    }
+
+    // Automatic probes share one atomic write. Flush before a reset notification, manual feedback or exit.
+    private func flushQuota() {
+        guard quotaNeedsSave else { return }
+        do {
+            try files.write(quota, to: "quota.json")
+            quotaNeedsSave = false
+        } catch { diskIssue = true }
+    }
+
     @discardableResult
     func acceptGoogleUsage(_ report: ProbeReport) -> Bool {
         var next = quota
-        issues[.gemini] = report.issue
+        if issues[.gemini] != report.issue { issues[.gemini] = report.issue }
         if report.issue == nil, case .finished = manualChecks[.gemini] { manualChecks[.gemini] = nil }
         var changed = false
         if let reading = report.reading, reading.agent == .gemini, [.geminiUsage, .geminiImport, .geminiWeb].contains(reading.source),
@@ -436,7 +450,8 @@ final class UsageStore: ObservableObject {
         }
         if changed {
             quota = next
-            persist(quota, to: "quota.json")
+            quotaNeedsSave = true
+            flushQuota()
         }
         return changed
     }
@@ -478,10 +493,11 @@ final class UsageStore: ObservableObject {
     }
 
     private func discoverClients() {
-        clients = Dictionary(uniqueKeysWithValues: Agent.supportedAgents.map { agent in
+        let detected = Dictionary(uniqueKeysWithValues: Agent.supportedAgents.map { agent in
             let app = agent.desktopBundleIdentifier.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
             return (agent, LocalAgentClient(app: app, cli: LocalProviders.executable(for: agent)))
         })
+        if clients != detected { clients = detected }
     }
 
     func group(for agent: Agent) -> QuotaGroup? {
@@ -526,7 +542,8 @@ final class UsageStore: ObservableObject {
     }
 
     func refreshNotificationAuthorization() async {
-        notificationAuthorization = await permissionAccess.permission()
+        let current = await permissionAccess.permission()
+        if notificationAuthorization != current { notificationAuthorization = current }
     }
 
     func enableNotifications() async {
@@ -645,9 +662,8 @@ final class UsageStore: ObservableObject {
         let publicReport = await publicCredits.poll(agents: request.agents, now: .now, onWake: request.onWake,
                                                     retryFailures: request.retryFailures)
         let selected = settings.publicSubscriptions
-        sourceStatuses = publicReport.statuses.filter { status in
-            status.source.agent.map(selected.contains) ?? !selected.isEmpty
-        }
+        let statuses = publicReport.statuses.filter { $0.source.agent.map(selected.contains) ?? !selected.isEmpty }
+        if statuses != sourceStatuses { sourceStatuses = statuses }
         let leads = publicReport.leads.filter { selected.contains($0.agent) }
         let successful = publicReport.successfulSources.intersection(sourceStatuses.map(\.source))
         if !leads.isEmpty || !successful.isEmpty || credit.hasExpiredUnread(at: .now) {
@@ -679,7 +695,7 @@ final class UsageStore: ObservableObject {
     private func publish(_ notices: [UsageNotice]) async {
         for item in notices {
             guard isMonitoring(item.agent) else { continue }
-            lastNotice = item
+            lastReset = item.kind == .reset ? (item.agent, item.observedAt) : nil
             if settings.allowsNotification(item, authorization: notificationAuthorization) {
                 let posted = await notifications.post(item, locale: locale)
                 notificationIssue = !posted

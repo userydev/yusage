@@ -11,7 +11,7 @@
 ## 安装与更新
 
 1. 安装包含 Chrome 接收功能的新版应用到 `/Applications/YUsage.app`。
-2. 从 [v0.1.6 发布页](https://github.com/userydev/yusage/releases/tag/v0.1.6) 下载 `YUsage-Chrome-v1.1.2.zip`，解压并在终端进入解压后的文件夹。也可直接使用项目根目录。运行 `sh scripts/install-chrome.sh`。脚本将扩展放入 `~/Library/Application Support/YUsage/ChromeExtension`，注册当前用户的 [Chrome 原生消息](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 主机。
+2. 从 [v0.1.7 发布页](https://github.com/userydev/yusage/releases/tag/v0.1.7) 下载 `YUsage-Chrome-v1.1.2.zip`，解压并在终端进入解压后的文件夹。也可直接使用项目根目录。运行 `sh scripts/install-chrome.sh`。脚本将扩展放入 `~/Library/Application Support/YUsage/ChromeExtension`，注册当前用户的 [Chrome 原生消息](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 主机。
 3. 打开 `chrome://extensions/`。开启开发者模式，点击「加载已解压的扩展程序」，按 **⌘⇧G** 粘贴脚本输出的目录并选中。
 4. 点击 Chrome 工具栏的 YUsage 查看读数。点「刷新全部」立即联网查询，连续两次刷新至少间隔 30 秒。桌面端「读取本地」只检查本机快照和已授权的面板。
 

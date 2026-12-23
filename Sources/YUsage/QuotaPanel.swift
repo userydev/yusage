@@ -113,9 +113,8 @@ struct QuotaPanel: View {
 
     @ViewBuilder
     private func agentUpdates(_ agent: Agent, activity: [UsageNotice], now: Date, ink: Color) -> some View {
-        let available = activity.filter { $0.retraction == nil }
-        let unread = available.filter { store.credit.isUnread($0.id) }
-        if let message = unread.first ?? available.first(where: { $0.schedule(at: now) == .upcoming }) {
+        let unread = activity.filter { store.credit.isUnread($0.id) }
+        if let message = unread.first ?? activity.first(where: { $0.schedule(at: now) == .upcoming }) {
             HStack(spacing: 6) {
                 Image(systemName: message.category == .quotaReset ? "megaphone.fill" : "ticket.fill")
                     .foregroundStyle(unread.isEmpty ? Color.secondary : ticketColor)
@@ -146,25 +145,15 @@ struct QuotaPanel: View {
     }
 
     private func heatmap(_ tiles: [HeatTile], agent: Agent, period: QuotaPeriod, ink: Color, width: CGFloat) -> some View {
-        let observed = tiles.filter { $0.intensity != nil }.count
+        let observed = tiles.lazy.filter { $0.usedPoints != nil }.count
         let gap: CGFloat = width < 118 ? 1 : 1.5
         let pixel = min(7, max(3, (width - gap * CGFloat(period.columns - 1)) / CGFloat(period.columns)))
         return Group {
             if observed == 0 {
                 Text(locale.text("暂无观测")).font(.caption).foregroundStyle(.secondary)
             } else {
-                VStack(spacing: gap) {
-                    ForEach(0..<QuotaPeriod.rows, id: \.self) { row in
-                        HStack(spacing: gap) {
-                            ForEach(0..<period.columns, id: \.self) { column in
-                                let tile = tiles[column * QuotaPeriod.rows + row]
-                                PixelMark(shape: store.settings.shape, color: tile.intensity.map { levelColor($0, ink: ink) },
-                                          size: pixel)
-                                    .contentShape(Rectangle()).help(tileText(tile))
-                            }
-                        }
-                    }
-                }
+                HeatGrid(tiles: tiles, shape: store.settings.shape, colors: (0...4).map { levelColor($0, ink: ink) },
+                         pixel: pixel, gap: gap, tip: tileText)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -237,6 +226,7 @@ struct QuotaPanel: View {
 private extension QuotaPanel {
     func overview(width: CGFloat, now: Date) -> some View {
         let agents = store.activeAgents
+        let activity = Dictionary(grouping: store.credit.messages(at: now).filter { $0.retraction == nil }, by: \.agent)
         let showsMonthlyQuota = agents.contains { store.group(for: $0)?.windows[.month] != nil }
         let columns = QuotaOverviewColumns(width: max(0, min(1_040, width - 2 * inset)),
                                            showsMonthlyQuota: showsMonthlyQuota)
@@ -244,7 +234,7 @@ private extension QuotaPanel {
             LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                 Section {
                     ForEach(agents) { agent in
-                        overviewAgent(agent, columns: columns, now: now)
+                        overviewAgent(agent, activity: activity[agent] ?? [], columns: columns, now: now)
                         if agent != agents.last { Divider() }
                     }
                 } header: {
@@ -275,10 +265,9 @@ private extension QuotaPanel {
         .accessibilityLabel(locale.text("额度与使用信息"))
     }
 
-    func overviewAgent(_ agent: Agent, columns: QuotaOverviewColumns, now: Date) -> some View {
+    func overviewAgent(_ agent: Agent, activity: [UsageNotice], columns: QuotaOverviewColumns, now: Date) -> some View {
         let reading = store.quota.readings[agent]
         let group = store.group(for: agent)
-        let activity = store.credit.messages(at: now).filter { $0.agent == agent }
         let ink = Color(nsColor: agent.ink(dark: dark))
         let stale = reading?.isStale(at: now) == true
         return VStack(alignment: .leading, spacing: 3) {

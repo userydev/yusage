@@ -4,9 +4,9 @@
 
 **See how much quota you have left and when it resets, right in the Mac menu bar.** Compare Codex, Claude Code, Gemini and other coding assistants in one click. Want to hear only when a reset card lands in your account? You can turn on just those alerts.
 
-[Download v0.1.6](https://github.com/userydev/yusage/releases/tag/v0.1.6) · [Supported clients](#supported-clients) · [Install and connect](#install-and-connect) · [Menu bar styles](#menu-bar-styles) · [Reset data sources](#reset-data-sources)
+[Download v0.1.7](https://github.com/userydev/yusage/releases/tag/v0.1.7) · [Supported clients](#supported-clients) · [Install and connect](#install-and-connect) · [Menu bar styles](#menu-bar-styles) · [Reset data sources](#reset-data-sources)
 
-**macOS 14+ · Apple silicon and Intel**　This release is ad-hoc signed and has not been notarized by Apple. Check the download source and read [Apple’s guidance on opening downloaded apps](https://support.apple.com/en-us/102445).
+**macOS 14+ · Apple silicon and Intel**　v0.1.7 has an ad hoc signature and no Apple notarization. macOS may block the first launch. Read [Signing and first launch](#signing-and-first-launch) before opening the app.
 
 <img src="docs/screenshots/menu-en.png" width="381" alt="Menu bar popover with a reset announcement, percentages, a pending reset, an unknown deadline and a cached reading">
 
@@ -27,22 +27,29 @@
 
 ## Install and connect
 
-1. Download `YUsage-v0.1.6-macOS.dmg`. Quit any previous version and drag YUsage into Applications. Replace the old app and keep its data.
+1. Download `YUsage-v0.1.7-macOS.dmg`. Quit any previous version and drag YUsage into Applications. Replace the old app and keep its data.
 2. Sign in to the clients you use, then open YUsage. Click its icon in the menu bar at the top of your screen. The window button at the bottom of the popover opens **Quota Overview**.
 3. Under **Agent Management**, select a client, check the setup instructions and enable monitoring. **Refresh quota** checks one agent. For Gemini, **Read locally** checks saved readings. Use **Refresh all** in Chrome to request new values.
 
-<details>
-<summary>Verify the download or upgrade an older installation</summary>
+### Signing and first launch
 
-Put the DMG and `YUsage-v0.1.6-SHA256SUMS.txt` from the same release in one folder. Run this command there and check for `OK`. To check the optional extension, substitute `YUsage-Chrome-v1.1.2.zip` for the DMG name.
+YUsage v0.1.7 is signed ad hoc. It lacks a [Developer ID Application distribution signature](https://developer.apple.com/help/account/certificates/certificates-overview/) and Apple notarization. An Apple Development certificate is for development and testing only. On first launch, macOS may say it cannot verify the developer or Apple cannot check the app for malicious software.
+
+Download the DMG and `YUsage-v0.1.7-SHA256SUMS.txt` from the [project release page](https://github.com/userydev/yusage/releases/tag/v0.1.7) into the same folder. Run this command there. To check the optional extension, substitute `YUsage-Chrome-v1.1.2.zip` for the DMG name.
 
 ```sh
-grep 'YUsage-v0.1.6-macOS.dmg$' YUsage-v0.1.6-SHA256SUMS.txt | shasum -a 256 -c -
+grep 'YUsage-v0.1.7-macOS.dmg$' YUsage-v0.1.7-SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
-Upgrades preserve preferences, quota history, messages and any old usage index. Agents whose public alerts were muted start with personal arrivals muted too. Change either switch independently. If you have extension 1.1.1, follow the [upgrade and reload steps](docs/chrome.en.md).
+An `OK` result only confirms that the file matches the checksum list. It cannot verify publisher identity. **Stop if the checksum fails, the source is uncertain, or macOS reports that the app is damaged or will harm your computer.**
 
-</details>
+If the only warning concerns the developer or notarization and you trust the source and integrity of the file, follow [Apple’s instructions](https://support.apple.com/en-us/102445). After trying to open YUsage, go to **System Settings → Privacy & Security → Open Anyway** for YUsage only. Leave system protections enabled.
+
+### Upgrading
+
+Upgrades preserve preferences, quota history, messages and any old usage index. YUsage keeps the separate public alert and personal arrival settings from v0.1.6. When upgrading from v0.1.5 or earlier, agents with muted public alerts start with personal arrival alerts muted too. You can change each setting independently in the row menu.
+
+Chrome extension 1.1.2 needs no update. For 1.1.1, follow the [upgrade and reload steps](docs/chrome.en.md).
 
 ## Quota Overview
 

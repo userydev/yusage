@@ -46,25 +46,31 @@ extension Agent {
 
 @MainActor
 private enum AgentArtwork {
-    static let images: [Agent: NSImage] = Dictionary(uniqueKeysWithValues: Agent.allCases.compactMap { agent in
-        guard let url = AppResources.bundle?.url(forResource: agent.rawValue, withExtension: "svg", subdirectory: "AgentMarks"),
-              let image = NSImage(contentsOf: url) else { return nil }
-        return (agent, image)
-    })
+    // Load only marks that have actually appeared. Both caches are bounded by Agent.allCases.
+    private static var images: [Agent: NSImage] = [:]
+    private static var masks: [Agent: CGImage] = [:]
 
-    static let masks: [Agent: CGImage] = Dictionary(uniqueKeysWithValues: Agent.allCases.compactMap { agent in
-        guard let image = images[agent] ?? NSImage(systemSymbolName: agent.symbol, accessibilityDescription: nil)
-        else { return nil }
+    static func image(_ agent: Agent) -> NSImage? {
+        if let image = images[agent] { return image }
+        guard let url = AppResources.bundle?.url(forResource: agent.rawValue, withExtension: "svg", subdirectory: "AgentMarks") else { return nil }
+        images[agent] = NSImage(contentsOf: url)
+        return images[agent]
+    }
+
+    static func mask(_ agent: Agent) -> CGImage? {
+        if let mask = masks[agent] { return mask }
+        let source = image(agent) ?? NSImage(systemSymbolName: agent.symbol, accessibilityDescription: nil)
         var rect = CGRect(x: 0, y: 0, width: 32, height: 32)
-        return image.cgImage(forProposedRect: &rect, context: nil, hints: nil).map { (agent, $0) }
-    })
+        masks[agent] = source?.cgImage(forProposedRect: &rect, context: nil, hints: nil)
+        return masks[agent]
+    }
 }
 
 struct AgentMark: View {
     let agent: Agent
 
     var body: some View {
-        if let image = AgentArtwork.images[agent] {
+        if let image = AgentArtwork.image(agent) {
             Image(nsImage: image).renderingMode(.template).resizable().scaledToFit()
         } else {
             Image(systemName: agent.symbol)
@@ -76,7 +82,7 @@ struct MenuGlyph: Sendable {
     let agent: Agent
     let group: QuotaGroup?
     let newsMark: NewsMark?
-    let notice: UsageNotice?
+    let notice: NoticeKind?
 
     func periods(compact: Bool, preferredPeriod: QuotaPeriod? = nil) -> [QuotaPeriod] {
         let configured = agent.periods(in: group)
@@ -122,7 +128,7 @@ enum MenuGlyphImage {
             let palette = style == .black ? [monochrome] : glyph.agent.menuInks(dark: dark).map(\.cgColor)
             let ink = style == .black ? monochrome : glyph.agent.ink(dark: dark).cgColor
             return (glyph: glyph, periods: periods.isEmpty ? [.week] : periods,
-                    mask: compact ? nil : AgentArtwork.masks[glyph.agent], ink: ink, palette: palette)
+                    mask: compact ? nil : AgentArtwork.mask(glyph.agent), ink: ink, palette: palette)
         }
         let glyphWidth = width(periodCounts: drawing.map { $0.periods.count }, markWidth: markWidth, spacing: spacing)
         let dot = hiddenArrival.map { _ -> CGRect in
@@ -157,7 +163,7 @@ enum MenuGlyphImage {
             }
             context.saveGState()
             for (glyph, periods, mask, ink, palette) in drawing {
-                let fade = motion && glyph.notice?.kind == .reset ? resetOpacity : 1
+                let fade = motion && glyph.notice == .reset ? resetOpacity : 1
                 if !compact && glyph.newsMark == .horn {
                     drawHorn(context, dark: dark, alpha: ticketAlpha)
                 } else if !compact && glyph.newsMark == .ticket {

@@ -45,7 +45,7 @@ public struct QuotaLedger: Codable, Sendable {
     private var seededThrough: [String: Date] = [:]
 
     // Optional storage keeps synthesized decodeIfPresent compatibility with old quota.json files.
-    private struct CycleScope: Codable, Hashable {
+    fileprivate struct CycleScope: Codable, Hashable {
         let agent: Agent
         let account, group: String
         let period: QuotaPeriod
@@ -60,59 +60,23 @@ public struct QuotaLedger: Codable, Sendable {
             ($1.end, $1.agent.rawValue, $1.group ?? "", $1.period.rawValue) }
     }
 
-    private mutating func recordCycles(_ reading: QuotaReading, now: Date) {
+    private mutating func recordCycles(_ reading: QuotaReading) {
         if cycleHistory == nil { cycleHistory = [:] }
+        let prior = readings[reading.agent].flatMap { sameSource($0, reading) ? $0 : nil }
         for group in reading.groups {
             for (period, window) in group.windows {
                 guard let end = window.resetAt, reading.capturedAt <= end else { continue }
                 let scope = CycleScope(agent: reading.agent, account: reading.account, group: group.id, period: period)
-                var history = cycleHistory?[scope] ?? []
-                // Recover provenance once for ledgers saved before the flag was persisted.
-                if let last = history.last, last.hasProviderStart == nil, let prior = readings[reading.agent],
-                   sameSource(prior, reading), let previous = prior.groups.first(where: { $0.id == group.id })?.windows[period],
-                   previous.resetAt == last.end, let start = previous.startAt {
-                    history[history.count - 1].start = start
-                    history[history.count - 1].hasProviderStart = true
-                }
-                let sameCycle = history.last.map { last in
-                    if last.hasProviderStart == true, let a = last.start, let b = window.startAt { return a == b }
-                    return last.end == end || (last.end > reading.capturedAt &&
-                        abs(end.timeIntervalSince(last.end)) < Double(period.windowMinutes * 30))
-                } ?? false
-                if sameCycle {
-                    history[history.count - 1].end = end
-                } else {
-                    let previousEnd = history.last?.end
-                    if let previousEnd {
-                        // An early replacement ended the old interval before its predicted reset.
-                        let last = history.count - 1
-                        var boundary = window.startAt ?? reading.capturedAt
-                        if let oldStart = history[last].start, boundary <= oldStart { boundary = reading.capturedAt }
-                        history[last].end = min(previousEnd, boundary)
-                        history[history.count - 1].current = false
-                    }
-                    var cycle = QuotaCycleRecord()
-                    cycle.agent = reading.agent
-                    cycle.group = group.id
-                    cycle.period = period
-                    cycle.hasProviderStart = false
-                    cycle.start = previousEnd.flatMap { $0 <= reading.capturedAt ? $0 : nil }
-                    cycle.end = end
-                    cycle.current = true
-                    history.append(cycle)
-                }
-                let i = history.count - 1
-                if let start = window.startAt {
-                    history[i].start = start
-                    history[i].hasProviderStart = true
-                }
-                history[i].peakUsedPercent = max(history[i].peakUsedPercent, window.used)
-                if window.used >= 99.5 && history[i].reachedLimitAt == nil { history[i].reachedLimitAt = reading.capturedAt }
-                cycleHistory?[scope] = history
+                let previous = prior?.groups.first { $0.id == group.id }?.windows[period]
+                cycleHistory?[scope, default: []].record(window, end: end, at: reading.capturedAt,
+                                                        previous: previous, scope: scope)
             }
         }
+    }
+
+    private mutating func pruneCycles(now: Date) {
         let cutoff = now.addingTimeInterval(-26 * 7 * 86400)
-        for key in Array(cycleHistory?.keys ?? [:].keys) {
+        for key in Array(cycleHistory?.keys ?? [:].keys) where cycleHistory?[key]?.contains(where: { $0.end < cutoff }) == true {
             cycleHistory?[key]?.removeAll { $0.end < cutoff }
             if cycleHistory?[key]?.isEmpty == true { cycleHistory?[key] = nil }
         }
@@ -138,8 +102,9 @@ public struct QuotaLedger: Codable, Sendable {
     public mutating func record(_ reading: QuotaReading, now: Date) -> [UsageNotice] {
         let previous = readings[reading.agent]
         if let previous, previous.capturedAt >= reading.capturedAt { return [] }
-        if let previous, cycleHistory == nil { recordCycles(previous, now: now) }
-        recordCycles(reading, now: now)
+        if let previous, cycleHistory == nil { recordCycles(previous) }
+        recordCycles(reading)
+        pruneCycles(now: now)
         readings[reading.agent] = reading
         guard let previous, sameSource(previous, reading) else {
             datedResetBaselines?[reading.agent] = nil
@@ -167,8 +132,9 @@ public struct QuotaLedger: Codable, Sendable {
         let sorted = history.sorted { $0.capturedAt < $1.capturedAt }
         let initializeCycles = cycleHistory == nil
         for reading in sorted where initializeCycles || reading.capturedAt > (readings[reading.agent]?.capturedAt ?? .distantPast) {
-            recordCycles(reading, now: now)
+            recordCycles(reading)
         }
+        if !sorted.isEmpty { pruneCycles(now: now) }
         for (previous, current) in zip(sorted, sorted.dropFirst()) where sameSource(previous, current) {
             let key = scope(current)
             guard current.capturedAt > (seededThrough[key] ?? .distantPast) else { continue }
@@ -299,9 +265,8 @@ public struct QuotaLedger: Codable, Sendable {
             title: "\(current.agent.name) 额度已重置", body: periods.joined(separator: "、") + "进入新周期",
             observedAt: current.capturedAt, details: .quotaReset(changes)
         )
-        var recent = lastResets ?? [:]
-        recent[current.agent] = notice
-        lastResets = recent
+        if lastResets == nil { lastResets = [:] }
+        lastResets?[current.agent] = notice
         return [notice]
     }
 
@@ -312,12 +277,49 @@ public struct QuotaLedger: Codable, Sendable {
         let oldestMonthly = Int(now.timeIntervalSince1970) - 32 * 86_400
         for key in Array(buckets.keys) {
             let cutoff = key.hasSuffix(":" + QuotaPeriod.month.rawValue) ? oldestMonthly : oldest
+            guard buckets[key]?.keys.contains(where: { $0 < cutoff }) == true else { continue }
             buckets[key] = buckets[key]?.filter { $0.key >= cutoff }
             if buckets[key]?.isEmpty == true { buckets.removeValue(forKey: key) }
         }
         if resetDates == nil { resetDates = legacyResetDates() }
         deliveredResets = deliveredResets.filter { $0.value >= cutoff }
         seededThrough = seededThrough.filter { $0.value >= cutoff }
+    }
+}
+
+private extension Array where Element == QuotaCycleRecord {
+    /// Mutate only the last cycle in place. Provider timestamps take precedence over inferred boundaries.
+    mutating func record(_ window: QuotaWindow, end: Date, at time: Date, previous: QuotaWindow?,
+                         scope: QuotaLedger.CycleScope) {
+        if let last, last.hasProviderStart == nil, previous?.resetAt == last.end, let start = previous?.startAt {
+            self[count - 1].start = start
+            self[count - 1].hasProviderStart = true
+        }
+        let sameCycle = last.map { prior in
+            if prior.hasProviderStart == true, let a = prior.start, let b = window.startAt { return a == b }
+            return prior.end == end || (prior.end > time &&
+                abs(end.timeIntervalSince(prior.end)) < Double(scope.period.windowMinutes * 30))
+        } ?? false
+        if !sameCycle {
+            let previousEnd = last?.end
+            if let last {
+                var boundary = window.startAt ?? time
+                if let start = last.start, boundary <= start { boundary = time }
+                self[count - 1].end = Swift.min(last.end, boundary)
+                self[count - 1].current = false
+            }
+            append(QuotaCycleRecord(agent: scope.agent, period: scope.period,
+                                    start: previousEnd.flatMap { $0 <= time ? $0 : nil },
+                                    hasProviderStart: false, end: end, group: scope.group, current: true))
+        }
+        let i = count - 1
+        self[i].end = end
+        if let start = window.startAt {
+            self[i].start = start
+            self[i].hasProviderStart = true
+        }
+        self[i].peakUsedPercent = Swift.max(self[i].peakUsedPercent, window.used)
+        if window.used >= 99.5 && self[i].reachedLimitAt == nil { self[i].reachedLimitAt = time }
     }
 }
 

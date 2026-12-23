@@ -34,7 +34,8 @@ struct PublicResetTime {
     }
 
     static func containsClock(in clause: String, requiresMeridiem: Bool = false) -> Bool {
-        clause.matches(of: clock).contains { match in
+        guard clause.contains(where: \.isNumber) else { return false }
+        return clause.matches(of: clock).contains { match in
             if match.5 != nil { return true }
             guard !requiresMeridiem else { return false }
             return clause[..<match.range.lowerBound].contains(/\breset\s+$/)

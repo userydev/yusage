@@ -78,7 +78,7 @@ struct WorkspacePanel: View {
             HStack(spacing: 8) {
                 Image(systemName: "tray").frame(width: 18)
                 Text(locale.text("消息"))
-                let unread = store.credit.messages(at: fixedNow ?? .now).filter { store.credit.isUnread($0.id) }.count
+                let unread = store.menuNews(at: fixedNow ?? .now).unreadCount
                 if unread > 0 {
                     Spacer()
                     Text(String(unread)).font(.caption.bold()).monospacedDigit()

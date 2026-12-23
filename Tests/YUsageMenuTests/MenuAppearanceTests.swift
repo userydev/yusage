@@ -4,6 +4,71 @@ import XCTest
 import YUsageCore
 
 final class MenuAppearanceTests: XCTestCase {
+    func testIdleMenuDoesNotWakeEachSecondOrDriftWhenSettingsChange() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let minute = now.addingTimeInterval(60)
+        var clock = MenuSchedule()
+        func next(_ seconds: Double, _ display: MenuQuotaDisplay, pulse: Bool = false, motion: Bool = true) -> Date {
+            clock.update(at: now.addingTimeInterval(seconds), display: display, next: minute,
+                         rotation: nil, resetAt: nil, pulse: pulse, motion: motion).deadline
+        }
+        XCTAssertEqual(next(0, .together), minute)
+        XCTAssertEqual(next(0.25, .together, pulse: true), now.addingTimeInterval(1))
+        XCTAssertEqual(next(0.5, .together, pulse: true, motion: false), minute)
+        XCTAssertEqual(next(1, .alternate), now.addingTimeInterval(6))
+        XCTAssertEqual(next(4, .alternate), now.addingTimeInterval(6))
+        XCTAssertEqual(clock.period, .fiveHours)
+        XCTAssertEqual(next(6, .alternate), now.addingTimeInterval(11))
+        XCTAssertEqual(clock.period, .week)
+        XCTAssertEqual(next(7, .together), minute)
+        XCTAssertNil(clock.period)
+    }
+
+    func testMenuWakeForRotationPanelPauseAndReset() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let minute = now.addingTimeInterval(60)
+        var clock = MenuSchedule()
+        var selection = MenuSelection()
+        func advance(_ seconds: Double, open: Bool) -> Bool {
+            selection.advance(mode: .rotate, panelOpen: open, now: now.addingTimeInterval(seconds), eligible: [.codex, .claude])
+        }
+        XCTAssertFalse(advance(0, open: false))
+        XCTAssertEqual(selection.rotationAt, now.addingTimeInterval(12))
+        XCTAssertFalse(advance(10, open: true))
+        XCTAssertNil(selection.rotationAt)
+        XCTAssertFalse(advance(15, open: false))
+        XCTAssertTrue(advance(27, open: false))
+        let reset = now.addingTimeInterval(30)
+        func frame(_ age: Double, motion: Bool = true) -> (deadline: Date, opacity: Double) {
+            clock.update(at: reset.addingTimeInterval(age), display: .together, next: minute,
+                         rotation: selection.rotationAt, resetAt: reset, pulse: false, motion: motion)
+        }
+        XCTAssertEqual(frame(0).opacity, 0.6)
+        XCTAssertEqual(frame(0).deadline, reset.addingTimeInterval(0.08))
+        XCTAssertEqual(frame(0.3).opacity, 0.8, accuracy: 0.00001)
+        XCTAssertEqual(frame(0, motion: false).opacity, 1)
+        XCTAssertEqual(frame(1).deadline, reset.addingTimeInterval(4))
+        XCTAssertEqual(frame(4).deadline, try XCTUnwrap(selection.rotationAt))
+    }
+
+    @MainActor
+    func testHeatGridHoverSelectsCorrectTimeBucket() {
+        for period in QuotaPeriod.allCases {
+            let count = period.columns * QuotaPeriod.rows
+            for step in [4.0, 8.5] {
+                func index(_ x: CGFloat, _ y: CGFloat) -> Int? {
+                    HeatGrid.index(at: CGPoint(x: x, y: y), step: step, count: count)
+                }
+                for i in 0..<count {
+                    XCTAssertEqual(index(CGFloat(i / 4) * step + 1, CGFloat(i % 4) * step + 1), i)
+                }
+                XCTAssertNil(index(-1, 0))
+                XCTAssertNil(index(0, step * 4))
+                XCTAssertNil(index(step * CGFloat(period.columns), 0))
+            }
+        }
+    }
+
     func testEarlierSettingsKeepTheirPaletteAndPreferences() throws {
         let legacy = Data(#"{"shape":"bead","mode":"rotate","pinned":["claude"],"group":[],"resets":["codex"],"credits":[]}"#.utf8)
         var settings = try JSONDecoder().decode(UsageSettings.self, from: legacy)

@@ -5,48 +5,23 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
 
     public static let polled: [Self] = [.tibo, .tiboMirror, .claudeDevs, .geminiReset, .curated]
 
-    public var agent: Agent? {
+    // Keep old feed identities decodable, but only subscribe to the sources listed in polled.
+    private var publisher: (agent: Agent?, label: String, page: String, authorID: String?) {
         switch self {
-        case .tibo, .tiboMirror, .usageBar: .codex
-        case .claudeDevs: .claude
-        case .varun, .geminiReset: .antigravity
-        case .curated: nil
+        case .tibo: (.codex, "Tibo · X", "https://x.com/thsottiaux", "1953337039510003712")
+        case .claudeDevs: (.claude, "ClaudeDevs · X", "https://x.com/ClaudeDevs", "2024518793679294464")
+        case .varun: (.antigravity, "Varun Mohan · X", "https://x.com/_mohansolo", "1086145626633494528")
+        case .tiboMirror: (.codex, "Tibo · Bluesky 镜像", "https://bsky.app/profile/thsottiaux-bot.eurosky.social", nil)
+        case .usageBar: (.codex, "UsageBar", "https://github.com/abdelrahmanmagdii/usage-tracker#tibo-watch", nil)
+        case .geminiReset: (.antigravity, "GeminiReset", "https://geminireset.com/methodology/", nil)
+        case .curated: (nil, "YUsage 精选", "https://github.com/userydev/yusage/tree/feed", nil)
         }
     }
 
-    public var label: String {
-        switch self {
-        case .tibo: "Tibo · X"
-        case .tiboMirror: "Tibo · Bluesky 镜像"
-        case .usageBar: "UsageBar"
-        case .claudeDevs: "ClaudeDevs · X"
-        case .varun: "Varun Mohan · X"
-        case .geminiReset: "GeminiReset"
-        case .curated: "YUsage 精选"
-        }
-    }
-
-    public var pageURL: URL {
-        switch self {
-        case .tibo: URL(string: "https://x.com/thsottiaux")!
-        case .tiboMirror: URL(string: "https://bsky.app/profile/thsottiaux-bot.eurosky.social")!
-        case .usageBar: URL(string: "https://github.com/abdelrahmanmagdii/usage-tracker#tibo-watch")!
-        case .claudeDevs: URL(string: "https://x.com/ClaudeDevs")!
-        case .varun: URL(string: "https://x.com/_mohansolo")!
-        case .curated: URL(string: "https://github.com/userydev/yusage/tree/feed")!
-        case .geminiReset: URL(string: "https://geminireset.com/methodology/")!
-        }
-    }
-
-    var fxTwitterAuthorID: String? {
-        switch self {
-        case .tibo: "1953337039510003712"
-        case .claudeDevs: "2024518793679294464"
-        case .varun: "1086145626633494528"
-        case .tiboMirror, .usageBar, .geminiReset, .curated: nil
-        }
-    }
-
+    public var agent: Agent? { publisher.agent }
+    public var label: String { publisher.label }
+    public var pageURL: URL { URL(string: publisher.page)! }
+    var fxTwitterAuthorID: String? { publisher.authorID }
     public var usesFxTwitter: Bool { fxTwitterAuthorID != nil }
 
     public var readingMethod: String? {
@@ -69,13 +44,7 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    var interval: TimeInterval {
-        switch self {
-        case .tibo, .claudeDevs, .varun, .geminiReset: 1_800
-        case .tiboMirror, .curated: 3_600
-        case .usageBar: 3_600
-        }
-    }
+    var interval: TimeInterval { usesFxTwitter || self == .geminiReset ? 1_800 : 3_600 }
 }
 
 enum PublicResetStage: String, Codable {
@@ -314,25 +283,29 @@ enum ResetPostParser {
         guard let agent = source.agent, let origin = origin(url, agent: agent),
               validPostTime(origin.url, published: published), text.utf8.count <= 32_000 else { return [] }
         let post = text.lowercased().replacingOccurrences(of: "’", with: "'")
+        // Only a reply to a verified preview can confirm a reset without naming it.
+        guard post.contains("reset") || agent == .codex && referencedPreview != nil else { return [] }
         // A billing correction can mention a compensatory card in a later paragraph (or relay part).
         if agent == .codex, post.matches(#"\b(?:billing (?:mistake|correction|error)|reach your limits \d+% faster|charge you for the difference on past usage)\b"#) { return [] }
         let sentences = text.matches(of: /(?:\d\.(?=\d)|[^.!?\n])+[.!?]?/).map { sentence in
             let quote = String(sentence.output).trimmingCharacters(in: .whitespacesAndNewlines)
             let clause = quote.lowercased().replacingOccurrences(of: "’", with: "'")
-            let landing = agent == .codex && isStatement(clause) ? PublicResetTime.landingSchedule(clause, published: published) : nil
-            return (quote: quote, clause: clause, landing: landing)
+            let statement = isStatement(clause)
+            let landing = agent == .codex && statement ? PublicResetTime.landingSchedule(clause, published: published) : nil
+            return (quote: quote, clause: clause, statement: statement, landing: landing)
         }
         let nextReset = agent == .codex ? sentences.firstIndex {
-            $0.landing != nil || (isStatement($0.clause) && $0.clause.matches(resetAgain))
+            $0.landing != nil || ($0.statement && $0.clause.matches(resetAgain))
         } : nil
         var leads: [PublicCreditLead] = []
         for (index, sentence) in sentences.enumerated() {
             let clause = sentence.clause
             let schedulesAnother = index == nextReset
-            guard leads.isEmpty || schedulesAnother, isStatement(clause) else { continue }
+            guard leads.isEmpty || schedulesAnother, sentence.statement else { continue }
             let anotherFollows = nextReset.map { $0 > index } == true
             let confirmation = agent == .codex ? tiboConfirmation(in: clause, hasPreview: referencedPreview != nil,
                                                                  anotherFollows: anotherFollows) : nil
+            let card = agent == .claude ? claudeCard(in: clause) : nil
             let classification: (NoticeCategory, PublicResetStage, String)?
             if let confirmation {
                 let category = confirmation.contextual ? referencedPreview?.category ?? .quotaReset : .quotaReset
@@ -341,6 +314,8 @@ enum ResetPostParser {
                 classification = (.quotaReset, .announced, #"\breset\b"#)
             } else if schedulesAnother {
                 classification = (.quotaReset, .announced, #"\breset again\b"#)
+            } else if let card {
+                classification = (.cardAnnouncement, card.stage, #"\b(?:give|given|giving|grant|reset)\b"#)
             } else {
                 classification = classify(clause: clause, post: post, agent: agent, source: source)
             }
@@ -351,7 +326,7 @@ enum ResetPostParser {
             let time = stage == .announced ? sentence.landing ?? PublicResetTime.parse(clause, published: published, reported: delivery,
                 inferPacific: category == .quotaReset, afterAction: resetEnd) : nil
             let context = confirmation?.contextual == true ? referencedPreview : nil
-            let scope = agent == .claude && category == .cardAnnouncement ? claudeCard(in: [clause])?.scope :
+            let scope = card != nil ? card?.scope :
                 audience(clause: clause, post: post, plans: plans, agent: agent) ?? context?.scope
                 ?? (sentence.landing != nil ? PublicCreditLead.undisclosedAudience : nil)
             let deadline = /\b(?:use|apply) it(?: any ?time)? (?:before|until|by) ([a-z]+ \d{1,2} at \d{1,2}(?::\d{2})?\s*[ap]m (?:pt|pst|pdt|utc))\b/.ignoresCase()
@@ -408,8 +383,10 @@ enum ResetPostParser {
         let banked = #"\b(?:banked|saved) resets?\b"#
         let future = #"\b(?:will|we'll|tomorrow|tonight|coming|incoming|soon|landing|going to|plan to|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in \d+ (?:hours?|minutes?))\b"#
         let isBanked = agent == .codex && clause.matches(banked)
-        let hasSchedule = clause.matches(future) || PublicResetTime.containsClock(in: clause, requiresMeridiem: isBanked)
-            || clause.matches(#"\btoday\b"#)
+        var hasSchedule: Bool {
+            clause.matches(future) || clause.matches(#"\btoday\b"#) ||
+                PublicResetTime.containsClock(in: clause, requiresMeridiem: isBanked)
+        }
         if isBanked {
             if clause.matches(#"\b(?:will|'ll|adding|loading|coming|incoming|giving|going to|landing|issuing|tomorrow)\b"#)
                 && !clause.matches(#"\b(?:has been|is now|already) (?:activated|issued|granted|live|online)\b"#) {
@@ -419,9 +396,6 @@ enum ResetPostParser {
                 return (.cardAnnouncement, .rollout, banked)
             }
             return (hasSchedule || clause.matches(#"\blands?\b"#)) ? (.cardAnnouncement, .announced, banked) : nil
-        }
-        if agent == .claude, let card = claudeCard(in: [clause]) {
-            return (.cardAnnouncement, card.stage, #"\b(?:give|given|giving|grant|reset)\b"#)
         }
         guard !clause.matches(#"\b(?:every|each) (?:\d+ |five |few )?(?:hours?|days?|weeks?|months?)\b|\b(?:normally|regularly|automatically|routine)\b"#)
         else { return nil }
@@ -460,14 +434,12 @@ enum ResetPostParser {
         return (.quotaReset, quotaStage, strong)
     }
 
-    private static func claudeCard(in clauses: [String]) -> (clause: String, stage: PublicResetStage, scope: String?)? {
+    private static func claudeCard(in clause: String) -> (stage: PublicResetStage, scope: String?)? {
         let card = #"(?:reset cards?|(?:free (?:full |limit |weekly |five-hour )?|fable |limit )resets?|resets? to (?:use|apply))"#
         let grant = #"\b(?:give|given|giving|grant(?:ed|ing)?|issu(?:e|ed|ing)|receive[ds]?|gets?)\b[^.!?;]{0,100}?\b"# + card + #"\b"#
         let available = #"\b(?:your|the|these) (?:free |full |fable )?reset(?: card)?s? (?:is|are) (?:available (?:now|today)|now available)\b"#
-        guard let clause = clauses.first(where: {
-            ($0.matches(grant) || $0.matches(available)) && !$0.hasSuffix("?")
-                && !$0.matches(#"\b(?:perhaps|maybe|might|not|never|won't|can't|could)\b|\bno (?:new |free )?resets?\b"#)
-        }) else { return nil }
+        guard clause.matches(grant) || clause.matches(available),
+              !clause.matches(#"\bno (?:new |free )?resets?\b"#) else { return nil }
 
         let ahead = #"\b(?:will|'ll|going to|plan to) (?:start |be )?(?:give|giving|grant(?:ing)?|issu(?:e|ing)|get(?:ting)?|receiv(?:e|ing))\b"#
         let stage: PublicResetStage = clause.matches(ahead) ? .announced : .rollout
@@ -479,8 +451,8 @@ enum ResetPostParser {
         let audience = range.map { String(clause[$0]).matches(of: /\b(?:team premium|team standard|pro|max|ultra|team|enterprise)\b/)
             .map { $0.output.capitalized }.joined(separator: "、") }
         let restricted = clause.matches(#"\b(?:except|excluding|eligible|selected|based on|some)\b"#)
-        if restricted { return (clause, stage, audience.map { $0 + " · 适用条件见原帖" } ?? "适用条件见原帖") }
-        return (clause, stage, audience)
+        if restricted { return (stage, audience.map { $0 + " · 适用条件见原帖" } ?? "适用条件见原帖") }
+        return (stage, audience)
     }
 
     private static func audience(clause: String, post: String, plans: [String], agent: Agent) -> String? {

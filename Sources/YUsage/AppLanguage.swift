@@ -6,10 +6,10 @@ enum AppLanguage: String, CaseIterable, Codable, Identifiable {
 
     var id: Self { self }
 
-    func resolved(preferredLanguages: [String] = Locale.preferredLanguages) -> AppLocale {
+    func resolved(preferredLanguages: [String]? = nil) -> AppLocale {
         switch self {
         case .system:
-            for preferredLanguage in preferredLanguages {
+            for preferredLanguage in preferredLanguages ?? Locale.preferredLanguages {
                 switch Locale(identifier: preferredLanguage).language.languageCode?.identifier {
                 case "zh": return .simplifiedChinese
                 case "en": return .english
@@ -37,7 +37,9 @@ enum AppLocale {
     private static let englishBundle = AppResources.bundle?.url(forResource: "en", withExtension: "lproj")
         .flatMap { Bundle(url: $0) }
 
-    var foundation: Locale { Locale(identifier: self == .simplifiedChinese ? "zh_CN" : "en_US") }
+    private static let chinese = Locale(identifier: "zh_CN")
+    private static let englishUS = Locale(identifier: "en_US")
+    var foundation: Locale { self == .simplifiedChinese ? Self.chinese : Self.englishUS }
 
     func text(_ key: String, _ arguments: CVarArg...) -> String {
         let translation = self == .english ? Self.englishBundle?.localizedString(forKey: key, value: key, table: nil) : nil

@@ -14,6 +14,8 @@ In **Quota Overview**, hover over a refresh button to preview commands, API requ
 
 **Automatic refresh** waits 10 minutes after each quota check round. Claude reads local files only. Claude Code triggers snapshot capture when its Status Line updates. The Gemini extension runs independently. Other agents reuse cached readings. Foreground apps and recognized CLI processes normally refresh every 10 minutes. Background apps wait at least 15 minutes, typically until the 20-minute mark. Closed clients pause until a known reset or a manual refresh. Detected rate limits delay retries for 15 to 120 minutes, including manual checks.
 
+**Menu bar updates** run independently of quota checks. Follow Apps responds to system changes in the running app list. An idle menu updates once a minute. A scheduled announcement, animation, agent rotation (12 seconds), or quota rotation (5 seconds) can update it sooner. These display changes do not trigger network requests. The menu and monitoring stay active when you close the main window.
+
 ## Alert rules and exceptions
 
 System permission, monitoring, public subscriptions and per-agent alerts are separate controls. Public feeds start enabled. Periodic alerts start disabled. After granting permission, use **Send Test Notification** under the main window’s gear to check delivery.

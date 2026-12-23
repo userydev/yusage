@@ -5,6 +5,38 @@ import YUsageCore
 
 final class RefreshQueueTests: XCTestCase {
     @MainActor
+    func testBatchedRefreshPersistsAllChangesAndSkipsDuplicateSamples() async throws {
+        let files = UsageFiles(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        defer { try? FileManager.default.removeItem(at: files.directory) }
+        let now = Date.now
+        var settings = UsageSettings()
+        settings.publicFeeds = false
+        let agents: [Agent] = [.codex, .claude, .grok]
+        settings.paused = Set(Agent.allCases).subtracting(agents)
+        var initial = QuotaLedger()
+        for agent in agents {
+            _ = initial.record(QuotaReading(agent: agent, account: "fixture", source: .codexAppServer,
+                                            capturedAt: now.addingTimeInterval(-1), groups: []), now: now)
+        }
+        try files.write(settings, to: "settings.json")
+        try files.write(initial, to: "quota.json")
+        let store = UsageStore(files: files) { agent in
+            let source: QuotaSource = agent == .claude ? .claudeDesktopCache : agent == .grok ? .grokCLI : .codexAppServer
+            return ProbeReport(reading: QuotaReading(agent: agent, account: "fixture", source: source, capturedAt: now, groups: []))
+        }
+        await store.refresh(forceCredits: true)
+        let saved = try XCTUnwrap(files.read(QuotaLedger.self, from: "quota.json"))
+        for agent in agents { XCTAssertEqual(saved.readings[agent]?.capturedAt, now) }
+
+        let file = files.directory.appending(path: "quota.json")
+        let oldDate = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: oldDate], ofItemAtPath: file.path)
+        await store.refresh(forceCredits: true)
+        store.stop()
+        XCTAssertEqual(try file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, oldDate)
+    }
+
+    @MainActor
     func testGrokBuildHasOneWorkspaceEntryAndMonitoringSetting() throws {
         XCTAssertFalse(Agent.displayedAgents.contains(.cursor))
         XCTAssertEqual(Agent.displayedAgents.filter { $0 == .grok }, [.grok])

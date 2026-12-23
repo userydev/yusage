@@ -30,17 +30,11 @@ enum SubscriptionProvider {
         let period: String?
         let usedPercent: Double?
         let resetsAt: WireDate?
-        let payAsYouGo: Payment?
+        @OptionalDetail var payAsYouGo: Payment?
 
         struct Payment: Decodable {
-            let mode: String?
-            let usedCents: Int?
-            enum CodingKeys: String, CodingKey { case mode, usedCents }
-            init(from decoder: Decoder) throws {
-                let fields = try? decoder.container(keyedBy: CodingKeys.self)
-                mode = try? fields?.decode(String.self, forKey: .mode)
-                usedCents = try? fields?.decode(Int.self, forKey: .usedCents)
-            }
+            @OptionalDetail var mode: String?
+            @OptionalDetail var usedCents: Int?
         }
     }
 

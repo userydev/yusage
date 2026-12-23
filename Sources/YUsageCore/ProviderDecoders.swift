@@ -1,5 +1,17 @@
 import Foundation
 
+/// Upstream optional details may change type independently. Keep required quota fields strict.
+@propertyWrapper
+struct OptionalDetail<Value: Decodable>: Decodable {
+    var wrappedValue: Value?
+}
+
+extension KeyedDecodingContainer {
+    func decode<T>(_ type: OptionalDetail<T>.Type, forKey key: Key) -> OptionalDetail<T> {
+        OptionalDetail(wrappedValue: try? decodeIfPresent(T.self, forKey: key))
+    }
+}
+
 struct QuotaAccountID: Decodable {
     let hash: String?
 
@@ -20,11 +32,7 @@ enum ProviderDecoders {
             let key = main.limitId ?? "codex"
             if snapshots[key] == nil { snapshots[key] = main }
         }
-        let keys = snapshots.keys.sorted { a, b in
-            if a == "codex" { return b != "codex" }
-            if b == "codex" { return false }
-            return a < b
-        }
+        let keys = snapshots.keys.sorted { ($0 == "codex" ? 0 : 1, $0) < ($1 == "codex" ? 0 : 1, $1) }
         let groups = keys.compactMap { name -> QuotaGroup? in
             guard let snapshot = snapshots[name] else { return nil }
             var windows: [QuotaPeriod: QuotaWindow] = [:]
@@ -64,8 +72,8 @@ enum ProviderDecoders {
     }
 
     static func antigravity(_ data: Data, at date: Date) throws -> ProbeReport {
-        let payload: AGYCommand<AGYUsage> = try agyResponse(data, command: "usage")
-        let groups = payload.payload.groups.compactMap { group -> QuotaGroup? in
+        let payload: AGYUsage = try agyResponse(data, command: "usage")
+        let groups = payload.groups.compactMap { group -> QuotaGroup? in
             var windows: [QuotaPeriod: QuotaWindow] = [:]
             for bucket in group.buckets {
                 let period: QuotaPeriod
@@ -74,24 +82,25 @@ enum ProviderDecoders {
                 case "weekly": period = .week
                 default: continue
                 }
-                guard let fraction = bucket.remainingFraction, (0...1).contains(fraction),
-                      let window = QuotaWindow(used: (1 - fraction) * 100, resetAt: isoDate(bucket.resetTime)) else { continue }
+                guard let fraction = bucket.remaining_fraction, (0...1).contains(fraction),
+                      let window = QuotaWindow(used: (1 - fraction) * 100, resetAt: isoDate(bucket.reset_time)) else { continue }
                 windows[period] = window
             }
             if windows.isEmpty { return nil }
             let key = group.buckets.map { bucket in
                 let suffix = "-" + bucket.window
                 return bucket.id.hasSuffix(suffix) ? String(bucket.id.dropLast(suffix.count)) : bucket.id
-            }.sorted().first ?? group.name
+            }.min() ?? group.name
             return QuotaGroup(id: key, name: group.name, windows: windows)
         }
-        let account = payload.payload.accountID?.hash ?? "local-agy"
-        return report(agent: .antigravity, account: account, source: .antigravityCLI, at: date, groups: groups)
+        guard !groups.isEmpty else { return ProbeReport(issue: .noWindows) }
+        return ProbeReport(reading: QuotaReading(agent: .antigravity, account: payload.account_id?.hash ?? "local-agy",
+                                                source: .antigravityCLI, capturedAt: date, groups: groups))
     }
 
     static func antigravityCredits(_ data: Data, at date: Date) throws -> CreditReading {
-        let payload: AGYCommand<AGYCredits> = try agyResponse(data, command: "credits")
-        guard let balance = payload.payload.remainingCredits, balance.isFinite, balance >= 0 else {
+        let payload: AGYCredits = try agyResponse(data, command: "credits")
+        guard let balance = payload.remaining_credits, balance.isFinite, balance >= 0 else {
             throw ProbeIssue.invalidResponse
         }
         return CreditReading(agent: .antigravity, source: "Antigravity CLI", account: "local-agy", capturedAt: date,
@@ -100,9 +109,9 @@ enum ProviderDecoders {
 
     static func claudeStatusLine(_ data: Data, identity: ClaudeCacheIdentity? = nil, at date: Date) throws -> QuotaReading? {
         let payload = try JSONDecoder().decode(ClaudeStatusPayload.self, from: data)
-        let limits = payload.rateLimits
-        let account = identity?.statusLineKey(durationMS: payload.cost?.totalDurationMS, at: date) ?? "local-claude-statusline"
-        let windows = claudeWindows(limits?.fiveHour?.window, limits?.sevenDay?.window)
+        let limits = payload.rate_limits
+        let account = identity?.statusLineKey(durationMS: payload.cost?.total_duration_ms, at: date) ?? "local-claude-statusline"
+        let windows = claudeWindows(limits?.five_hour?.window, limits?.seven_day?.window)
         guard !windows.isEmpty else { return nil }
         return QuotaReading(agent: .claude, account: account, source: .claudeStatusLine,
                             capturedAt: date, groups: [QuotaGroup(id: "claude", name: "共用额度", windows: windows)])
@@ -111,33 +120,25 @@ enum ProviderDecoders {
     static func claudeDesktop(_ data: Data, organization: String? = nil, at date: Date) throws -> [QuotaReading] {
         let value = try JSONDecoder().decode(ClaudeDesktopHistory.self, from: data)
         guard let account = organization ?? value.samples.max(by: { $0.t < $1.t })?.org else { return [] }
+        let accountKey = opaqueID(account)
         return value.samples.compactMap { sample in
             guard sample.org == account, let timestamp = epoch(sample.t / 1_000),
                   timestamp <= date, date.timeIntervalSince(timestamp) < 8 * 86_400 else { return nil }
             let windows = claudeWindows(sample.u.fh.flatMap { QuotaWindow(used: $0, resetAt: nil) },
                                         sample.u.sd.flatMap { QuotaWindow(used: $0, resetAt: nil) })
             guard !windows.isEmpty else { return nil }
-            return QuotaReading(agent: .claude, account: opaqueID(account), source: .claudeDesktop,
+            return QuotaReading(agent: .claude, account: accountKey, source: .claudeDesktop,
                                 capturedAt: timestamp, groups: [QuotaGroup(id: "claude", name: "共用额度", windows: windows)])
         }
         .sorted { $0.capturedAt < $1.capturedAt }
     }
 
-    private static func agyResponse<T: Decodable>(_ data: Data, command: String) throws -> AGYCommand<T> {
+    private static func agyResponse<T: Decodable>(_ data: Data, command: String) throws -> T {
         let reply = try JSONDecoder().decode(AGYReply<T>.self, from: data)
-        guard reply.status == "SUCCESS", reply.numTurns == 0, let output = reply.command, output.name == command else {
+        guard reply.status == "SUCCESS", reply.num_turns == 0, let output = reply.command, output.name == command else {
             throw ProbeIssue.invalidResponse
         }
-        return output
-    }
-
-    private static func report(
-        agent: Agent, account: String, source: QuotaSource, at date: Date,
-        groups: [QuotaGroup], credits: CreditReading? = nil
-    ) -> ProbeReport {
-        if groups.isEmpty { return ProbeReport(issue: .noWindows, credits: credits) }
-        return ProbeReport(reading: QuotaReading(agent: agent, account: account, source: source, capturedAt: date, groups: groups),
-                           credits: credits)
+        return output.data
     }
 
     private static func claudeWindows(_ five: QuotaWindow?, _ week: QuotaWindow?) -> [QuotaPeriod: QuotaWindow] {
@@ -155,21 +156,8 @@ private struct CodexReply: Decodable {
         let accountId: String?
         let rateLimits: RateLimits?
         let rateLimitsByLimitId: [String: RateLimits]?
-        let rateLimitResetCredits: CreditSummary?
-        let ordinaryUsageAllowed: Bool?
-
-        enum CodingKeys: String, CodingKey {
-            case accountId, rateLimits, rateLimitsByLimitId, rateLimitResetCredits, ordinaryUsageAllowed
-        }
-
-        init(from decoder: Decoder) throws {
-            let fields = try decoder.container(keyedBy: CodingKeys.self)
-            accountId = try fields.decodeIfPresent(String.self, forKey: .accountId)
-            rateLimits = try fields.decodeIfPresent(RateLimits.self, forKey: .rateLimits)
-            rateLimitsByLimitId = try fields.decodeIfPresent([String: RateLimits].self, forKey: .rateLimitsByLimitId)
-            ordinaryUsageAllowed = try? fields.decode(Bool.self, forKey: .ordinaryUsageAllowed)
-            rateLimitResetCredits = try? fields.decode(CreditSummary.self, forKey: .rateLimitResetCredits)
-        }
+        @OptionalDetail var rateLimitResetCredits: CreditSummary?
+        @OptionalDetail var ordinaryUsageAllowed: Bool?
     }
 
     struct RateLimits: Decodable {
@@ -177,26 +165,10 @@ private struct CodexReply: Decodable {
         let limitName: String?
         let primary: Window?
         let secondary: Window?
-        let credits: CreditSnapshot?
-        let planType: String?
-        let rateLimitReachedType: String?
-        let spendControlReached: Bool?
-
-        enum CodingKeys: String, CodingKey {
-            case limitId, limitName, primary, secondary, credits, planType, rateLimitReachedType, spendControlReached
-        }
-
-        init(from decoder: Decoder) throws {
-            let fields = try decoder.container(keyedBy: CodingKeys.self)
-            limitId = try fields.decodeIfPresent(String.self, forKey: .limitId)
-            limitName = try fields.decodeIfPresent(String.self, forKey: .limitName)
-            primary = try fields.decodeIfPresent(Window.self, forKey: .primary)
-            secondary = try fields.decodeIfPresent(Window.self, forKey: .secondary)
-            planType = try? fields.decode(String.self, forKey: .planType)
-            rateLimitReachedType = try? fields.decode(String.self, forKey: .rateLimitReachedType)
-            spendControlReached = try? fields.decode(Bool.self, forKey: .spendControlReached)
-            credits = try? fields.decode(CreditSnapshot.self, forKey: .credits)
-        }
+        @OptionalDetail var credits: CreditSnapshot?
+        @OptionalDetail var planType: String?
+        @OptionalDetail var rateLimitReachedType: String?
+        @OptionalDetail var spendControlReached: Bool?
     }
 
     struct Window: Decodable {
@@ -232,32 +204,17 @@ private struct CodexReply: Decodable {
 
 private struct AGYReply<T: Decodable>: Decodable {
     let status: String
-    let numTurns: Int
-    let command: AGYCommand<T>?
+    let num_turns: Int
+    let command: Command?
 
-    enum CodingKeys: String, CodingKey {
-        case status, command
-        case numTurns = "num_turns"
-    }
-}
-
-private struct AGYCommand<T: Decodable>: Decodable {
-    let name: String
-    let payload: T
-
-    enum CodingKeys: String, CodingKey {
-        case name
-        case payload = "data"
+    struct Command: Decodable {
+        let name: String
+        let data: T
     }
 }
 
 private struct AGYUsage: Decodable {
-    let accountID: QuotaAccountID?
-    enum CodingKeys: String, CodingKey {
-        case accountID = "account_id"
-        case groups
-    }
-
+    let account_id: QuotaAccountID?
     let groups: [Group]
 
     struct Group: Decodable {
@@ -266,66 +223,25 @@ private struct AGYUsage: Decodable {
     }
 
     struct Bucket: Decodable {
-        let id: String
-        let window: String
-        let remainingFraction: Double?
-        let resetTime: String?
-
-        enum CodingKeys: String, CodingKey {
-            case id, window
-            case remainingFraction = "remaining_fraction"
-            case resetTime = "reset_time"
-        }
+        let id, window: String
+        let remaining_fraction: Double?
+        let reset_time: String?
     }
 }
 
 private struct AGYCredits: Decodable {
-    let remainingCredits: Double?
-
-    enum CodingKeys: String, CodingKey {
-        case remainingCredits = "remaining_credits"
-    }
+    let remaining_credits: Double?
 }
 
 private struct ClaudeStatusPayload: Decodable {
-    let cost: Cost?
-    let rateLimits: RateLimits?
+    @OptionalDetail var cost: Cost?
+    let rate_limits: RateLimits?
 
-    struct Cost: Decodable {
-        let totalDurationMS: Double?
-        enum CodingKeys: String, CodingKey { case totalDurationMS = "total_duration_ms" }
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case cost
-        case rateLimits = "rate_limits"
-    }
-
-    init(from decoder: Decoder) throws {
-        let fields = try decoder.container(keyedBy: CodingKeys.self)
-        rateLimits = try fields.decodeIfPresent(RateLimits.self, forKey: .rateLimits)
-        cost = try? fields.decode(Cost.self, forKey: .cost)
-    }
-
-    struct RateLimits: Decodable {
-        let fiveHour: Window?
-        let sevenDay: Window?
-
-        enum CodingKeys: String, CodingKey {
-            case fiveHour = "five_hour"
-            case sevenDay = "seven_day"
-        }
-    }
-
+    struct Cost: Decodable { let total_duration_ms: Double? }
+    struct RateLimits: Decodable { let five_hour, seven_day: Window? }
     struct Window: Decodable {
-        let usedPercentage: Double?
-        let resetsAt: Double?
-        var window: QuotaWindow? { usedPercentage.flatMap { QuotaWindow(used: $0, resetAt: epoch(resetsAt)) } }
-
-        enum CodingKeys: String, CodingKey {
-            case usedPercentage = "used_percentage"
-            case resetsAt = "resets_at"
-        }
+        let used_percentage, resets_at: Double?
+        var window: QuotaWindow? { used_percentage.flatMap { QuotaWindow(used: $0, resetAt: epoch(resets_at)) } }
     }
 }
 

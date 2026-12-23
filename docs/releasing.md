@@ -21,6 +21,8 @@ sh scripts/package-release.sh
 
 **Developer ID 分发**　如有可用的 Developer ID Application 证书和钥匙串中的 notarytool 配置，打包前同时设置 `YUSAGE_DEVELOPER_ID` 和 `YUSAGE_NOTARY_PROFILE`。前者是证书完整名称，后者是配置名。脚本会对应用启用强化运行时、签名应用和 DMG、提交 Apple 公证并装订票据。任一步骤失败即停止。不要把凭据写入项目。[Apple 公证流程](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
 
+**调试符号**　打包脚本只从应用内的可执行文件副本移除本地符号，再签名。SwiftPM 的原始二进制和 `YUsage.dSYM` 留在构建目录。发布前用 `xcrun dwarfdump --uuid` 逐架构核对应用和 dSYM，按版本保存匹配的 dSYM，便于还原崩溃调用栈。
+
 ## 发布清单
 
 - [ ] 用浏览器在干净环境下载，保留下载属性，检查系统提示和首次打开入口。分别记录 Apple 芯片、Intel 和最低支持系统的实测范围。

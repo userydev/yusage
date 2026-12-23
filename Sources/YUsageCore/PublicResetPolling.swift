@@ -188,10 +188,16 @@ public actor PublicResetPolling {
         }
         // A valid delta-seconds value can exceed the range of Int.
         if !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }) { return latest }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        return formatter.date(from: text).map { min($0, latest) }
+        return httpDate(text).map { min($0, latest) }
     }
 }
+
+private let httpDateFormatter: DateFormatter = {
+    let date = DateFormatter()
+    date.locale = Locale(identifier: "en_US_POSIX")
+    date.timeZone = TimeZone(secondsFromGMT: 0)
+    date.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+    return date
+}()
+
+func httpDate(_ text: String) -> Date? { httpDateFormatter.date(from: text) }

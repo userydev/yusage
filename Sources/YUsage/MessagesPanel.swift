@@ -142,7 +142,7 @@ struct MessagesPanel: View {
             let groups = Dictionary(grouping: scoped) { group($0, now: now) }
             ForEach(["即将生效", "今天", "昨天", "本周", "更早"], id: \.self) { key in
                 if let rows = groups[key] {
-                    VStack(alignment: .leading, spacing: 5) {
+                    LazyVStack(alignment: .leading, spacing: 5) {
                         Text(locale.text(key)).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         ForEach(rows) { item in
                             NewsRow(store: store, item: item, now: now, upcoming: key == "即将生效")

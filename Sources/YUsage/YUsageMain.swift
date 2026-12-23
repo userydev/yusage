@@ -134,29 +134,38 @@ private struct ProbeLine: Encodable {
     let login: String?
 }
 
-struct ResetAnimation {
-    let start: ContinuousClock.Instant
-    var deadline: ContinuousClock.Instant { start.advanced(by: .milliseconds(900)) }
+/// The menu sleeps until its next visible change. Store and workspace events can wake it earlier.
+struct MenuSchedule {
+    private(set) var period: QuotaPeriod?
+    private var alternateAt: Date?
 
-    init?(noticeAge: TimeInterval, now: ContinuousClock.Instant) {
-        guard noticeAge < 0.9 else { return nil }
-        start = now.advanced(by: .seconds(-max(0, noticeAge)))
-    }
-
-    func opacity(at now: ContinuousClock.Instant) -> Double {
-        let progress = start.duration(to: now) / .milliseconds(600)
-        return 0.6 + 0.4 * min(1, max(0, progress))
+    mutating func update(at now: Date, display: MenuQuotaDisplay, next: Date, rotation: Date?,
+                         resetAt: Date?, pulse: Bool, motion: Bool) -> (deadline: Date, opacity: Double) {
+        var due = min(next, rotation ?? .distantFuture)
+        if display == .alternate {
+            if now >= (alternateAt ?? .distantPast) {
+                period = period == .fiveHours ? .week : .fiveHours
+                alternateAt = now.addingTimeInterval(5)
+            }
+            due = min(due, alternateAt ?? .distantFuture)
+        } else {
+            alternateAt = nil
+            period = nil
+        }
+        if motion && pulse { due = min(due, Date(timeIntervalSince1970: floor(now.timeIntervalSince1970) + 1)) }
+        if let resetAt {
+            let age = now.timeIntervalSince(resetAt)
+            if age < 4 { due = min(due, resetAt.addingTimeInterval(4)) }
+            if motion && (0..<0.6).contains(age) {
+                return (min(due, now.addingTimeInterval(0.08)), 0.6 + 0.4 * age / 0.6)
+            }
+        }
+        return (due, 1)
     }
 }
 
 @MainActor
-private struct MenuBarItem {
-    let status: NSStatusItem
-    let newsDot = MenuNewsDot()
-}
-
-@MainActor
-private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     private let store: UsageStore
     private let popover = NSPopover()
     private weak var popoverAnchor: NSStatusBarButton?
@@ -165,20 +174,16 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     private let workspaceNavigation = WorkspaceNavigation()
     private var workspace: NSWindow?
     private weak var sidebarButton: NSButton?
-    private var combinedItem: MenuBarItem?
-    private var agentItems: [Agent: MenuBarItem] = [:]
-    private var changes: AnyCancellable?
+    private var combinedItem: NSStatusItem?
+    private var agentItems: [Agent: NSStatusItem] = [:]
+    private let newsDot = MenuNewsDot()
+    private var observers = Set<AnyCancellable>()
     private var tick: Timer?
-    private var quotaRotation: Timer?
-    private var rotatingQuotaPeriod: QuotaPeriod?
-    private var animation: Timer?
-    private var wake: NSObjectProtocol?
-    private var activation: NSObjectProtocol?
-    private var displayOptions: NSObjectProtocol?
+    private var updatePending = false
     private var menuSelection = MenuSelection()
-    private var displayedNews: MenuNewsSnapshot?
-    private var animatedNotice: String?
-    private var resetAnimation: ResetAnimation?
+    private var running: Set<String> = []
+    private var schedule = MenuSchedule()
+    private var rotatingQuotaPeriod: QuotaPeriod? { schedule.period }
     private var chromeLocale: AppLocale?
 
     init(files: UsageFiles) {
@@ -190,35 +195,38 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         popover.delegate = self
         popover.behavior = .transient
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let workspace = NSWorkspace.shared
+        let center = workspace.notificationCenter
+        // Permission, progress and error changes only affect the panels.
+        func observe<Value>(_ value: Published<Value>.Publisher) {
+            value.dropFirst().sink { [weak self] _ in self?.requestUpdate() }.store(in: &observers)
+        }
+        observe(store.$settings)
+        observe(store.$quota)
+        observe(store.$clients)
+        observe(store.$credit)
+        observe(store.$lastReset)
+        center.publisher(for: NSWorkspace.didWakeNotification).sink { [weak self] _ in
+            self?.refreshFrontmostApplication()
+            self?.requestUpdate()
+            Task { await self?.store.refreshAfterWake() }
+        }.store(in: &observers)
+        center.publisher(for: NSWorkspace.didActivateApplicationNotification).sink { [weak self] _ in
+            self?.refreshFrontmostApplication()
+        }.store(in: &observers)
+        center.publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification).sink { [weak self] _ in
+            self?.requestUpdate()
+        }.store(in: &observers)
+        let supported = Set(Agent.supportedAgents.compactMap(\.desktopBundleIdentifier))
+        workspace.publisher(for: \.runningApplications).map { apps in
+            supported.intersection(apps.lazy.compactMap { $0.isTerminated ? nil : $0.bundleIdentifier })
+        }.removeDuplicates().sink { [weak self] ids in
+            guard let self else { return }
+            self.running = ids
+            if self.menuSelection.effectiveMode(self.store.settings.mode) == .followApps { self.requestUpdate() }
+        }.store(in: &observers)
         refreshFrontmostApplication()
-        updateGlyph()
-        changes = store.objectWillChange.sink { [weak self] _ in
-            Task { @MainActor in
-                self?.startAnimation()
-                self?.updateGlyph()
-            }
-        }
-        tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tickMenu() }
-        }
-        wake = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                self?.refreshFrontmostApplication()
-                await self?.store.refreshAfterWake()
-            }
-        }
-        activation = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.refreshFrontmostApplication() }
-        }
-        displayOptions = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.updateGlyph() }
-        }
+        requestUpdate()
         store.openMessages = { [weak self] in self?.showWorkspace(.messages($0)) }
         store.start()
         if CommandLine.arguments.contains("--show-quotas") || CommandLine.arguments.contains("--show-workspace") {
@@ -233,19 +241,19 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
     }
 
-    private func makeStatusItem(autosaveName: String? = nil) -> MenuBarItem {
+    private func makeStatusItem(autosaveName: String? = nil) -> NSStatusItem {
         let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let autosaveName { status.autosaveName = autosaveName }
         status.button?.target = self
         status.button?.action = #selector(statusItemClicked(_:))
         status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         status.button?.imagePosition = .imageOnly
-        return MenuBarItem(status: status)
+        return status
     }
 
     private var firstStatusButton: NSStatusBarButton? {
-        if let status = combinedItem?.status, status.isVisible { return status.button }
-        return Agent.allCases.lazy.compactMap { self.agentItems[$0]?.status.button }.first
+        if let combinedItem, combinedItem.isVisible { return combinedItem.button }
+        return Agent.allCases.lazy.compactMap { self.agentItems[$0]?.button }.first
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -260,13 +268,9 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     func applicationWillTerminate(_ notification: Notification) {
         stopPopoverClickMonitoring()
         tick?.invalidate()
-        quotaRotation?.invalidate()
-        combinedItem?.newsDot.stop()
-        for item in agentItems.values { item.newsDot.stop() }
-        animation?.invalidate()
-        if let wake { NSWorkspace.shared.notificationCenter.removeObserver(wake) }
-        if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
-        if let displayOptions { NSWorkspace.shared.notificationCenter.removeObserver(displayOptions) }
+        observers.removeAll()
+        store.stop()
+        newsDot.stop()
     }
 
     @objc private func statusItemClicked(_ button: NSStatusBarButton) {
@@ -306,6 +310,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         if popover.isShown {
             popoverAnchor = button
             startPopoverClickMonitoring()
+            requestUpdate()
         }
     }
 
@@ -314,6 +319,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
             popoverAnchor = nil
             popover.contentViewController = nil
             stopPopoverClickMonitoring()
+            requestUpdate()
         }
     }
 
@@ -359,6 +365,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
             )
             window.title = "YUsage"
             window.isReleasedWhenClosed = false
+            window.delegate = self
             let sidebarButton = NSButton(image: NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: nil)!,
                                          target: self, action: #selector(toggleWorkspaceSidebar))
             sidebarButton.isBordered = false
@@ -388,6 +395,11 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         workspace?.makeKeyAndOrderFront(nil)
     }
 
+    func windowWillClose(_ notification: Notification) {
+        // Drop the SwiftUI view tree and its timelines when only the menu bar remains.
+        if notification.object as? NSWindow === workspace { workspace = nil }
+    }
+
     private func localizeSidebarButton(in locale: AppLocale) {
         let label = locale.text("显示或隐藏侧栏")
         sidebarButton?.toolTip = label
@@ -402,8 +414,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
     }
 
-    private func combinedMenuWidth(reservingNews: Bool) -> CGFloat {
-        let eligible = store.activeAgents
+    private func combinedMenuWidth(_ eligible: [Agent], reservingNews: Bool) -> CGFloat {
         let counts = Dictionary(uniqueKeysWithValues: eligible.map { agent in
             let glyph = MenuGlyph(agent: agent, group: store.group(for: agent), newsMark: nil, notice: nil)
             return (agent, glyph.periods(compact: false, preferredPeriod: rotatingQuotaPeriod).count)
@@ -419,89 +430,28 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         return max(single, fallback)
     }
 
-    private func visibleAgents(at now: Date, news: MenuNews) -> [Agent] {
-        let mode = menuSelection.effectiveMode(store.settings.mode)
-        let eligible = store.activeAgents
-        let running: Set<String> = mode == .followApps ? Set(NSWorkspace.shared.runningApplications.compactMap {
-            $0.isTerminated ? nil : $0.bundleIdentifier
-        }) : []
-        let pending = news.alerts.first { eligible.contains($0.agent.quotaOwner) }
-        let recent = store.lastNotice.flatMap { $0.kind == .reset && now.timeIntervalSince($0.observedAt) <= 4 ? $0.agent : nil }
-        return menuSelection.agents(
-            mode: mode, pinned: store.settings.pinned, pendingEvent: pending?.agent ?? recent,
-            eligible: eligible, runningBundleIdentifiers: running
-        )
-    }
-
     private func refreshFrontmostApplication() {
         let app = NSWorkspace.shared.frontmostApplication
         guard app?.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         if menuSelection.setFrontmost(bundleIdentifier: app?.bundleIdentifier, now: .now) {
-            updateGlyph()
+            requestUpdate()
         }
     }
 
-    private func tickMenu() {
-        let now = Date.now
-        let mode = menuSelection.effectiveMode(store.settings.mode)
-        let changed = menuSelection.advance(
-            mode: mode, panelOpen: popover.isShown, now: now, eligible: store.activeAgents
-        )
-        let snapshot = store.menuNews(at: now)
-        let news = snapshot.news
-        let visible = visibleAgents(at: now, news: news)
-        let pulse = mode != .followApps && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion &&
-            visible.contains { news.mark(for: $0) != nil }
-        let appsChanged = mode == .followApps && Set(visible) != Set(agentItems.keys)
-        if changed || appsChanged || mode == .events || snapshot !== displayedNews || pulse {
-            updateGlyph()
+    private func requestUpdate() {
+        guard !updatePending else { return }
+        updatePending = true
+        Task { @MainActor [weak self] in
+            self?.updatePending = false
+            self?.updateGlyph()
         }
-    }
-
-    private func startAnimation() {
-        guard let current = store.lastNotice, current.kind == .reset, animatedNotice != current.id,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-              let timing = ResetAnimation(noticeAge: Date.now.timeIntervalSince(current.observedAt),
-                                          now: .now) else { return }
-        animatedNotice = current.id
-        resetAnimation = timing
-        animation?.invalidate()
-        animation = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.animatedNotice == current.id else { return }
-                if ContinuousClock.now >= timing.deadline {
-                    self.animation?.invalidate()
-                    self.animation = nil
-                    self.resetAnimation = nil
-                }
-                self.updateGlyph()
-            }
-        }
-    }
-
-    private func updateQuotaRotation() {
-        guard store.settings.menuQuotaDisplay == .alternate else {
-            quotaRotation?.invalidate()
-            quotaRotation = nil
-            rotatingQuotaPeriod = nil
-            return
-        }
-        guard quotaRotation == nil else { return }
-        rotatingQuotaPeriod = .fiveHours
-        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.rotatingQuotaPeriod = self.rotatingQuotaPeriod == .fiveHours ? .week : .fiveHours
-                self.updateGlyph()
-            }
-        }
-        quotaRotation = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func updateGlyph() {
-        updateQuotaRotation()
         let now = Date.now
+        let mode = menuSelection.effectiveMode(store.settings.mode)
+        let eligible = store.activeAgents
+        _ = menuSelection.advance(mode: mode, panelOpen: popover.isShown, now: now, eligible: eligible)
         let locale = store.locale
         if chromeLocale != locale {
             chromeLocale = locale
@@ -509,27 +459,38 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
         let snapshot = store.menuNews(at: now)
         let news = snapshot.news
-        let visible = visibleAgents(at: now, news: news)
-        displayedNews = snapshot
-        let separate = menuSelection.effectiveMode(store.settings.mode) == .followApps && !visible.isEmpty
+        let reset = store.lastReset
+        let recent = reset.flatMap { now.timeIntervalSince($0.observedAt) < 4 ? $0.agent : nil }
+        let pending = news.alerts.first { eligible.contains($0.agent.quotaOwner) }
+        let visible = menuSelection.agents(mode: mode, pinned: store.settings.pinned, pendingEvent: pending?.agent ?? recent,
+                                           eligible: eligible, runningBundleIdentifiers: running)
+        let separate = mode == .followApps && !visible.isEmpty
         synchronizeAgentItems(separate ? visible : [])
         let glyphs = visible.map { agent in
-            MenuGlyph(
-                agent: agent, group: store.group(for: agent), newsMark: news.mark(for: agent),
-                notice: store.lastNotice?.agent == agent ? store.lastNotice : nil
-            )
+            MenuGlyph(agent: agent, group: store.group(for: agent), newsMark: news.mark(for: agent),
+                      notice: reset?.agent == agent ? .reset : nil)
         }
+        let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let frame = schedule.update(at: now, display: store.settings.menuQuotaDisplay, next: snapshot.nextUpdate,
+                                    rotation: menuSelection.rotationAt, resetAt: reset?.observedAt,
+                                    pulse: !separate && glyphs.contains { $0.newsMark != nil }, motion: motion)
+        tick?.invalidate()
+        let timer = Timer(fire: frame.deadline, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.requestUpdate() }
+        }
+        tick = timer
+        RunLoop.main.add(timer, forMode: .common)
         if separate {
             for glyph in glyphs {
                 guard let item = agentItems[glyph.agent] else { continue }
                 let alerts = news.alerts.filter { $0.agent == glyph.agent }
                 updateStatusItem(item, glyphs: [glyph], compact: true, arrival: alerts.map(\.observedAt).max(),
-                                 alertTooltip: MenuNews.tooltip(alerts, locale: locale), now: now)
+                                 alertTooltip: MenuNews.tooltip(alerts, locale: locale), now: now, opacity: frame.opacity)
             }
         } else if let combinedItem {
             updateStatusItem(combinedItem, glyphs: glyphs, compact: false, arrival: news.hiddenArrival(visible: visible),
-                             alertTooltip: snapshot.tooltip, now: now,
-                             minimumWidth: combinedMenuWidth(reservingNews: !news.alerts.isEmpty))
+                             alertTooltip: snapshot.tooltip, now: now, opacity: frame.opacity,
+                             minimumWidth: combinedMenuWidth(eligible, reservingNews: !news.alerts.isEmpty))
         }
     }
 
@@ -537,35 +498,34 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         let desired = Set(agents)
         for agent in agentItems.keys.filter({ !desired.contains($0) }) {
             guard let item = agentItems.removeValue(forKey: agent) else { continue }
-            if item.status.button === popoverAnchor { popover.performClose(nil) }
-            item.newsDot.stop()
-            NSStatusBar.system.removeStatusItem(item.status)
+            if item.button === popoverAnchor { popover.performClose(nil) }
+            NSStatusBar.system.removeStatusItem(item)
         }
         for agent in agents where agentItems[agent] == nil {
             agentItems[agent] = makeStatusItem(autosaveName: "YUsage.\(agent.rawValue)")
         }
-        if let status = combinedItem?.status, status.isVisible != agents.isEmpty {
+        if let status = combinedItem, status.isVisible != agents.isEmpty {
+            if !agents.isEmpty { newsDot.stop() }
             if !agents.isEmpty && status.button === popoverAnchor { popover.performClose(nil) }
             status.isVisible = agents.isEmpty
         }
     }
 
-    private func updateStatusItem(_ item: MenuBarItem, glyphs: [MenuGlyph], compact: Bool, arrival: Date?,
-                                  alertTooltip: String?, now: Date, minimumWidth: CGFloat = 0) {
-        guard let button = item.status.button else { return }
+    private func updateStatusItem(_ item: NSStatusItem, glyphs: [MenuGlyph], compact: Bool, arrival: Date?,
+                                  alertTooltip: String?, now: Date, opacity: Double, minimumWidth: CGFloat = 0) {
+        guard let button = item.button else { return }
         let locale = store.locale
         let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let appearance = button.effectiveAppearance
         let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        let opacity = store.lastNotice?.id == animatedNotice ? resetAnimation?.opacity(at: .now) : nil
         let image = MenuGlyphImage.make(glyphs, palette: store.settings.selectedMenuPalette,
                                         shape: store.settings.shape, frame: store.settings.selectedMenuFrame,
-                                        now: now, dark: dark, motion: motion, resetOpacity: opacity ?? 1,
+                                        now: now, dark: dark, motion: motion, resetOpacity: opacity,
                                         hiddenArrival: arrival, drawsDot: compact, compact: compact,
                                         preferredPeriod: rotatingQuotaPeriod, minimumWidth: minimumWidth)
-        if compact && item.status.length != image.size.width { item.status.length = image.size.width }
+        if compact && item.length != image.size.width { item.length = image.size.width }
         button.image = image
-        if !compact { item.newsDot.update(button: button, arrival: arrival, now: now, motion: motion, dark: dark) }
+        if !compact { newsDot.update(button: button, arrival: arrival, now: now, motion: motion, dark: dark) }
         button.setAccessibilityHelp(locale.text("点按查看剩余额度。弹窗底部可打开主窗口和快捷设置。"))
         if !compact, let alertTooltip {
             if button.toolTip != alertTooltip {
