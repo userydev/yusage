@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import UsageLogReader
+import ZstdDecoder
 import zlib
 
 /// Chromium Simple Cache v5. Derive just the usage filenames, never enumerate the

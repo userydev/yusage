@@ -3,14 +3,14 @@ import SwiftUI
 import YUsageCore
 
 enum WorkspaceRoute: Hashable {
-    case calendar, overview
+    case overview
     case messages(Agent?)
     case account(Agent)
 }
 
 @MainActor
 final class WorkspaceNavigation: ObservableObject {
-    @Published var selection: WorkspaceRoute? = .calendar { didSet { compactSidebar = false } }
+    @Published var selection: WorkspaceRoute? = .overview { didSet { compactSidebar = false } }
     @Published var unreadOnly = false
     @Published var showsSources = false
     @Published var showsSidebar = true
@@ -44,11 +44,10 @@ struct WorkspacePanel: View {
                     Group {
                         switch navigation.selection {
                         case .account(let agent): AgentMethodPanel(agent: agent, store: store).id(agent)
-                        case .overview: QuotaPanel(store: store, openWorkspace: navigation.select, fixedNow: fixedNow)
+                        case .overview, nil: QuotaPanel(store: store, openWorkspace: navigation.select, fixedNow: fixedNow)
                         case .messages(let agent):
                             MessagesPanel(store: store, agent: Binding(get: { agent }, set: { navigation.selection = .messages($0) }),
                                           unreadOnly: $navigation.unreadOnly, showsSources: $navigation.showsSources, fixedNow: fixedNow)
-                        case .calendar, nil: UsageCalendarPanel(store: store, tokens: store.tokenCalendar)
                         }
                     }
                     .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
@@ -70,11 +69,6 @@ struct WorkspacePanel: View {
 
     private var sidebar: some View {
         List(selection: $navigation.selection) {
-            HStack(spacing: 8) {
-                Image(systemName: "calendar").frame(width: 18)
-                Text(locale.text("用量日历"))
-            }
-            .tag(WorkspaceRoute.calendar)
             HStack(spacing: 8) {
                 Image(systemName: "square.grid.3x3").frame(width: 18)
                 Text(locale.text("额度一览"))

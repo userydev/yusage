@@ -67,15 +67,12 @@ struct UsageSettings: Codable {
     var menuPalette: MenuPalette?
     var menuFrame: MenuFrameShape?
     var language: AppLanguage?
-    private var storedLongContextThreshold: Int?
-    var longContextThreshold: Int {
-        get { storedLongContextThreshold ?? 200_000 }
-        set { storedLongContextThreshold = newValue }
-    }
+    // Preserve the older preference when saving quota settings.
+    private(set) var longContextThreshold: Int?
     private enum CodingKeys: String, CodingKey {
         case shape, mode, pinned, group, resets, publicFeeds, mutedPublicNotifications, paused, menuPalette, menuFrame, language
         case menuQuotaDisplay
-        case storedLongContextThreshold = "longContextThreshold"
+        case longContextThreshold
     }
     private enum LegacyKey: CodingKey { case credits }
 
@@ -101,7 +98,7 @@ struct UsageSettings: Codable {
         menuPalette = try c.decodeIfPresent(MenuPalette.self, forKey: .menuPalette)
         menuFrame = try c.decodeIfPresent(MenuFrameShape.self, forKey: .menuFrame)
         language = try c.decodeIfPresent(AppLanguage.self, forKey: .language)
-        storedLongContextThreshold = try c.decodeIfPresent(Int.self, forKey: .storedLongContextThreshold)
+        longContextThreshold = try c.decodeIfPresent(Int.self, forKey: .longContextThreshold)
     }
     var selectedMenuPalette: MenuPalette { menuPalette ?? .color }
     var selectedMenuFrame: MenuFrameShape { menuFrame ?? .square }
@@ -190,9 +187,6 @@ enum AccountStatus: Equatable {
 
 @MainActor
 final class UsageStore: ObservableObject {
-    // Keep the last tab across popovers, without persisting a thread ID or title.
-    @Published var showsSessionTab = false
-    let menuSessionReader = CodexSessionReader()
     @Published private(set) var quota: QuotaLedger
     @Published private(set) var credit: CreditLedger {
         didSet { cachedMenuNews = nil }
@@ -226,7 +220,6 @@ final class UsageStore: ObservableObject {
     @Published private(set) var lastNotice: UsageNotice?
 
     let offline: Bool
-    let tokenCalendar: TokenCalendarStore
     private let files: UsageFiles
     var claudeQuotaPaths: ClaudeQuotaPaths { ClaudeQuotaPaths(files: files) }
     private let providers: LocalProviders
@@ -247,7 +240,6 @@ final class UsageStore: ObservableObject {
         self.offline = offline
         self.permissionAccess = permissionAccess ?? notifications
         self.files = files
-        tokenCalendar = TokenCalendarStore(files: files)
         let providers = LocalProviders(files: files)
         self.providers = providers
         self.quotaProbe = { agent, manual in
@@ -487,7 +479,6 @@ final class UsageStore: ObservableObject {
     }
 
     func setGroup(_ group: String, for agent: Agent) { settings.group[agent] = group; saveSettings() }
-    func setLongContextThreshold(_ value: Int) { settings.longContextThreshold = value; saveSettings() }
     func setShape(_ shape: PixelShape) { settings.shape = shape; saveSettings() }
     func setMenuPalette(_ palette: MenuPalette) { settings.menuPalette = palette; saveSettings() }
     func setMenuFrame(_ frame: MenuFrameShape) { settings.menuFrame = frame; saveSettings() }

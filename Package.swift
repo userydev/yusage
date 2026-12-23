@@ -8,8 +8,8 @@ let package = Package(
     products: [.executable(name: "YUsage", targets: ["YUsage"])],
     dependencies: [.package(url: "https://github.com/facebook/zstd.git", exact: "1.6.0")],
     targets: [
-        .target(name: "UsageLogReader", dependencies: [.product(name: "libzstd", package: "zstd")]),
-        .target(name: "YUsageCore", dependencies: ["UsageLogReader"]),
+        .target(name: "ZstdDecoder", dependencies: [.product(name: "libzstd", package: "zstd")]),
+        .target(name: "YUsageCore", dependencies: ["ZstdDecoder"]),
         .executableTarget(name: "YUsage", dependencies: ["YUsageCore"],
                           resources: [.copy("AgentMarks"), .process("Localization")]),
         .testTarget(name: "YUsageCoreTests", dependencies: ["YUsageCore"], resources: [.copy("Fixtures")]),

@@ -28,20 +28,6 @@ enum PixelShape: String, CaseIterable, Codable, Identifiable, Sendable {
         path.addEllipse(in: rect.insetBy(dx: inset, dy: rect.height * 0.33))
         return path
     }
-
-    @MainActor
-    var toolbarImage: NSImage {
-        let ink = CGColor(gray: 0, alpha: 1)
-        let image = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { @Sendable rect in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.setFillColor(ink)
-            context.addPath(mark(in: rect.insetBy(dx: 1, dy: 1)))
-            context.fillPath(using: .evenOdd)
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
 }
 
 struct PixelOutline: InsettableShape {
@@ -76,17 +62,5 @@ struct PixelMark: View {
             }
         }
         .frame(width: size, height: size)
-    }
-}
-
-struct PixelShapePicker: View {
-    @ObservedObject var store: UsageStore
-
-    var body: some View {
-        Picker(store.locale.text("全局像素形状"), selection: Binding(get: { store.settings.shape }, set: store.setShape)) {
-            ForEach(PixelShape.allCases) { shape in
-                Text(store.locale.text(shape.name)).tag(shape)
-            }
-        }
     }
 }

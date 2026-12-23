@@ -3,7 +3,7 @@
 简体中文 · [English](README.en.md)
 
 YUsage 把 Codex、Claude Code、Antigravity 等 AI 编程工具的剩余额度和重置时间放进 macOS 菜单栏。
-扫一眼就能决定继续用哪个 Agent，也能回看本机 Token 用量，订阅公开重置和发卡消息。
+一眼看清哪个 Agent 还有额度。额度重置、发布新公告或重置卡到账时，YUsage 可以发出提醒。
 
 [下载 macOS 版](https://github.com/userydev/yusage/releases/latest) · [安装说明](#安装与连接) ·
 [菜单栏样式](#菜单栏样式) · [重置消息数据源](#重置消息数据源)
@@ -17,7 +17,7 @@ YUsage 把 Codex、Claude Code、Antigravity 等 AI 编程工具的剩余额度�
 **怎么看**　外框粗边的长度代表剩余额度比例。实心计时格越多，离重置越久。
 5 小时、周、月额度的每个实心格分别代表约 1 小时、1 天、5 天。点击图标可看具体比例和近期消息。
 
-**怎么换**　点击 **菜单栏 YUsage 图标 → 齿轮**，直接点预览应用样式。主窗口 **用量日历 → 齿轮** 也能打开设置。
+**怎么换**　点击 **菜单栏 YUsage 图标 → 齿轮**，直接点预览应用样式。也可以点主窗口 **额度一览** 或 **消息** 右上角的齿轮。
 
 | 设置 | 效果 |
 | --- | --- |
@@ -52,51 +52,43 @@ Orca、T3 Code、cmux 或 YDouble 在前台时，菜单栏显示自选常驻的�
 
 1. 从 [GitHub Releases](https://github.com/userydev/yusage/releases/latest) 下载 DMG，把 YUsage 拖到「应用程序」。
    支持 **macOS 14 或以上**，兼容 Apple 芯片与 Intel Mac。
-2. 登录要监控的 Agent 后打开 YUsage。点菜单栏图标看额度，点弹窗底部的窗口按钮进主窗口。
+2. 登录要监控的 Agent 后打开 YUsage。点菜单栏图标看额度，点弹窗底部的窗口按钮进入 **额度一览**。
 3. 在 **Agent 管理** 查看获取步骤、开启监控或单独刷新。在 **额度一览** 查看额度和重置卡。Claude Code 请在官方客户端登录。 [Claude Code 登录说明](https://code.claude.com/docs/en/authentication)
 
 发布页提供 DMG 的 SHA-256 校验文件。安装包使用临时签名。 [Apple 的首次打开说明](https://support.apple.com/zh-cn/102445)
 
-## 查看会话消耗
-
-- **菜单栏 → Codex 会话** 优先跟随 Codex 桌面端最近打开的本机会话。无法确认时标为「最近活动」，也可手动选择。面板打开时每 3 秒检查本机日志，显示本轮状态、模型、请求数、缓存命中、推理用量，以及最近一次输入占模型窗口的比例。
-- **用量日历 → 查看当日会话** 按选中日期查看。会话列表还可以筛选时间范围、项目，按最近请求、费用或 Token、上下文、时长排序。列表按筛选范围统计，右侧显示完整会话。窄窗口的详情在列表下方。
-- **会话详情 → 上下文来源** 从 Codex 日志识别开局指令、记忆、项目规则、Skill 目录和工具回传。可用目录与实际检测到的 Skill 读取分开列出。缓存属于输入，推理属于输出，均只计一次。可见文本按每 4 个 UTF-8 字节约 1 Token 粗估，不能和实测用量相加。
-
-会话分析只在本机进行，无需上传对话或授权辅助功能。
-
 ## 主窗口能看什么
 
-- **额度一览** 对比 5 小时、周和月额度，以及重置时间和消耗热力图。账户提供相应字段时，还会显示可用重置卡和积分余额。
-- **用量日历与分析** 在 12 个月热力图上按天查看 Token、额度重置和卡片到期。可按 Agent、模型、项目和时间筛选，再进入会话。等价 API 费用按公开标价估算，也可切换到 Token。
-- **消息** 汇总公开重置、发卡预告和个人到账。可按 Agent 或未读筛选，并打开原帖。生效时间按系统时区显示，需要时也标出太平洋时间。
+**额度一览** 是主窗口默认页。可以对比 5 小时、周或月额度，查看下次重置时间、可用重置卡和积分余额。
+右侧热力图根据相邻两次额度读数计算消耗，颜色越深表示消耗越多，空心格表示该时段没有读数。
 
-![用量日历显示每日 Token 热力图、选中日期的读数，以及用量分析摘要](docs/screenshots/calendar-zh-Hans.png)
+![额度一览中的剩余额度、重置卡、刷新按钮和时段消耗热力图](docs/screenshots/quotas-zh-Hans.png)
+
+**消息** 汇总公开重置、发卡公告和个人到账记录。可按 Agent 或未读状态筛选，查看本地时区的生效时间，也能打开原帖。
 
 <details>
-<summary>查看额度一览与消息页</summary>
-
-![额度一览中的剩余额度、重置时钟与消耗热力图](docs/screenshots/quotas-zh-Hans.png)
+<summary>查看消息页</summary>
 
 ![消息页中的公开重置预告、全员重置、发卡公告和示例账户到账](docs/screenshots/messages-zh-Hans.png)
 
 </details>
 
-界面示例使用合成的账户额度和用量。
+**Agent 管理** 列出各客户端的额度来源和获取步骤。点侧栏里的 Agent 即可查看详情、开关监控或单独刷新。
+以上截图使用示例数据。
 
 ## 支持的客户端
 
-| Agent | 额度或登录状态 | Token 用量记录 |
-| --- | --- | --- |
-| Codex | 已登录的 Codex App Server。 | 会话和归档日志。 |
-| Claude Code | 优先读取 Claude Desktop 本地响应缓存，再看状态栏和同组织的用量历史。 | 项目会话的 `.jsonl`。 |
-| Gemini | 5 小时与周额度、重置时间、Google AI 点数、Flow 可用点数和 Colab 计算单元。 | 暂不采集。 |
-| Antigravity | 已登录的 `agy` **1.1.11+**，通过 `/quota` 读取。 | 桌面端与 CLI 的会话日志。 |
-| Cursor | 共用 Grok Build CLI 登录和额度。 | 本机 `state.vscdb`。 |
-| Grok Build | `grok whoami --format json` 识别登录，`grok usage --json` 读取额度。 | 本机 `usage.json`，按轮次统计。 |
-| OpenCode | 检测鉴权配置。 | 本机 `opencode.db`。 |
-| Kimi Code | 读取 CLI 登录的 5 小时和周额度。 | 本机 `wire.jsonl`。 |
-| GitHub Copilot | 通过已登录的 Copilot CLI 读取账户的月度额度。 | 本机 `session-store.db`。 |
+| Agent | 额度或登录状态 |
+| --- | --- |
+| Codex | 已登录的 Codex App Server。 |
+| Claude Code | 优先读取 Claude Desktop 本地响应缓存，再看状态栏和同组织的用量历史。 |
+| Gemini | 5 小时与周额度、重置时间、Google AI 点数、Flow 可用点数和 Colab 计算单元。 |
+| Antigravity | 已登录的 `agy` **1.1.11+**，通过 `/quota` 读取。 |
+| Cursor | 共用 Grok Build CLI 登录和额度。 |
+| Grok Build | `grok whoami --format json` 识别登录，`grok usage --json` 读取额度。 |
+| OpenCode | 检测鉴权配置。 |
+| Kimi Code | 读取 CLI 登录的 5 小时和周额度。 |
+| GitHub Copilot | 通过已登录的 Copilot CLI 读取账户的月度额度。 |
 
 **[YUsage Chrome 扩展](docs/chrome.md) 每 10 分钟后台同步 Gemini 用量、Google AI 点数、Flow 可用点数和 Colab 计算单元。** 保持 Chrome 运行并登录 Google 即可，无需打开网页或授权辅助功能。扩展里的「刷新全部」立即联网查询，YUsage 的「读取本地」只读本机快照与已授权的面板。Flow 可用总额可能包含 Google AI 点数，两项不能相加。关闭 Gemini 额度监控可暂停扩展查询。
 
@@ -110,7 +102,7 @@ Orca、T3 Code、cmux 或 YDouble 在前台时，菜单栏显示自选常驻的�
 
 **自动刷新** 每轮额度检查结束后等待 10 分钟。Claude 只重读本地文件，Status Line 快照由 Claude Code 在状态栏更新时写入。其他 Agent 优先显示缓存。前台应用和已识别的 CLI 通常每 10 分钟查询一次，后台应用至少间隔 15 分钟，通常在第 20 分钟查询。关闭后暂停定时查询，已知重置点到达后查一次，仍可手动刷新。识别到限流后等待 15 至 120 分钟，期间手动刷新也不会重试。
 
-[额度采集实现](Sources/YUsageCore/LocalProviders.swift) · [Token 读取实现](Sources/YUsageCore/DailyTokenSources.swift)
+[额度采集实现](Sources/YUsageCore/LocalProviders.swift) · [额度记录与重置判断](Sources/YUsageCore/QuotaMonitoring.swift)
 
 ## 重置消息数据源
 
@@ -143,7 +135,8 @@ Orca、T3 Code、cmux 或 YDouble 在前台时，菜单栏显示自选常驻的�
 
 ## 本机数据与开发
 
-用量日志在本机增量索引。设置、消息、额度快照与索引默认保存在 `~/Library/Application Support/YUsage/`，可用 `YUSAGE_DATA_DIR` 指定目录。
+设置、消息和额度快照默认保存在 `~/Library/Application Support/YUsage/`，可用 `YUSAGE_DATA_DIR` 指定目录。
+应用不扫描对话日志。升级后，旧版本生成的本机用量索引会原样保留。
 
 <details>
 <summary>源码构建与排查</summary>

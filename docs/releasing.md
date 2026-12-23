@@ -2,7 +2,7 @@
 
 在 `scripts/Info.plist` 更新版本。发布标签 `vX.Y.Z` 与 `CFBundleShortVersionString` 一致，每次发布递增 `CFBundleVersion`。发布提交和注解标签使用发布账号的 GitHub noreply 地址。
 
-在 `dev` 运行 `swift test`，将通过验证的提交合入 `main`，然后为发布提交添加注解标签。在该标签对应的源码中运行下面的命令。
+公开版以 `main` 为基线。`dev` 保留完整开发功能，从中选取改动时核对公开版范围。确认菜单栏直接显示额度、主窗口默认打开「额度一览」，并检查消息、提醒和 Agent 管理。在待发布的 `main` 上运行 `swift test` 和 `node --test Tests/Chrome/*.test.mjs`，通过后为发布提交添加注解标签。在该标签对应的源码中运行下面的命令。
 
 ```sh
 sh scripts/package-release.sh

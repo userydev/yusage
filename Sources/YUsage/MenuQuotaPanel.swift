@@ -18,15 +18,7 @@ struct MenuQuotaPanel: View {
                 }
                 .controlSize(.small)
             } else {
-                Picker(locale.text("菜单栏面板"), selection: $store.showsSessionTab) {
-                    Text(locale.text("剩余额度")).tag(false)
-                    Text(locale.text("Codex 会话")).tag(true)
-                }.pickerStyle(.segmented).labelsHidden()
-                if store.showsSessionTab {
-                    MenuSessionPanel(locale: locale, reader: store.menuSessionReader)
-                } else {
-                    quotaContent
-                }
+                quotaContent
             }
             Divider()
             footer
@@ -71,7 +63,7 @@ struct MenuQuotaPanel: View {
                                 .frame(width: 15, height: 15).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(agent.name).font(.system(size: 13, weight: .medium))
-                                if agent == .codex, let value = store.codexCreditValue(at: .now) {
+                                if agent == .codex, let value = store.codexCreditValue(at: fixedNow ?? .now) {
                                     Text(value).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                                 }
                             }

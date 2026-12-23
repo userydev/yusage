@@ -23,11 +23,11 @@ final class AppLanguageTests: XCTestCase {
     }
 
     func testEnglishCatalogFormatsRuntimeStringsFromTheAppBundle() {
-        XCTAssertEqual(AppLocale.english.text("用量日历"), "Usage Calendar")
-        XCTAssertEqual(AppLocale.english.text("用量 %@，%@", "2026-11-29", "1 token"), "Usage 2026-11-29, 1 token")
+        XCTAssertEqual(AppLocale.english.text("额度一览"), "Quota Overview")
+        XCTAssertEqual(AppLocale.english.text("%@ 重置", "18:00"), "Resets 18:00")
         XCTAssertEqual(AppLocale.english.cardCount(1), "1 card")
         XCTAssertEqual(AppLocale.english.cardCount(2), "2 cards")
-        XCTAssertEqual(AppLocale.simplifiedChinese.text("用量日历"), "用量日历")
+        XCTAssertEqual(AppLocale.simplifiedChinese.text("额度一览"), "额度一览")
         XCTAssertEqual(AppLocale.simplifiedChinese.cardCount(2), "2 张")
     }
 

@@ -1,5 +1,22 @@
 import Foundation
 
+/// One finished (or current) quota cycle, recorded from quota readings while YUsage runs.
+public struct QuotaCycleRecord: Hashable, Codable, Sendable {
+    public var agent: Agent = .codex
+    public var period: QuotaPeriod = .week
+    public var start: Date?
+    /// Absent in older ledgers, which stored inferred and provider starts in the same field.
+    var hasProviderStart: Bool?
+    /// Reset time.
+    public var end = Date(timeIntervalSince1970: 0)
+    public var group: String?
+    public var peakUsedPercent: Double = 0
+    /// First reading at or above 99.5 %.
+    public var reachedLimitAt: Date?
+    public var current = false
+    public init() {}
+}
+
 /// One agent's displayed quota, from a single independently resetting group.
 public struct QuotaCycleSummary: Equatable, Sendable {
     public let agent: Agent

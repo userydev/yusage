@@ -221,9 +221,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         }
         store.openMessages = { [weak self] in self?.showWorkspace(.messages($0)) }
         store.start()
-        if CommandLine.arguments.contains("--show-quotas") {
-            showWorkspace(.overview)
-        } else if CommandLine.arguments.contains("--show-workspace") {
+        if CommandLine.arguments.contains("--show-quotas") || CommandLine.arguments.contains("--show-workspace") {
             showWorkspace()
         } else if CommandLine.arguments.contains("--show-panel") {
             Task { @MainActor [weak self] in
@@ -348,7 +346,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
         popover.performClose(nil)
     }
 
-    private func showWorkspace(_ route: WorkspaceRoute = .calendar) {
+    private func showWorkspace(_ route: WorkspaceRoute = .overview) {
         popover.performClose(nil)
         workspaceNavigation.select(route)
         if workspace == nil {

@@ -3,7 +3,7 @@
 [简体中文](README.md) · English
 
 YUsage puts quotas and reset times for Codex, Claude Code, Antigravity, and other agents in the macOS menu bar.
-See which agent has room for the next task, revisit local token usage, and follow public reset and card announcements.
+Compare remaining limits at a glance and get notified when a quota resets or a new reset card arrives.
 
 [Download for macOS](https://github.com/userydev/yusage/releases/latest) · [Getting started](#install-and-connect) ·
 [Menu bar styles](#menu-bar-styles) · [Reset data sources](#reset-data-sources)
@@ -19,7 +19,7 @@ reset. Each marker represents about an hour, a day, or five days in the 5-hour, 
 Click the item for percentages and recent messages.
 
 **Change the style.** Open **YUsage in the menu bar → gear** and click a preview to apply it.
-The gear in **Usage Calendar** opens the same settings.
+The gear in **Quota Overview** or **Messages** opens the same settings.
 
 | Setting | Effect |
 | --- | --- |
@@ -55,55 +55,45 @@ A red horn, ticket, or dot also marks unread reset or card messages.
 1. Download the DMG from [GitHub Releases](https://github.com/userydev/yusage/releases/latest) and drag YUsage into
    Applications. Requires **macOS 14 or later** and supports Apple silicon and Intel.
 2. Sign in to the agents you want to monitor, then open YUsage. Click its menu bar item for quota, and use the
-   window button at the bottom to open the main window.
+   window button at the bottom to open **Quota Overview**.
 3. Open **Agent Management** to see how a check works, enable monitoring or refresh an agent. View limits and reset cards in **Quota Overview**. Sign in through Claude Code itself. [Claude Code authentication](https://code.claude.com/docs/en/authentication)
 
 The release includes a SHA-256 checksum. The DMG contains an ad-hoc signed app. [Apple’s guide to opening the app](https://support.apple.com/en-us/102445)
 
-## Inspect session usage
-
-- **Menu bar → Codex session** follows the last local thread opened in Codex Desktop. When the selection is unavailable, the panel labels the fallback as recent activity. You can also select a thread manually. While open, it checks local logs every three seconds for turn status, model, requests, cache hits, reasoning usage, and the latest input as a fraction of the model context window.
-- **Usage Calendar → View day’s sessions** opens the selected day. Filter by period or project and sort by recent request, cost or tokens, context size, or duration. Rows reflect the filtered period. Details cover the full session and appear below the list in narrow windows.
-- **Session details → Context sources** identifies opening instructions, memory, project rules, the skill catalog, and tool results in Codex logs. Detected skill reads appear separately from available skills. Cached input and reasoning output each count once. Visible text estimates use roughly four UTF-8 bytes per token. Keep these estimates separate from measured totals.
-
-Session analysis runs locally and requires no conversation uploads or Accessibility permission.
-
 ## What’s in the main window
 
-- **Quota Overview** compares 5-hour, weekly, and monthly quota, with reset times and consumption heatmaps.
-  Card counts and credit balances appear when the account reports them.
-- **Usage Calendar and analytics** shows daily tokens, quota resets, and card expirations over 12 months.
-  Filter by agent, model, project, or time, then drill into sessions.
-  Switch between tokens and equivalent API cost calculated from public rates.
-- **Messages** brings together public resets, card announcements, and personal arrivals. Filter by agent or unread status
-  and open the original posts. Known rollout times appear in your system time zone, with Pacific Time where applicable.
+**Quota Overview** opens by default. Compare 5-hour, weekly, and monthly limits, check reset times, and see available
+reset cards and credits. The heatmaps show changes between quota readings. Darker cells indicate more quota used.
+An outline marks a period with no readings.
 
-![Usage Calendar with a daily token heatmap, selected day details, and analytics summary](docs/screenshots/calendar-en.png)
+![Quota Overview showing remaining limits, reset cards, refresh controls, and quota consumption](docs/screenshots/quotas-en.png)
+
+**Messages** collects public reset announcements, card releases, and confirmed arrivals for your accounts.
+Filter by agent or unread status, check scheduled times in your time zone, and open the original post.
 
 <details>
-<summary>See Quota Overview and Messages</summary>
+<summary>See the Messages page</summary>
 
-![Quota Overview with remaining quota, reset times, and consumption heatmaps](docs/screenshots/quotas-en.png)
-
-![Messages with a reset preview, global reset, card announcement, and sample account arrival](docs/screenshots/messages-en.png)
+![Reset preview, global reset, card announcement, and sample account arrival](docs/screenshots/messages-en.png)
 
 </details>
 
-The screenshots use sample account quota and usage data.
+**Agent Management** shows how each reading is obtained. Select an agent in the sidebar to review the steps,
+toggle monitoring, or refresh that agent. The screenshots use sample data.
 
 ## Supported clients
 
-| Agent | Quota or sign-in | Local token records |
-| --- | --- | --- |
-| Codex | Signed-in Codex App Server. | Session and archive logs. |
-| Claude Code | Local Claude Desktop usage cache first, then status line and matching Desktop history. | Project session `.jsonl` logs. |
-| Gemini | 5-hour and weekly quotas, resets, Google AI credits, balance available in Flow and Colab compute units. | Not collected. |
-| Antigravity | Signed-in `agy` **1.1.11+**, via `/quota`. | Desktop and CLI session logs. |
-| Cursor | Shares the Grok Build CLI sign-in and quota. | Local `state.vscdb`. |
-| Grok Build | `grok whoami --format json` checks sign-in and `grok usage --json` reads quota. | Per-turn counts in session `usage.json`. |
-| OpenCode | Detects local authentication configuration. | Local `opencode.db`. |
-| Kimi Code | Reads the 5-hour and weekly quotas for the CLI sign-in. | Session `wire.jsonl` logs. |
-| GitHub Copilot | Reads monthly account quotas through the signed-in Copilot CLI. | Local `session-store.db`. |
+| Agent | Quota or sign-in |
+| --- | --- |
+| Codex | Signed-in Codex App Server. |
+| Claude Code | Local Claude Desktop usage cache first, then status line and matching Desktop history. |
+| Gemini | 5-hour and weekly quotas, resets, Google AI credits, balance available in Flow and Colab compute units. |
+| Antigravity | Signed-in `agy` **1.1.11+**, via `/quota`. |
+| Cursor | Shares the Grok Build CLI sign-in and quota. |
+| Grok Build | `grok whoami --format json` checks sign-in and `grok usage --json` reads quota. |
+| OpenCode | Detects local authentication configuration. |
+| Kimi Code | Reads the 5-hour and weekly quotas for the CLI sign-in. |
+| GitHub Copilot | Reads monthly account quotas through the signed-in Copilot CLI. |
 
 **The [YUsage Chrome extension](docs/chrome.md) checks Gemini usage, Google AI credits, the balance available in Flow and Colab compute units every 10 minutes.** Keep Chrome running and signed in. No open pages or Accessibility access are required. Use **刷新全部** in Chrome for an immediate online check. **Read locally** in YUsage checks local snapshots and authorized panels. Flow may include Google AI credits. Do not add the balances together. Disable Gemini monitoring to pause the extension checks.
 
@@ -117,7 +107,7 @@ With the app closed, `open /Applications/YUsage.app --args --offline --show-quot
 
 **Automatic refresh** waits 10 minutes after each quota check round. Claude reads local files only. Claude Code triggers snapshot capture when its Status Line updates. Other agents reuse cached readings. Foreground apps and recognized CLI processes normally refresh every 10 minutes. Background apps wait at least 15 minutes, typically until the 20-minute mark. Closed clients pause until a known reset or a manual refresh. Detected rate limits delay retries for 15 to 120 minutes, including manual checks.
 
-[Quota providers](Sources/YUsageCore/LocalProviders.swift) · [Token record readers](Sources/YUsageCore/DailyTokenSources.swift)
+[Quota providers](Sources/YUsageCore/LocalProviders.swift) · [Quota history and reset detection](Sources/YUsageCore/QuotaMonitoring.swift)
 
 ## Reset data sources
 
@@ -154,8 +144,9 @@ Set routine reset alerts and public notifications for each agent in **Quota Over
 
 ## Local data and development
 
-Usage logs are indexed on your Mac. Settings, messages, quota snapshots, and indexes are stored in
+YUsage stores settings, messages, and quota readings in
 `~/Library/Application Support/YUsage/` by default. Set `YUSAGE_DATA_DIR` to use another directory.
+The app does not scan conversation logs. Upgrading leaves the local usage index from earlier versions untouched.
 
 <details>
 <summary>Build from source and troubleshoot</summary>

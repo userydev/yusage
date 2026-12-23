@@ -44,7 +44,7 @@ final class ResetNewsSnapshotTests: XCTestCase {
             let now = name == "msgs-due" ? NewsFixture.due : NewsFixture.now
             let files = NewsFixture.files()
             defer { try? FileManager.default.removeItem(at: files.directory) }
-            let ledger: CreditLedger
+            var ledger: CreditLedger
             if name == "pop-inferred" {
                 let original = NewsFixture.items[0]
                 let lead = try XCTUnwrap(ResetPostParser.parse(source: .tibo, url: XCTUnwrap(original.sourceURL),
@@ -57,6 +57,10 @@ final class ResetNewsSnapshotTests: XCTestCase {
                 ledger = unread
             } else {
                 ledger = try NewsFixture.ledger(name)
+            }
+            if name == "quota-banner" {
+                _ = ledger.record(CreditReading(agent: .codex, source: "fixture", account: "fixture", capturedAt: now,
+                    value: .inventory(count: 2, grants: nil), inventoryExpiry: now.addingTimeInterval(7 * 86_400)))
             }
             try files.write(ledger, to: "credits.json")
             try seedQuota(files, now: now)
@@ -111,11 +115,17 @@ final class ResetNewsSnapshotTests: XCTestCase {
                         } else {
                             let navigation = WorkspaceNavigation()
                             let agent: Agent? = name == "msgs-filter-codex" || codexMirror ? .codex : name == "msgs-filter-empty" ? .claude : nil
-                            navigation.select(name.hasPrefix("quota-") ? .overview : .messages(agent))
+                            if name.hasPrefix("quota-") { XCTAssertEqual(navigation.selection, .overview) }
+                            else { navigation.select(.messages(agent)) }
                             navigation.showsSources = name == "msgs-sources-failing" || name == "msgs-codex-mirror-sources"
                             navigation.unreadOnly = name == "msgs-unread-only"
+                            let height: CGFloat = switch name {
+                            case "quota-banner": 718
+                            case "msgs-unread": 805
+                            default: 740
+                            }
                             let page = WorkspacePanel(store: store, navigation: navigation, fixedNow: now)
-                                .frame(width: name == "msgs-narrow" ? 540 : 1040, height: 740)
+                                .frame(width: name == "msgs-narrow" ? 540 : 1040, height: height)
                             try render(page, store: store, dark: dark, file: file)
                         }
                     }
@@ -148,21 +158,48 @@ final class ResetNewsSnapshotTests: XCTestCase {
     private func seedQuota(_ files: UsageFiles, now: Date) throws {
         var ledger = QuotaLedger()
         for (agent, short, long): (Agent, Double?, Double) in [
-            (.codex, 63, 39), (.claude, 77, 72), (.antigravity, 100, 100), (.cursor, nil, 73), (.grok, nil, 61)
+            (.codex, 63, 39), (.claude, 77, 72), (.gemini, 83, 56), (.antigravity, 100, 100),
+            (.grok, nil, 61), (.kimi, 89, 71), (.copilot, nil, 73)
         ] {
             let source: QuotaSource = switch agent {
             case .codex: .codexAppServer
-            case .claude: .claudeCLI
+            case .claude: .claudeDesktopCache
+            case .gemini: .geminiWeb
             case .antigravity: .antigravityCLI
-            case .cursor: .cursorDesktop
+            case .kimi: .kimiCode
+            case .copilot: .copilotCLI
             default: .grokCLI
             }
             var windows: [QuotaPeriod: QuotaWindow] = [:]
             if let short { windows[.fiveHours] = QuotaWindow(used: 100 - short, resetAt: now.addingTimeInterval(47 * 60)) }
-            windows[agent == .cursor ? .month : .week] = QuotaWindow(used: 100 - long, resetAt: now.addingTimeInterval(2 * 86_400))
+            windows[agent == .copilot ? .month : .week] = QuotaWindow(used: 100 - long, resetAt: now.addingTimeInterval(2 * 86_400))
+            // Include enough synthetic quota samples to show both consumption heatmaps.
+            var history: [QuotaReading] = []
+            for period in QuotaPeriod.allCases {
+                guard let window = windows[period] else { continue }
+                let count = period == .fiveHours ? 48 : 36
+                let increments = (0..<count).map { Double([0, 1, 0, 4, 2, 0, 8, 0, 1, 3, 0][$0 % 11]) }
+                let total = increments.reduce(0, +)
+                var used = 0.0
+                for offset in 0...count {
+                    if offset > 0 { used += increments[offset - 1] }
+                    let time = now.addingTimeInterval(Double((offset - count) * period.bucketMinutes * 60))
+                    let point = try XCTUnwrap(QuotaWindow(used: window.used * used / total, resetAt: window.resetAt))
+                    let group = QuotaGroup(id: "general", name: "共用额度", windows: [period: point])
+                    history.append(QuotaReading(agent: agent, account: "fixture", source: source, capturedAt: time, groups: [group]))
+                }
+            }
             let group = QuotaGroup(id: "general", name: "共用额度", windows: windows)
-            _ = ledger.record(QuotaReading(agent: agent, account: "fixture", source: source, capturedAt: now, groups: [group]), now: now)
+            let reading = QuotaReading(agent: agent, account: "fixture", source: source, capturedAt: now, groups: [group],
+                                       codexCreditBalance: agent == .codex ? .amount(120) : nil)
+            _ = ledger.record(reading, now: now)
+            ledger.seed(history, now: now)
         }
+        ledger.googleBalances = [
+            .ai: GoogleBalance(value: 850, capturedAt: now, resetAt: nil, imported: false),
+            .flow: GoogleBalance(value: 1050, capturedAt: now, resetAt: nil, imported: false),
+            .colab: GoogleBalance(value: 96, capturedAt: now, resetAt: nil, imported: false)
+        ]
         let routine = UsageNotice(id: "routine", agent: .codex, kind: .reset, title: "Codex 额度已重置",
             body: "5 小时额度进入新周期", observedAt: NewsFixture.time("2026-12-01T18:47"))
         let encoder = JSONEncoder()
