@@ -1,12 +1,58 @@
-# YUsage
+# <img src="Artwork/YUsage.iconset/icon_128x128.png" width="48" alt=""> YUsage
 
 [简体中文](README.md) · English
 
-YUsage puts quotas and reset times for Codex, Claude Code, Antigravity, and other agents in the macOS menu bar.
-Compare remaining limits at a glance and get notified when a quota resets or a new reset card arrives.
+**See how much quota you have left and when it resets, right in the Mac menu bar.** Compare Codex, Claude Code, Gemini and other coding assistants in one click. Want to hear only when a reset card lands in your account? You can turn on just those alerts.
 
-[Download for macOS](https://github.com/userydev/yusage/releases/latest) · [Getting started](#install-and-connect) ·
-[Menu bar styles](#menu-bar-styles) · [Reset data sources](#reset-data-sources)
+[Download v0.1.6](https://github.com/userydev/yusage/releases/tag/v0.1.6) · [Supported clients](#supported-clients) · [Install and connect](#install-and-connect) · [Menu bar styles](#menu-bar-styles) · [Reset data sources](#reset-data-sources)
+
+**macOS 14+ · Apple silicon and Intel**　This release is ad-hoc signed and has not been notarized by Apple. Check the download source and read [Apple’s guidance on opening downloaded apps](https://support.apple.com/en-us/102445).
+
+<img src="docs/screenshots/menu-en.png" width="381" alt="Menu bar popover with a reset announcement, percentages, a pending reset, an unknown deadline and a cached reading">
+
+*Screenshots use sample data. 0% means the quota is exhausted. A dash in a percentage column means no reading is available for that window.*
+
+## Supported clients
+
+| Client | What you need | Readings and alerts |
+| --- | --- | --- |
+| Codex | Signed-in Codex App Server | 5-hour and weekly limits, plan, credits and reset cards. Periodic resets, public announcements and personal arrivals. |
+| Claude Code | Claude Desktop cache or a configured Claude Code status line | 5-hour, weekly and model limits. Periodic resets, public announcements and personal arrivals. Only the Desktop cache supplies cards. |
+| Gemini | [Chrome extension](docs/chrome.en.md), an authorized panel or a manual import | 5-hour and weekly limits, reset times, Google AI and Flow credits, Colab compute units. Readings only, no periodic reset alerts. |
+| Antigravity | Signed-in `agy` 1.1.11 or later | Model group quotas, reset times and separate Google AI credits. Periodic resets and public announcements. |
+| Grok Build / Cursor | Signed-in Grok Build CLI | Shared sign-in, quota and alert settings. Windows depend on the response. Pay-as-you-go charges appear separately. |
+| Kimi Code | Signed-in Kimi CLI | 5-hour and weekly quotas, periodic resets. |
+| GitHub Copilot | Signed-in Copilot CLI | Monthly quota and periodic resets. |
+| OpenCode | Local authentication configuration | Configuration detection only. No quota readings. |
+
+## Install and connect
+
+1. Download `YUsage-v0.1.6-macOS.dmg`. Quit any previous version and drag YUsage into Applications. Replace the old app and keep its data.
+2. Sign in to the clients you use, then open YUsage. Click its icon in the menu bar at the top of your screen. The window button at the bottom of the popover opens **Quota Overview**.
+3. Under **Agent Management**, select a client, check the setup instructions and enable monitoring. **Refresh quota** checks one agent. For Gemini, **Read locally** checks saved readings. Use **Refresh all** in Chrome to request new values.
+
+<details>
+<summary>Verify the download or upgrade an older installation</summary>
+
+Put the DMG and `YUsage-v0.1.6-SHA256SUMS.txt` from the same release in one folder. Run this command there and check for `OK`. To check the optional extension, substitute `YUsage-Chrome-v1.1.2.zip` for the DMG name.
+
+```sh
+grep 'YUsage-v0.1.6-macOS.dmg$' YUsage-v0.1.6-SHA256SUMS.txt | shasum -a 256 -c -
+```
+
+Upgrades preserve preferences, quota history, messages and any old usage index. Agents whose public alerts were muted start with personal arrivals muted too. Change either switch independently. If you have extension 1.1.1, follow the [upgrade and reload steps](docs/chrome.en.md).
+
+</details>
+
+## Quota Overview
+
+**Quota Overview** opens by default. Compare 5-hour, weekly, and monthly limits, check reset times, and see available
+reset cards and credits. The heatmaps show changes between quota readings. Darker cells indicate more quota used.
+An outline marks a period with no readings.
+
+![Quota Overview showing remaining limits, reset cards, refresh controls, and quota consumption](docs/screenshots/quotas-en.png)
+
+Expand an agent with a chevron for details. Hover over the agent name for the source and timestamp. YUsage calculates heatmaps from changes in quota readings. It does not scan conversation logs or analyze tokens.
 
 ## Menu bar styles
 
@@ -14,12 +60,12 @@ Compare remaining limits at a glance and get notified when a quota resets or a n
 
 *Sample indicators, enlarged to show 5-hour quota on the left and weekly quota on the right for each agent.*
 
-**Read the indicators.** The thick outline shows the fraction of quota left. More filled markers mean more time until
-reset. Each marker represents about an hour, a day, or five days in the 5-hour, weekly, and monthly windows respectively.
-Click the item for percentages and recent messages.
+**A longer thick outline means more quota left. More filled markers mean more time until reset.** One marker represents about an hour, a day or five days for a 5-hour, weekly or monthly window respectively. A dash inside the frame means the deadline is unknown. Hollow markers can mean a reset is pending. Open the popover to check the status or the last reading time.
 
-**Change the style.** Open **YUsage in the menu bar → gear** and click a preview to apply it.
-The gear in **Quota Overview** or **Messages** opens the same settings.
+Click the **menu bar icon → gear** to change styles. Codex and Claude Code are pinned by default. Choose up to four agents. A monitored app in the foreground can take priority.
+
+<details>
+<summary>Appearance, rotation and pinned agents</summary>
 
 | Setting | Effect |
 | --- | --- |
@@ -37,36 +83,23 @@ The gear in **Quota Overview** or **Messages** opens the same settings.
 | Events | Prioritize an agent with an unread reset message or a recent reset. |
 | Follow Apps | Give each running, monitored desktop agent a separate quota item. Hold ⌘ and drag it beside that app’s menu bar icon. |
 
-In Pinned, Rotate, and Events modes, a monitored agent in the foreground takes priority. Grok Bot and Cursor use the same Grok Build sign-in and quota, and share one menu bar item in Follow Apps mode.
+In Pinned, Rotate, and Events modes, a monitored agent in the foreground takes priority. Grok Build and Cursor use the same Grok Build sign-in and quota, and share one menu bar item in Follow Apps mode.
 When Orca, T3 Code, cmux, or YDouble is in front, the menu bar shows your pinned quotas. The selected mode resumes when you leave the manager.
 A red horn, ticket, or dot also marks unread reset or card messages.
-
-<details>
-<summary>See the menu bar popover and settings</summary>
-
-<img src="docs/screenshots/menu-en.png" width="381" alt="Menu bar popover showing recent messages and quota percentages">
 
 <img src="docs/screenshots/menu-settings-en.png" width="381" alt="Settings with clickable style and mode previews">
 
 </details>
 
-## Install and connect
+## Messages and alerts
 
-1. Download the DMG from [GitHub Releases](https://github.com/userydev/yusage/releases/latest) and drag YUsage into
-   Applications. Requires **macOS 14 or later** and supports Apple silicon and Intel.
-2. Sign in to the agents you want to monitor, then open YUsage. Click its menu bar item for quota, and use the
-   window button at the bottom to open **Quota Overview**.
-3. Open **Agent Management** to see how a check works, enable monitoring or refresh an agent. View limits and reset cards in **Quota Overview**. Sign in through Claude Code itself. [Claude Code authentication](https://code.claude.com/docs/en/authentication)
+Grant permission in **Messages → Enable notifications**. Choose the alerts you want in **Quota Overview → agent row → …**.
 
-The release includes a SHA-256 checksum. The DMG contains an ad-hoc signed app. [Apple’s guide to opening the app](https://support.apple.com/en-us/102445)
-
-## What’s in the main window
-
-**Quota Overview** opens by default. Compare 5-hour, weekly, and monthly limits, check reset times, and see available
-reset cards and credits. The heatmaps show changes between quota readings. Darker cells indicate more quota used.
-An outline marks a period with no readings.
-
-![Quota Overview showing remaining limits, reset cards, refresh controls, and quota consumption](docs/screenshots/quotas-en.png)
+| Switch | When it notifies you |
+| --- | --- |
+| Periodic reset alerts | Readings confirm a new quota window and replenished quota for the account. |
+| Public reset notifications | A feed publishes a matching preview, global reset or public card announcement. Muted posts remain in Messages. |
+| Personal reset card arrivals | Codex or Claude Code reports a new card, an inventory increase or scheduled activation. This works independently of public alerts. |
 
 **Messages** collects public reset announcements, card releases, and confirmed arrivals for your accounts.
 Filter by agent or unread status, check scheduled times in your time zone, and open the original post.
@@ -78,36 +111,17 @@ Filter by agent or unread status, check scheduled times in your time zone, and o
 
 </details>
 
-**Agent Management** shows how each reading is obtained. Select an agent in the sidebar to review the steps,
-toggle monitoring, or refresh that agent. The screenshots use sample data.
+## FAQ
 
-## Supported clients
+**Why do I see a dash or an old value after signing in?** Check the sign-in source, monitoring switch and last reading in Agent Management. Claude reads local data. Open the usage page in Claude Desktop or configure the Claude Code status line, then refresh locally. Signing in to the CLI alone does not populate Desktop’s card cache. [Claude sign-in guide](https://code.claude.com/docs/en/authentication)
 
-| Agent | Quota or sign-in |
-| --- | --- |
-| Codex | Signed-in Codex App Server. |
-| Claude Code | Local Claude Desktop usage cache first, then status line and matching Desktop history. |
-| Gemini | 5-hour and weekly quotas, resets, Google AI credits, balance available in Flow and Colab compute units. |
-| Antigravity | Signed-in `agy` **1.1.11+**, via `/quota`. |
-| Cursor | Shares the Grok Build CLI sign-in and quota. |
-| Grok Build | `grok whoami --format json` checks sign-in and `grok usage --json` reads quota. |
-| OpenCode | Detects local authentication configuration. |
-| Kimi Code | Reads the 5-hour and weekly quotas for the CLI sign-in. |
-| GitHub Copilot | Reads monthly account quotas through the signed-in Copilot CLI. |
+**Why was a card announced but nothing arrived?** Public posts describe a rollout. Eligibility and inventory depend on your account. The first reading establishes a baseline. Credits and reset cards are tracked separately.
 
-**The [YUsage Chrome extension](docs/chrome.md) checks Gemini usage, Google AI credits, the balance available in Flow and Colab compute units every 10 minutes.** Keep Chrome running and signed in. No open pages or Accessibility access are required. Use **刷新全部** in Chrome for an immediate online check. **Read locally** in YUsage checks local snapshots and authorized panels. Flow may include Google AI credits. Do not add the balances together. Disable Gemini monitoring to pause the extension checks.
+**Why is a reset still pending?** The timer has elapsed. YUsage waits for a new window and restored quota before confirming a reset. Manual refresh also respects rate limits.
 
-In **Quota Overview**, click an agent name with a chevron to expand details without sending a request. Claude shows model limits, usage mix, pace and extra usage. Codex shows plan and availability. Grok and Cursor show metered spend. Antigravity lists all model groups. Matching Google AI credit values appear once with separate timestamps. The app does not assume the accounts match.
+**How can I check notifications?** Click the gear in the main window and select **Send Test Notification**. Check macOS Notifications and Focus if it never arrives. A successful test still requires monitoring and the appropriate alert switch for real events.
 
-**Claude personal quota stays offline.** YUsage locates and validates local Claude Desktop usage responses for the current organization. Quota and card inventory keep separate response timestamps. Desktop responses up to 15 minutes old take priority, followed by status line snapshots up to 30 minutes old and recent Desktop history. Newer history samples may reuse a verified reset time for the same organization and cycle when usage has not dropped. A missing or unsupported cache never triggers a network request. Public news is independent.
-
-In **Quota Overview**, hover over a refresh button to preview commands, API requests or file paths. Select the method to see the steps and copy commands or paths. Hover over the agent name for the actual source and reading time. **Refresh quota** checks just that agent, even when its client is closed. It requires a valid sign-in, respects rate limits and leaves monitoring settings unchanged. For Claude, **Refresh locally** only rereads the Desktop cache, Claude Code Status Line snapshot and Desktop usage history. “No new data” leaves the original reading time intact.
-
-With the app closed, `open /Applications/YUsage.app --args --offline --show-quotas` opens the overview with network checks and public feeds paused for this launch. A normal launch resumes the previous settings.
-
-**Automatic refresh** waits 10 minutes after each quota check round. Claude reads local files only. Claude Code triggers snapshot capture when its Status Line updates. Other agents reuse cached readings. Foreground apps and recognized CLI processes normally refresh every 10 minutes. Background apps wait at least 15 minutes, typically until the 20-minute mark. Closed clients pause until a known reset or a manual refresh. Detected rate limits delay retries for 15 to 120 minutes, including manual checks.
-
-[Quota providers](Sources/YUsageCore/LocalProviders.swift) · [Quota history and reset detection](Sources/YUsageCore/QuotaMonitoring.swift)
+**How do I stop all network checks?** Disable the extension or turn off Gemini monitoring, then quit YUsage. To view cached data, launch the desktop app offline as shown below.
 
 ## Reset data sources
 
@@ -124,7 +138,7 @@ The app polls these **five sources**. Check their status in **Messages** or turn
 | All agents | YUsage Curated | The maintainers publish, correct, or withdraw entries in GitHub [`feed/resets.json`](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json). | 60 min |
 
 Public feeds are fetched anonymously. Matching originals, mirrors, and curated entries are merged.
-[Feed configuration](Sources/YUsageCore/PublicResetPost.swift) · [Curated feed format](docs/feed.md)
+[Feed configuration](Sources/YUsageCore/PublicResetPost.swift) · [Curated feed format](docs/feed.en.md)
 
 ### Personal arrivals, card expiry, and routine resets
 
@@ -139,14 +153,17 @@ The first card reading establishes a baseline. New grants or a higher count for 
 Expiration dates come from the account.
 [Response parsers](Sources/YUsageCore/ProviderDecoders.swift) · [Arrival detection](Sources/YUsageCore/CreditMonitoring.swift)
 
-**Get alerts.** Public feed reading is on by default. Choose **Messages → Enable notifications** to get alerts.
-Set routine reset alerts and public notifications for each agent in **Quota Overview → agent row → …**.
+## Privacy and local data
 
-## Local data and development
+YUsage stores settings, quotas and messages under `~/Library/Application Support/YUsage/`. It uses local client sessions or snapshots. Public feeds are read anonymously by default. Turn off **Read public reset messages** in settings to stop fetching them. Personal inventory checks remain independent. Upgrades keep any old usage index. This version leaves that index untouched.
 
-YUsage stores settings, messages, and quota readings in
-`~/Library/Application Support/YUsage/` by default. Set `YUSAGE_DATA_DIR` to use another directory.
-The app does not scan conversation logs. Upgrading leaves the local usage index from earlier versions untouched.
+**Desktop offline mode lasts for one launch.** Quit YUsage and run the command below. A normal launch restores your preferences. The Chrome extension can still poll every 10 minutes while the desktop app is closed or offline. [See what the extension reads and how to pause it](docs/chrome.en.md).
+
+```sh
+open /Applications/YUsage.app --args --offline --show-quotas
+```
+
+[Quota sources and refresh rules](docs/product.en.md) · [Feed format](docs/feed.en.md) · [Release checks](docs/releasing.en.md)
 
 <details>
 <summary>Build from source and troubleshoot</summary>
@@ -169,7 +186,7 @@ open .build/YUsage.app
 - Verified official offers can be entered in `credit-announcements.json` in the data directory. Each object has `id`,
   `agent`, `title`, `sourceURL`, `opensAt`, and `eligibility`.
   Use a supported official HTTPS URL and a future ISO 8601 time.
-- `swift test` runs the tests. [Release procedure](docs/releasing.md) · [Icon generator](Artwork/make-icon.cjs)
+- `swift test` runs the tests. [Release procedure](docs/releasing.en.md) · [Icon generator](Artwork/make-icon.cjs)
 
 </details>
 

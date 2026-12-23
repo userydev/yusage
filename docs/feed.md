@@ -1,12 +1,12 @@
 # YUsage 公开重置订阅协议
 
-YUsage 定义兼容的订阅格式，YNews 负责采集、核对和发布公开的额度重置及重置卡公告。个人账户的卡片到账和常规额度周期由 YUsage 读取。模型发布、功能更新和技术文章走新闻站的 `/api/v1/news`。
+简体中文 · [English](feed.en.md) · [全部五个公开源](../README.md#重置消息数据源)
 
-## 订阅入口
+## 当前订阅入口
 
-YNews 提供 [`GET https://news.ytriple.dev/api/v1/resets`](https://news.ytriple.dev/api/v1/resets)。YUsage 使用无查询参数的完整订阅。YNews 可用 `?agent=codex` 等参数筛选已支持的产品，未知产品返回 `400`。
+公开版从 [GitHub 的 feed 分支](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json) 读取精选消息，正常成功间隔为 **60 分钟**。Tibo 的 Bluesky 镜像同为 60 分钟。Tibo 和 ClaudeDevs 的 X 时间线及 GeminiReset RSS 为 30 分钟。对应 Agent 监控、全局订阅和网络状态都会影响读取。失败时分别退避，保留最近一次有效结果。见[客户端配置](../Sources/YUsageCore/PublicResetPost.swift)。
 
-已安装的 YUsage 通过 [GitHub 精选订阅](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json)读取同一份 schema 1 格式。接入验证完成后，YUsage 侧可以将这个入口切换到 YNews。客户端在公开消息启用且运行时，正常每 15 分钟读取精选订阅。网络或格式错误会触发退避，并保留上一次有效结果。
+本协议只描述精选公开公告。个人卡片库存和周期重置由客户端根据账户数据判断，详见[额度来源](product.md)。
 
 ## HTTP 约定
 
@@ -17,7 +17,7 @@ YNews 提供 [`GET https://news.ytriple.dev/api/v1/resets`](https://news.ytriple
 
 ## JSON 字段
 
-顶层必填 `schemaVersion`（整数 `1`）、`updatedAt`（ISO 8601 时间字符串）和 `items`（数组）。快照按 `publishedAt` 从新到旧。当前 YNews 用最新收录条目的发布时间填 `updatedAt`，空快照也使用稳定的有效时间。内容稳定时保持相同的 `updatedAt`。
+顶层必填 `schemaVersion`（整数 `1`）、`updatedAt`（ISO 8601 时间字符串）和 `items`（数组）。展示时按 `publishedAt` 排序。发布时更新 `updatedAt`。内容稳定时保持相同的 `updatedAt`。
 
 | 字段 | 填写规则 |
 | --- | --- |
@@ -41,7 +41,7 @@ YNews 提供 [`GET https://news.ytriple.dev/api/v1/resets`](https://news.ytriple
 
 ### 来源与去重
 
-X 原帖形式为 `https://x.com/<账号>/status/<数字 ID>`。Codex 接受 `@thsottiaux`，Claude 接受 `@ClaudeDevs`，Antigravity 接受 `@_mohansolo`、`@_anshulr` 和 `@antigravity`。X 雪花 ID 对应的时间和 `publishedAt` 必须相差小于 2 秒。其他官方 HTTPS 链接以 YUsage 的确切域名白名单为准。 [客户端来源白名单](https://github.com/userydev/yusage/blob/dev/Sources/YUsageCore/CreditMonitoring.swift)
+X 原帖形式为 `https://x.com/<账号>/status/<数字 ID>`。Codex 接受 `@thsottiaux`，Claude 接受 `@ClaudeDevs`，Antigravity 接受 `@_mohansolo`、`@_anshulr` 和 `@antigravity`。X 雪花 ID 对应的时间和 `publishedAt` 必须相差小于 2 秒。其他官方 HTTPS 链接以 YUsage 的确切域名白名单为准。 [客户端来源白名单](../Sources/YUsageCore/CreditMonitoring.swift)
 
 同一原帖只输出一条。主链接采用原文地址，保留已发布的稳定 ID 和符合白名单的镜像别名。预告与完成确认各有独立原帖地址，分别收录。切换数据源时沿用既有原文地址和别名，客户端据此识别已经收到的帖子。
 
@@ -89,18 +89,23 @@ X 原帖形式为 `https://x.com/<账号>/status/<数字 ID>`。Codex 接受 `@t
 
 ## 接入验收
 
-用本机安装版 YUsage 校验实际响应。发布前应逐条通过，报告显示「跳过 0」。客户端会整份拒收不支持的版本、无效顶层结构和超大正文，单条错误会跳过该条。校验命令遇到一条错误就以非零状态退出。 [客户端解码器](https://github.com/userydev/yusage/blob/dev/Sources/YUsageCore/CuratedResetFeed.swift)
+用本机安装版 YUsage 校验实际响应。发布前应逐条通过，报告显示「跳过 0」。客户端会整份拒收不支持的版本、无效顶层结构和超大正文，单条错误会跳过该条。校验命令遇到一条错误就以非零状态退出。 [客户端解码器](../Sources/YUsageCore/CuratedResetFeed.swift)
 
 ~~~sh
-curl --fail --silent --show-error https://news.ytriple.dev/api/v1/resets -o /tmp/yusage-resets.json
-/Applications/YUsage.app/Contents/MacOS/YUsage --validate-feed /tmp/yusage-resets.json
+(
+  set -eu
+  sample="$(mktemp)"
+  trap 'rm -f "$sample"' EXIT
+  curl --fail --silent --show-error https://raw.githubusercontent.com/userydev/yusage/feed/resets.json -o "$sample"
+  /Applications/YUsage.app/Contents/MacOS/YUsage --validate-feed "$sample"
+)
 ~~~
 
-再核对预告和完成确认各显示一条，同一帖重复采集仍只出现一次，重复读取能返回 `304`，撤回保留原身份。YNews 验收这份订阅后，YUsage 再切换精选入口。
+再核对预告和完成确认各显示一条，同一帖重复采集仍只出现一次，重复读取能返回 `304`，撤回保留原身份。
 
 ## GitHub 精选分支维护
 
-在 YUsage 仓库根目录运行 `zsh .build/ui-verify/spm build`。下面的命令预览 Tibo 的全员重置预告，脚本从原帖 ID 推算 `publishedAt`。其他来源须传 `--published`。
+在 YUsage 仓库根目录运行 `swift build`。下面的命令预览 Tibo 的全员重置预告，脚本从原帖 ID 推算 `publishedAt`。其他来源须传 `--published`。
 
 ~~~sh
 scripts/push-reset.sh https://x.com/thsottiaux/status/2127647342405054646 \
@@ -116,3 +121,7 @@ scripts/push-reset.sh https://x.com/thsottiaux/status/2127647342405054646 \
 去掉 `--dry-run` 即发布到当前仓库 `origin` 的 `feed` 分支。脚本在临时克隆中准备文件，调用 `.build/debug/YUsage --validate-feed resets.json` 校验，成功后提交并推送。如果该分支尚未创建，会建立只含订阅文件和说明的独立分支。推送发生并发冲突时，重新运行命令即可基于最新分支生成更新。
 
 撤回时沿用同一条目的参数，加上 `--retract-zh "撤回原因" --retract-en "Reason"`。已有消息会保留原 ID 并标为已读，数据层会返回需要从通知中心移除的 ID。新安装的客户端跳过仅含撤回记录的事件。
+
+## 待接入的服务
+
+YNews 提供兼容格式的 `/api/v1/resets` 接口，可按产品筛选。将来切换入口前，需用上述校验器核验全量快照、别名、撤回和重试行为。v0.1.6 的日常精选查询使用上方 GitHub 地址。

@@ -1,0 +1,77 @@
+{
+  "title": {
+    "message": "YUsage · Google usage"
+  },
+  "description": {
+    "message": "Check Gemini quotas, Google AI credits, Flow credits and Colab compute units every 10 minutes. Stored locally."
+  },
+  "cadence": {
+    "message": "Every 10 minutes"
+  },
+  "shortLeft": {
+    "message": "5-hour quota left"
+  },
+  "weekLeft": {
+    "message": "Weekly quota left"
+  },
+  "waiting": {
+    "message": "No reading yet"
+  },
+  "aiCredits": {
+    "message": "Google AI credits"
+  },
+  "flowBalance": {
+    "message": "Available in Flow"
+  },
+  "flowTip": {
+    "message": "Flow may include Google AI credits. Do not add the two."
+  },
+  "compute": {
+    "message": "Colab compute units"
+  },
+  "checking": {
+    "message": "Checking sync…"
+  },
+  "refreshAll": {
+    "message": "Refresh all"
+  },
+  "unknown": {
+    "message": "Reset time unknown"
+  },
+  "pending": {
+    "message": "Reset pending"
+  },
+  "resets": {
+    "message": "Resets $1"
+  },
+  "bridge": {
+    "message": "Check the YUsage installation"
+  },
+  "paused": {
+    "message": "Monitoring paused"
+  },
+  "login": {
+    "message": "Sign in again"
+  },
+  "layout": {
+    "message": "Unrecognized response"
+  },
+  "limit": {
+    "message": "Rate limited"
+  },
+  "network": {
+    "message": "Network unavailable"
+  },
+  "missing": {
+    "message": "No value returned"
+  },
+  "first": {
+    "message": "Waiting for first check"
+  },
+  "busy": {
+    "message": "Refreshing…"
+  },
+  "independent": {
+    "message": "Sync runs even when YUsage quits or starts offline. Pause it in YUsage under Gemini or disable the extension."
+  }
+}

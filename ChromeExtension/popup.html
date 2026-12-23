@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <meta charset="utf-8">
-<title>YUsage · Google 用量</title>
+<title data-msg="title">YUsage</title>
 <style>
 :root{color-scheme:light dark;--muted:light-dark(#616976,#aab5c7);--rule:light-dark(#e7eaf0,#363c49);--brand:light-dark(#275ac8,#8cb3ff)}
 body{margin:0;width:320px;padding:18px;font:13px/1.5 -apple-system,sans-serif;font-variant-numeric:tabular-nums;background:light-dark(#fff,#1b1e26)}
@@ -16,16 +16,17 @@ b{font-weight:600}footer{border-top:1px solid var(--rule);padding-top:12px}
 button{font:inherit;font-weight:550;color:var(--brand);background:none;border:1px solid var(--rule);border-radius:7px;padding:5px 9px;white-space:nowrap;cursor:pointer}
 button:hover{background:light-dark(#f3f6ff,#252c38)}button:disabled{opacity:.6}
 </style>
-<header><div><img src="icon32.png" alt="">YUsage</div><small>每 10 分钟同步</small></header>
+<header><div><img src="icon32.png" alt="">YUsage</div><small data-msg="cadence"></small></header>
 <section>
-<article id="short">5 小时剩余<strong>—</strong><meter min="0" max="100" hidden></meter><time>等待读数</time></article>
-<article id="week">本周剩余<strong>—</strong><meter min="0" max="100" hidden></meter><time>等待读数</time></article>
+<article id="short"><span data-msg="shortLeft"></span><strong>—</strong><meter min="0" max="100" hidden></meter><time data-msg="waiting"></time></article>
+<article id="week"><span data-msg="weekLeft"></span><strong>—</strong><meter min="0" max="100" hidden></meter><time data-msg="waiting"></time></article>
 </section>
 <ul>
-<li><span>Google AI 点数<br><small id="aiTime"></small></span><b id="ai">—</b></li>
-<li><span title="可能包含 Google AI 点数，两项不能相加">Flow 可用点数<br><small id="flowTime"></small></span><b id="flow">—</b></li>
-<li><span>Colab 计算单元<br><small id="colabTime"></small></span><b id="colab">—</b></li>
+<li><span><span data-msg="aiCredits"></span><br><small id="aiTime"></small></span><b id="ai">—</b></li>
+<li><span id="flowTip"><span data-msg="flowBalance"></span><br><small id="flowTime"></small></span><b id="flow">—</b></li>
+<li><span><span data-msg="compute"></span><br><small id="colabTime"></small></span><b id="colab">—</b></li>
 </ul>
-<footer><p id="status" role="status">正在检查同步状态…</p><button id="refresh">刷新全部</button></footer>
+<footer><p id="status" role="status" data-msg="checking"></p><button id="refresh" data-msg="refreshAll"></button></footer>
+<p style="margin-top:12px" data-msg="independent"></p>
 <script src="popup.js"></script>
 </html>

@@ -1,12 +1,57 @@
-# YUsage
+# <img src="Artwork/YUsage.iconset/icon_128x128.png" width="48" alt=""> YUsage
 
 简体中文 · [English](README.en.md)
 
-YUsage 把 Codex、Claude Code、Antigravity 等 AI 编程工具的剩余额度和重置时间放进 macOS 菜单栏。
-一眼看清哪个 Agent 还有额度。额度重置、发布新公告或重置卡到账时，YUsage 可以发出提醒。
+**在 Mac 菜单栏看各个 AI 编程工具还剩多少额度、什么时候重置。** 点开图标就能比较 Codex、Claude Code、Gemini 等工具的余量。只想知道重置卡有没有到账，也可以单独开启提醒。
 
-[下载 macOS 版](https://github.com/userydev/yusage/releases/latest) · [安装说明](#安装与连接) ·
-[菜单栏样式](#菜单栏样式) · [重置消息数据源](#重置消息数据源)
+[下载 v0.1.6](https://github.com/userydev/yusage/releases/tag/v0.1.6) · [支持的客户端](#支持的客户端) · [安装与连接](#安装与连接) · [菜单栏样式](#菜单栏样式) · [重置消息数据源](#重置消息数据源)
+
+**macOS 14+ · Apple 芯片和 Intel**　当前版本使用临时签名，未经 Apple 公证。首次打开前请核对下载来源，参阅 [Apple 的安全提示](https://support.apple.com/zh-cn/102445)。
+
+<img src="docs/screenshots/menu-zh-Hans.png" width="381" alt="YUsage 弹窗中的重置预告、剩余额度、到点待确认、时间未知和上次读数">
+
+*截图均使用示例数据。0% 表示额度已用完，「—」表示这个周期没有可显示的读数。*
+
+## 支持的客户端
+
+| 客户端 | 需要什么 | 可查看的内容和提醒 |
+| --- | --- | --- |
+| Codex | 已登录的 Codex App Server | 5 小时和周额度、套餐、积分、重置卡。可提醒周期重置、公开消息和个人到账。 |
+| Claude Code | Claude Desktop 缓存，或已配置的 Claude Code 状态栏 | 5 小时、周和模型额度。可提醒周期重置、公开消息和个人到账。卡片只来自 Desktop 缓存。 |
+| Gemini | [Chrome 扩展](docs/chrome.md)、已授权的面板或手动导入 | 5 小时和周额度、重置时间、Google AI 和 Flow 点数、Colab 计算单元。仅展示读数，无周期推送。 |
+| Antigravity | 已登录的 `agy` 1.1.11 或更高版本 | 模型组额度、重置时间和独立的 Google AI 点数。支持周期重置和公开消息。 |
+| Grok Build / Cursor | 已登录的 Grok Build CLI | 两者共享登录、额度和提醒偏好。按返回周期显示，按量付费另列。 |
+| Kimi Code | 已登录的 Kimi CLI | 5 小时和周额度、周期提醒。 |
+| GitHub Copilot | 已登录的 Copilot CLI | 月度额度和周期提醒。 |
+| OpenCode | 本机鉴权配置 | 仅检测配置，无额度读数。 |
+
+## 安装与连接
+
+1. 下载 `YUsage-v0.1.6-macOS.dmg`。升级时先退出旧版，将 YUsage 拖入「应用程序」并替换原应用。无需删除旧数据。
+2. 在要监控的官方客户端登录，再打开 YUsage。它常驻屏幕顶部的菜单栏。点图标看余量，点弹窗底部的窗口按钮进入 **额度一览**。
+3. 在侧栏 **Agent 管理** 选择客户端，查看获取步骤并开启监控。点 **刷新额度** 可以单独检查。Gemini 的 **读取本地** 会重读快照，联网刷新请用扩展的 **刷新全部**。
+
+<details>
+<summary>核对下载文件，或从旧版本升级</summary>
+
+把安装包和同一发布页的 `YUsage-v0.1.6-SHA256SUMS.txt` 放在同一目录，在该目录运行下面的命令。确认输出为 `OK`。下载了扩展时，可把命令中的 DMG 文件名换成 `YUsage-Chrome-v1.1.2.zip`。
+
+```sh
+grep 'YUsage-v0.1.6-macOS.dmg$' YUsage-v0.1.6-SHA256SUMS.txt | shasum -a 256 -c -
+```
+
+覆盖安装保留设置、额度历史、消息和原有用量索引。旧版静音公开消息的 Agent 升级后会继续静音个人到账，可在行菜单单独开启。安装过扩展 1.1.1 的用户按[扩展升级说明](docs/chrome.md)更新并重新加载。
+
+</details>
+
+## 额度一览
+
+**额度一览** 是主窗口默认页。可以对比 5 小时、周或月额度，查看下次重置时间、可用重置卡和积分余额。
+右侧热力图根据相邻两次额度读数计算消耗，颜色越深表示消耗越多，空心格表示该时段没有读数。
+
+![额度一览中的剩余额度、重置卡、刷新按钮和时段消耗热力图](docs/screenshots/quotas-zh-Hans.png)
+
+点带箭头的 Agent 名称展开详情，悬停可查看读数来源和时间。热力图只使用额度前后两次的变化。应用不读取对话日志，也不做 Token 分析。
 
 ## 菜单栏样式
 
@@ -14,10 +59,12 @@ YUsage 把 Codex、Claude Code、Antigravity 等 AI 编程工具的剩余额度�
 
 *示例读数，图标已放大。上方每个 Agent 的两格依次显示 5 小时和周额度。*
 
-**怎么看**　外框粗边的长度代表剩余额度比例。实心计时格越多，离重置越久。
-5 小时、周、月额度的每个实心格分别代表约 1 小时、1 天、5 天。点击图标可看具体比例和近期消息。
+**粗边越长，剩余额度越多。实心格越多，离重置越久。** 5 小时、周、月额度的每格分别约为 1 小时、1 天、5 天。框内短横线表示重置时间未知。空心计时格可能表示到点后还在等待新读数，点开可看「待确认」或「上次」时间。
 
-**怎么换**　点击 **菜单栏 YUsage 图标 → 齿轮**，直接点预览应用样式。也可以点主窗口 **额度一览** 或 **消息** 右上角的齿轮。
+点击 **菜单栏图标 → 齿轮** 即可更换样式。默认常驻 Codex 和 Claude Code，最多选四个。前台受监控的应用可以优先显示。
+
+<details>
+<summary>样式、轮换方式和常驻 Agent 设置</summary>
 
 | 设置 | 效果 |
 | --- | --- |
@@ -35,34 +82,23 @@ YUsage 把 Codex、Claude Code、Antigravity 等 AI 编程工具的剩余额度�
 | 事件优先 | 优先显示有未读重置消息或近期重置的 Agent。 |
 | 跟随应用 | 给每个正在运行且启用监控的桌面 Agent 单独显示额度项。按住 ⌘ 可把它拖到对应应用的菜单栏图标旁。 |
 
-常驻、轮询和事件优先模式下，前台受监控的 Agent 优先显示。Grok Bot 和 Cursor 共用 Grok Build 登录及额度，在「跟随应用」中也共用一个菜单栏项。
+常驻、轮询和事件优先模式下，前台受监控的 Agent 优先显示。Grok Build 和 Cursor 共用 Grok Build 登录及额度，在「跟随应用」中也共用一个菜单栏项。
 Orca、T3 Code、cmux 或 YDouble 在前台时，菜单栏显示自选常驻的额度。离开这些应用后，恢复所选模式。
 有未读公开重置或发卡消息时，菜单栏还会显示红喇叭、红票券或红点。
-
-<details>
-<summary>查看菜单栏弹窗和设置界面</summary>
-
-<img src="docs/screenshots/menu-zh-Hans.png" width="381" alt="菜单栏弹窗中的新消息与剩余额度">
 
 <img src="docs/screenshots/menu-settings-zh-Hans.png" width="381" alt="YUsage 设置面板显示可点击的外框、计时格、颜色和显示模式预览">
 
 </details>
 
-## 安装与连接
+## 消息与提醒
 
-1. 从 [GitHub Releases](https://github.com/userydev/yusage/releases/latest) 下载 DMG，把 YUsage 拖到「应用程序」。
-   支持 **macOS 14 或以上**，兼容 Apple 芯片与 Intel Mac。
-2. 登录要监控的 Agent 后打开 YUsage。点菜单栏图标看额度，点弹窗底部的窗口按钮进入 **额度一览**。
-3. 在 **Agent 管理** 查看获取步骤、开启监控或单独刷新。在 **额度一览** 查看额度和重置卡。Claude Code 请在官方客户端登录。 [Claude Code 登录说明](https://code.claude.com/docs/en/authentication)
+打开 **消息 → 开启系统通知** 授权。在 **额度一览 → Agent 行 → …** 单独选择需要的提醒。
 
-发布页提供 DMG 的 SHA-256 校验文件。安装包使用临时签名。 [Apple 的首次打开说明](https://support.apple.com/zh-cn/102445)
-
-## 主窗口能看什么
-
-**额度一览** 是主窗口默认页。可以对比 5 小时、周或月额度，查看下次重置时间、可用重置卡和积分余额。
-右侧热力图根据相邻两次额度读数计算消耗，颜色越深表示消耗越多，空心格表示该时段没有读数。
-
-![额度一览中的剩余额度、重置卡、刷新按钮和时段消耗热力图](docs/screenshots/quotas-zh-Hans.png)
+| 开关 | 何时通知 |
+| --- | --- |
+| 周期重置提醒 | 对应账号已进入新周期，读取到额度恢复。 |
+| 公开重置消息通知 | 订阅源发布匹配的预告、全员重置或公开发卡消息。静音后仍可在消息页阅读。 |
+| 个人重置卡到账提醒 | Codex 或 Claude Code 账户显示新卡、库存增长或有卡待生效。独立于公开通知。 |
 
 **消息** 汇总公开重置、发卡公告和个人到账记录。可按 Agent 或未读状态筛选，查看本地时区的生效时间，也能打开原帖。
 
@@ -73,36 +109,17 @@ Orca、T3 Code、cmux 或 YDouble 在前台时，菜单栏显示自选常驻的�
 
 </details>
 
-**Agent 管理** 列出各客户端的额度来源和获取步骤。点侧栏里的 Agent 即可查看详情、开关监控或单独刷新。
-以上截图使用示例数据。
+## 常见问题
 
-## 支持的客户端
+**登录了，为什么还是「—」或旧读数？**　到 Agent 管理核对登录来源、监控状态和上次读取时间。Claude 只读本机数据，先在 Claude Desktop 打开用量页，或配置 Claude Code 状态栏后再刷新。登录 CLI 不会自动生成 Desktop 的卡片缓存。[Claude 登录说明](https://code.claude.com/docs/en/authentication)
 
-| Agent | 额度或登录状态 |
-| --- | --- |
-| Codex | 已登录的 Codex App Server。 |
-| Claude Code | 优先读取 Claude Desktop 本地响应缓存，再看状态栏和同组织的用量历史。 |
-| Gemini | 5 小时与周额度、重置时间、Google AI 点数、Flow 可用点数和 Colab 计算单元。 |
-| Antigravity | 已登录的 `agy` **1.1.11+**，通过 `/quota` 读取。 |
-| Cursor | 共用 Grok Build CLI 登录和额度。 |
-| Grok Build | `grok whoami --format json` 识别登录，`grok usage --json` 读取额度。 |
-| OpenCode | 检测鉴权配置。 |
-| Kimi Code | 读取 CLI 登录的 5 小时和周额度。 |
-| GitHub Copilot | 通过已登录的 Copilot CLI 读取账户的月度额度。 |
+**发卡公告出来了，为什么没到账？**　公告表示活动开始，资格和实际库存取决于账户。第一次看到库存只建立基线。余额、积分和重置卡是不同的数据。
 
-**[YUsage Chrome 扩展](docs/chrome.md) 每 10 分钟后台同步 Gemini 用量、Google AI 点数、Flow 可用点数和 Colab 计算单元。** 保持 Chrome 运行并登录 Google 即可，无需打开网页或授权辅助功能。扩展里的「刷新全部」立即联网查询，YUsage 的「读取本地」只读本机快照与已授权的面板。Flow 可用总额可能包含 Google AI 点数，两项不能相加。关闭 Gemini 额度监控可暂停扩展查询。
+**到了时间为什么还没恢复？**　倒计时结束后先显示「待确认」。下一次读到新周期和恢复的额度才会确认。限流时手动刷新也要等待。
 
-在「额度一览」点击带箭头的 Agent 名称，展开该账号返回的详情。Claude 显示模型周限额、消耗构成、使用进度和额外消费。Codex 显示套餐和订阅可用状态，Cursor 与 Grok 显示按量付费情况，Antigravity 列出各模型组。Google AI 点数并排核对来源，相同数值显示一次，保留独立时间，不推断为同一账号。展开不触发查询。
+**怎么测试通知？**　打开主窗口右上角的齿轮，点 **发送测试通知**。如果没有收到，检查系统设置的「通知」和专注模式。测试通知成功后，还要确认对应 Agent 的监控与提醒开关。
 
-**Claude 个人额度全程离线。** YUsage 按当前组织定位 Claude Desktop 已缓存的用量响应，校验后在本机解压。额度和卡片分别保留原响应时间。优先使用 15 分钟内的 Desktop 响应，其次使用 30 分钟内的 Claude Code 状态栏快照或近期桌面端历史。新历史样本缺少重置时间时，只沿用同组织、同周期且用量未回退的有效缓存时间。没有新数据时标出旧读数，缓存格式变化或缺失也不会触发联网。公开消息独立订阅。
-
-在 **额度一览** 悬停刷新按钮可预览命令、接口或文件路径。点击获取方式可查看各步骤并复制命令或路径。悬停 Agent 名称可查看当次数据来源和读数时间。客户端未启动时也能点 **刷新额度** 单独查一次，仍需有效登录并遵守限流。手动查询不改变自动监控设置。Claude 的 **刷新本地** 只重读 Desktop 缓存、Claude Code Status Line（状态栏）快照和 Desktop 用量历史。显示“无新数据”时，读数时间保持不变。
-
-用 `open /Applications/YUsage.app --args --offline --show-quotas` 启动已退出的应用，本次运行将暂停所有 Agent 的联网查询及公开消息，直接打开额度页。下次普通启动恢复原有设置。
-
-**自动刷新** 每轮额度检查结束后等待 10 分钟。Claude 只重读本地文件，Status Line 快照由 Claude Code 在状态栏更新时写入。其他 Agent 优先显示缓存。前台应用和已识别的 CLI 通常每 10 分钟查询一次，后台应用至少间隔 15 分钟，通常在第 20 分钟查询。关闭后暂停定时查询，已知重置点到达后查一次，仍可手动刷新。识别到限流后等待 15 至 120 分钟，期间手动刷新也不会重试。
-
-[额度采集实现](Sources/YUsageCore/LocalProviders.swift) · [额度记录与重置判断](Sources/YUsageCore/QuotaMonitoring.swift)
+**怎样暂停所有联网查询？**　先停用 Chrome 扩展或关闭 Gemini 监控，再退出 YUsage。需要离线查看时按下文的命令启动桌面端。
 
 ## 重置消息数据源
 
@@ -131,12 +148,17 @@ Orca、T3 Code、cmux 或 YDouble 在前台时，菜单栏显示自选常驻的�
 
 首次读取个人卡片库存会建立基线，后续新增卡片或库存增长可触发到账提醒。到期时间取自账户。 [账户数据解析](Sources/YUsageCore/ProviderDecoders.swift) · [到账判断](Sources/YUsageCore/CreditMonitoring.swift)
 
-**开启提醒**　公开消息默认读取。在 **消息 → 开启系统通知** 授权后，可以收到通知。在 **额度一览 → Agent 行 → …** 设置该 Agent 的周期重置和公开消息通知。
+## 隐私与本机数据
 
-## 本机数据与开发
+设置、额度、消息默认保存在 `~/Library/Application Support/YUsage/`。查询使用现有客户端登录或本机快照。公开消息默认匿名读取，可在齿轮设置中关闭 **读取公开重置消息**。关闭订阅不影响个人卡片库存。升级会保留旧版本创建的用量索引，公开版不再读写该索引。
 
-设置、消息和额度快照默认保存在 `~/Library/Application Support/YUsage/`，可用 `YUSAGE_DATA_DIR` 指定目录。
-应用不扫描对话日志。升级后，旧版本生成的本机用量索引会原样保留。
+**桌面端离线模式仅对本次启动生效。** 退出应用后运行下面的命令。下次正常启动恢复原设置。Chrome 扩展独立运行，桌面端退出或离线时仍可每 10 分钟查询一次，详见[扩展的联网范围和暂停方式](docs/chrome.md)。
+
+```sh
+open /Applications/YUsage.app --args --offline --show-quotas
+```
+
+[额度读取与刷新规则](docs/product.md) · [订阅协议](docs/feed.md) · [发布与验收](docs/releasing.md)
 
 <details>
 <summary>源码构建与排查</summary>

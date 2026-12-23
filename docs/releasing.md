@@ -1,13 +1,31 @@
-# 发布 YUsage
+# 发布与验收
 
-在 `scripts/Info.plist` 更新版本。发布标签 `vX.Y.Z` 与 `CFBundleShortVersionString` 一致，每次发布递增 `CFBundleVersion`。发布提交和注解标签使用发布账号的 GitHub noreply 地址。
+简体中文 · [English](releasing.en.md) · [返回首页](../README.md)
 
-公开版以 `main` 为基线。`dev` 保留完整开发功能，从中选取改动时核对公开版范围。确认菜单栏直接显示额度、主窗口默认打开「额度一览」，并检查消息、提醒和 Agent 管理。在待发布的 `main` 上运行 `swift test` 和 `node --test Tests/Chrome/*.test.mjs`，通过后为发布提交添加注解标签。在该标签对应的源码中运行下面的命令。
+## 准备版本
+
+公开版从 `main` 发布。只挑选符合[产品范围](product.md)的改动。核对工作树、远端和发布账号。更新 `scripts/Info.plist` 的短版本号和递增的构建号。扩展有改动时同步更新 `ChromeExtension/manifest.json`、两种语言的指南和下载文件名。保留扩展 ID 及现有数据路径。
+
+## 测试与打包
+
+使用 macOS、Swift 6、Xcode 命令行工具、Node.js 和 Python 3。在待发布提交的干净工作树中运行下列命令。设置截图目录可以执行界面截图测试。
 
 ```sh
+export YUSAGE_SNAPSHOT_DIR="$(mktemp -d)"
+swift test
+node --test Tests/Chrome/*.test.mjs
 sh scripts/package-release.sh
 ```
 
-脚本在 `dist/` 下生成 Apple 芯片和 Intel 通用的 DMG 及 SHA-256 校验文件。DMG 内含 YUsage.app 和「应用程序」快捷入口。核对包内的版本、构建号及架构，打开镜像检查可拖拽安装，再将 DMG 和校验文件上传到该标签对应的 GitHub Release。
+默认制作临时签名的通用 DMG、Chrome ZIP 和覆盖两者的 SHA-256 清单。脚本最后打印 DMG 路径。用它所在的目录运行 `sh scripts/verify-release.sh <目录>`。脚本会检查校验值、镜像、签名、架构、最低系统版本、Claude 本地读取、Chrome 原生通信和 ZIP 内容。运行安装脚本测试需要本机已有 `/Applications/YUsage.app`，测试只写临时用户目录。
 
-从同一标签用 `git archive` 打包可选的 Chrome 扩展。ZIP 内保留 `ChromeExtension/`、`scripts/install-chrome.sh` 和 `docs/chrome.md` 的相对路径，扩展版本取自 `ChromeExtension/manifest.json`。在临时用户目录验证安装脚本并核对扩展内容，将 ZIP 的 SHA-256 追加到同一校验文件后一起上传。
+**Developer ID 分发**　如有可用的 Developer ID Application 证书和钥匙串中的 notarytool 配置，打包前同时设置 `YUSAGE_DEVELOPER_ID` 和 `YUSAGE_NOTARY_PROFILE`。前者是证书完整名称，后者是配置名。脚本会对应用启用强化运行时、签名应用和 DMG、提交 Apple 公证并装订票据。任一步骤失败即停止。不要把凭据写入项目。[Apple 公证流程](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
+
+## 发布清单
+
+- [ ] 用浏览器在干净环境下载，保留下载属性，检查系统提示和首次打开入口。分别记录 Apple 芯片、Intel 和最低支持系统的实测范围。
+- [ ] 用旧版模拟设置覆盖升级，核对语言、固定项、静音选择、额度历史、消息与旧索引。确认无日历、会话或 Token 分析入口。
+- [ ] 检查五种额度状态、深浅色和中英文。核对周期、公开和到账三类开关，覆盖拒绝授权、重新授权和测试通知。
+- [ ] 在隔离浏览器配置中加载扩展，检查暂停、恢复、限流退避。用 `swift run YUsage --probe-public-feeds` 检查五个公开源，回放单源失败测试并验证[精选示例](feed.md)。
+- [ ] 检查双语 README、本地链接、图片和版本号。发布提交和注解标签使用发布账号的 GitHub noreply 地址。标签 `vX.Y.Z` 必须与短版本一致。
+- [ ] 从同一提交打包并复核。在发布页上传 DMG、ZIP 和校验文件，写明签名及公证状态、升级保留项和扩展重载步骤。发布后重新下载并核验文件、标签与远端 `main`。

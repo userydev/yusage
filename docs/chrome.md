@@ -1,13 +1,23 @@
 # YUsage Chrome 扩展
 
+简体中文 · [English](chrome.en.md)
+
+需要 **Chrome 120 或更高版本**。弹窗跟随 Chrome 的界面语言。下图为示例读数。
+
+<img src="screenshots/chrome-zh-Hans.png" width="356" alt="扩展显示 Gemini 余量、三种余额、读取时间和刷新全部按钮">
+
 在 Chrome 登录要监控的 Google 账号。只在一个 Chrome 个人资料中加载扩展。多个个人资料共用同一份本机快照，账号切换后应核对余额的采集时间。
 
 ## 安装与更新
 
 1. 安装包含 Chrome 接收功能的新版应用到 `/Applications/YUsage.app`。
-2. 从 [GitHub Releases](https://github.com/userydev/yusage/releases/latest) 下载同一版本下的 Chrome 扩展 ZIP，解压并在终端进入解压后的文件夹。也可直接使用项目根目录。运行 `sh scripts/install-chrome.sh`。脚本将扩展放入 `~/Library/Application Support/YUsage/ChromeExtension`，注册当前用户的 [Chrome 原生消息](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 主机。
-3. 打开 `chrome://extensions/`。开启开发者模式，点击「加载已解压的扩展程序」，选择上述目录。更新时再次运行脚本，然后只重新加载 YUsage 扩展。
+2. 从 [v0.1.6 发布页](https://github.com/userydev/yusage/releases/tag/v0.1.6) 下载 `YUsage-Chrome-v1.1.2.zip`，解压并在终端进入解压后的文件夹。也可直接使用项目根目录。运行 `sh scripts/install-chrome.sh`。脚本将扩展放入 `~/Library/Application Support/YUsage/ChromeExtension`，注册当前用户的 [Chrome 原生消息](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging) 主机。
+3. 打开 `chrome://extensions/`。开启开发者模式，点击「加载已解压的扩展程序」，按 **⌘⇧G** 粘贴脚本输出的目录并选中。
 4. 点击 Chrome 工具栏的 YUsage 查看读数。点「刷新全部」立即联网查询，连续两次刷新至少间隔 30 秒。桌面端「读取本地」只检查本机快照和已授权的面板。
+
+**从 1.1.1 升级**　运行新脚本，在 Chrome 的扩展管理页找到已有的 YUsage，点「重新加载」。扩展 ID、权限和原有读数保持不变。只替换桌面应用不会更新扩展。
+
+**退出 YUsage 或以 `--offline` 启动，Chrome 仍会独立查询。** 在「Agent 管理 → Gemini」关闭监控，扩展会在下一轮请求前检查。也可以直接在 Chrome 里停用扩展。
 
 ## 后台查询
 
@@ -30,7 +40,13 @@ Chrome 退出或系统休眠时无法按时轮询。各来源独立重试，登�
 
 扩展只通过原生消息传递来源、数值及时间，不传令牌、Cookie、对话或网页内容。Chrome 本地保存查询标识、同步状态和最近读数。应用的原生接收程序按来源写入 `~/Library/Application Support/YUsage/chrome-{gemini,ai,flow,colab}.json`，桌面端合并到本机额度记录。后台不监听网络端口。
 
-在「Agent 管理 → Gemini」关闭额度监控后，扩展在下次联网前检查暂停设置。退出桌面应用或以 `--offline` 启动只改变桌面应用的行为。要停用整个扩展，在 Chrome 扩展管理页关闭 YUsage。卸载后可移除扩展安装目录和 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/work.ydev.yusage.json`，不会删除历史额度。
+卸载 Chrome 扩展后可移除扩展安装目录和 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/work.ydev.yusage.json`，不会删除历史额度。
+
+## 常见问题
+
+- **未连接本机 YUsage**　确认应用位于 `/Applications/YUsage.app`，用当前用户重新运行脚本并在 Chrome 重新加载扩展。
+- **登录已失效**　检查 Chrome 默认 Google 账号。切换账号后按各条读数的采集时间核对。
+- **页面有余额，扩展没读到**　确认没有暂停、休眠或限流。网页响应格式可能变化，核对来源网站与上次成功时间。
 
 ## 开发验证
 

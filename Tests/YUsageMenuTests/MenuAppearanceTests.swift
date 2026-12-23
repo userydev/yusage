@@ -104,6 +104,38 @@ final class MenuAppearanceTests: XCTestCase {
     }
 
     @MainActor
+    func testResetStatesAreDistinctInBothLanguagesAndAllMenuStyles() throws {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let unknown = try XCTUnwrap(QuotaWindow(used: 41, resetAt: nil))
+        let pending = try XCTUnwrap(QuotaWindow(used: 41, resetAt: now))
+        let future = try XCTUnwrap(QuotaWindow(used: 41, resetAt: now.addingTimeInterval(5400)))
+        let empty = try XCTUnwrap(QuotaWindow(used: 100, resetAt: nil))
+        for locale in [AppLocale.english, .simplifiedChinese] {
+            XCTAssertNil(MenuQuotaPanel.resetStatus(nil, at: now, locale: locale))
+            XCTAssertNil(MenuQuotaPanel.resetStatus(future, at: now, locale: locale))
+            XCTAssertEqual(MenuQuotaPanel.resetStatus(unknown, at: now, locale: locale)?.short,
+                           locale == .english ? "Unknown" : "时间未知")
+            XCTAssertEqual(MenuQuotaPanel.resetStatus(pending, at: now, locale: locale)?.short,
+                           locale == .english ? "Pending" : "待确认")
+        }
+        for frame in MenuFrameShape.allCases {
+            for palette in MenuPalette.allCases {
+                for dark in [false, true] {
+                    for shape in PixelShape.allCases {
+                        let images = try [nil, unknown, pending, future, empty].map { (window: QuotaWindow?) -> Data in
+                            let group = window.map { QuotaGroup(id: "q", name: "", windows: [.fiveHours: $0]) }
+                            let glyph = MenuGlyph(agent: .codex, group: group, newsMark: nil, notice: nil)
+                            return try XCTUnwrap(MenuGlyphImage.make([glyph], palette: palette, shape: shape, frame: frame,
+                                now: now, dark: dark, motion: false, preferredPeriod: .fiveHours).tiffRepresentation)
+                        }
+                        XCTAssertEqual(Set(images).count, 5)
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
     func testSeparateQuotaIconFitsTwoCellsIncludingTheNewsDot() throws {
         let now = Date(timeIntervalSince1970: 20)
         let window = try XCTUnwrap(QuotaWindow(used: 0, resetAt: nil))

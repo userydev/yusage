@@ -282,7 +282,7 @@ final class ResetNewsPresentationTests: XCTestCase {
         XCTAssertNil(item.countdown(.english, at: NewsFixture.due))
     }
 
-    func testEnablingPeriodicAndPublicAlertsHandlesNotificationPermission() async {
+    func testAllThreeAlertTypesHandleNotificationPermission() async {
         final class Access: NotificationPermissionAccess {
             var status: NotificationPermission = .undetermined
             var requests = 0, settingsVisits = 0, checks = 0
@@ -294,7 +294,7 @@ final class ResetNewsPresentationTests: XCTestCase {
         let files = NewsFixture.files(), access = Access()
         defer { try? FileManager.default.removeItem(at: files.directory) }
         let store = UsageStore(files: files, permissionAccess: access)
-        for kind in [NoticeKind.reset, .announcement] {
+        for kind in [NoticeKind.reset, .announcement, .arrival] {
             access.status = .undetermined
             let requests = access.requests, visits = access.settingsVisits
             await store.setAlerts(true, kind: kind, agent: .codex)?.value
@@ -348,6 +348,67 @@ final class ResetNewsPresentationTests: XCTestCase {
         XCTAssertFalse(settings.allowsNotification(routine, authorization: .allowed))
         settings.publicFeeds = false
         XCTAssertTrue(settings.publicSubscriptions.isEmpty)
+    }
+
+    func testCardArrivalsAndPublicAnnouncementsCanBeMutedIndependently() throws {
+        let now = NewsFixture.now
+        for agent in [Agent.codex, .claude] {
+            var ledger = CreditLedger()
+            func snapshot(_ count: Int, _ offset: TimeInterval, account: String = "fixture") -> CreditReading {
+                CreditReading(agent: agent, source: "fixture", account: account, capturedAt: now.addingTimeInterval(offset),
+                              value: .inventory(count: count, grants: nil))
+            }
+            XCTAssertTrue(ledger.record(snapshot(1, 0)).isEmpty)
+            let arrival = try XCTUnwrap(ledger.record(snapshot(2, 60)).first)
+            XCTAssertEqual(arrival.kind, .arrival)
+            XCTAssertTrue(ledger.record(snapshot(2, 120)).isEmpty)
+            XCTAssertTrue(ledger.record(snapshot(5, 180, account: "other")).isEmpty)
+            let news = UsageNotice(id: "public", agent: agent, kind: .announcement, title: "", body: "", observedAt: now)
+            let scheduled = UsageNotice(id: "card", agent: agent, kind: .announcement, title: "", body: "", observedAt: now,
+                                        details: .scheduled(quantity: 1, startsAt: now.addingTimeInterval(120)))
+            let reset = UsageNotice(id: "routine", agent: agent, kind: .reset, title: "", body: "", observedAt: now)
+            var settings = UsageSettings()
+            settings.mutedPublicNotifications = [agent]
+            settings.resets = [agent]
+            XCTAssertFalse(settings.allowsNotification(news, authorization: .allowed))
+            XCTAssertTrue(settings.allowsNotification(reset, authorization: .allowed))
+            settings.publicFeeds = false
+            for personal in [arrival, scheduled] {
+                XCTAssertTrue(settings.allowsNotification(personal, authorization: .allowed))
+                XCTAssertFalse(settings.allowsNotification(personal, authorization: .denied))
+                XCTAssertFalse(settings.allowsNotification(personal, authorization: .undetermined))
+            }
+            settings.setMonitoring(false, for: agent)
+            XCTAssertFalse(settings.allowsNotification(arrival, authorization: .allowed))
+            settings.setMonitoring(true, for: agent)
+            settings.publicFeeds = true
+            settings.mutedPublicNotifications = []
+            settings.mutedArrivals = [agent]
+            XCTAssertTrue(settings.allowsNotification(news, authorization: .allowed))
+            XCTAssertTrue(settings.allowsNotification(reset, authorization: .allowed))
+            XCTAssertFalse(settings.allowsNotification(arrival, authorization: .allowed))
+            XCTAssertFalse(settings.allowsNotification(scheduled, authorization: .allowed))
+        }
+    }
+
+    @MainActor
+    func testArrivalMuteMigratesOnceAndSurvivesIndependentEdits() throws {
+        let files = NewsFixture.files()
+        defer { try? FileManager.default.removeItem(at: files.directory) }
+        try files.write(["mutedPublicNotifications": ["claude"], "resets": ["codex"]], to: "settings.json")
+        let store = UsageStore(files: files, offline: true)
+        XCTAssertEqual(store.settings.mutedArrivals, [.claude])
+        store.setAlerts(false, kind: .announcement, agent: .codex)
+        let updated = UsageStore(files: files, offline: true)
+        XCTAssertTrue(updated.settings.arrivalNotificationsEnabled(.codex))
+        XCTAssertFalse(updated.settings.arrivalNotificationsEnabled(.claude))
+        updated.setAlerts(false, kind: .arrival, agent: .codex)
+        let saved = try XCTUnwrap(files.read(UsageSettings.self, from: "settings.json"))
+        XCTAssertEqual(saved.mutedArrivals, [.codex, .claude])
+        XCTAssertEqual(saved.mutedPublicNotifications, [.claude, .codex])
+        XCTAssertEqual(saved.resets, [.codex])
+        let legacy = try JSONDecoder().decode(UsageSettings.self, from: Data(#"{"credits":["claude"]}"#.utf8))
+        XCTAssertEqual(legacy.mutedArrivals, [.codex])
     }
 
     func testLegacySettingsPreserveSelectedPublicNotifications() throws {

@@ -1,5 +1,7 @@
 # 重置消息提醒改版 · 合成方案
 
+> 历史设计记录，保留当时的讨论与方案。当前来源、间隔和行为见[公开版订阅协议](../../feed.md)。
+
 2026-12-01 · 主流程第 3 步合成稿。两份原稿：Claude（`~/.claude/handoffs/yusage/reset-news/claude-plan.md`）、Gemini Neon（[docs/research/2026-12-01-reset-news-neon.md](../../research/2026-12-01-reset-news-neon.md)）。每条后面标采纳了谁：〔C〕Claude、〔N〕Neon、〔合〕两边合并。
 
 ## 起因

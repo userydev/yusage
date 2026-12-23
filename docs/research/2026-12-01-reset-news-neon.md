@@ -1,10 +1,12 @@
 ### 1. 主流程
 
+> 历史设计记录，保留当时的讨论与方案。当前来源、间隔和行为见[公开版订阅协议](../feed.md)。
+
 **结论**：建立「后台轮询与精选源拉取 → 解析去重入库 → 分级触达（菜单栏/弹窗/主窗口/可选系统通知）→ 直达原文与单条已读」的闭环，并区分「实时提醒」与「离线补录」。
 
 **理由**：
-1. **拉取**：App 启动及系统唤醒（`didWakeNotification`）时立刻触发一次拉取，随后每 5 分钟调度，按各源冷却间隔请求（只拉取未暂停监控的 Agent，即 [AppStore.swift](file:///Users/Admin/Code/y/yusage/yusage-dev/Sources/YUsage/AppStore.swift) 的 `activeAgents`）。
-2. **解析与合并**：自动源经 [PublicResetPost.swift](file:///Users/Admin/Code/y/yusage/yusage-dev/Sources/YUsageCore/PublicResetPost.swift) 解析，与维护者精选 JSON 合并去重（同一原帖合并字段，不重复建条）。
+1. **拉取**：App 启动及系统唤醒（`didWakeNotification`）时立刻触发一次拉取，随后每 5 分钟调度，按各源冷却间隔请求（只拉取未暂停监控的 Agent，即 [AppStore.swift](../../Sources/YUsage/AppStore.swift) 的 `activeAgents`）。
+2. **解析与合并**：自动源经 [PublicResetPost.swift](../../Sources/YUsageCore/PublicResetPost.swift) 解析，与维护者精选 JSON 合并去重（同一原帖合并字段，不重复建条）。
 3. **离线补录**：App 没开超过 12 小时时，靠放宽后的 72 小时入库窗口补抓。若发现时距发布超过 24 小时，仅入库标未读并在菜单栏显示静态角标，不弹系统通知，避免打开电脑时被旧闻轰炸。
 4. **阅读与已读**：用户从菜单栏角标 → 左键弹窗或系统通知（实现 `UNUserNotificationCenterDelegate.didReceive`）直达原文或主窗口消息页；点击「打开原文」或「标为已读」仅消除该条未读，避免展开即全清导致漏看同 Agent 的第二条消息。
 
@@ -14,7 +16,7 @@
 
 **结论**：公开源轮询、界面消息、菜单栏提醒默认**全部开启**；系统通知默认**关闭**，仅在用户主动打开通知开关或点「发送测试通知」时才请求系统授权。
 
-**理由**：现状把轮询、提醒与通知授权全绑在 `settings.credits` 上（[AppStore.swift](file:///Users/Admin/Code/y/yusage/yusage-dev/Sources/YUsage/AppStore.swift#L308-L331)），导致默认从未轮询、且拒绝通知权限就无法接收站内消息。两者解耦后，无侵入的菜单栏角标与界面消息即可默认送达；系统弹窗属于高打扰渠道，按需开启并在开启瞬间索权，权限被拒也不影响轮询和界面展示。
+**理由**：现状把轮询、提醒与通知授权全绑在 `settings.credits` 上（[AppStore.swift](../../Sources/YUsage/AppStore.swift#L308-L331)），导致默认从未轮询、且拒绝通知权限就无法接收站内消息。两者解耦后，无侵入的菜单栏角标与界面消息即可默认送达；系统弹窗属于高打扰渠道，按需开启并在开启瞬间索权，权限被拒也不影响轮询和界面展示。
 
 ---
 
@@ -31,7 +33,7 @@
 | **重置卡发放/到账** | `{Agent} 重置卡发放公告 / 已到账` | 公开源写适用计划、时间与原帖；账户读数写张数、卡名、到期时间 | 账户实测到账优先级高于公开预告 |
 | **个人卡到期** | `{Agent} 重置卡即将到期` | 剩余张数、精确到期时间、倒计时（到期前 24h 触发一次） | 菜单栏弱提示，每批到期窗口仅通知一次 |
 
-- **与个人周期重置区分**：5 小时/周/月常规重置频繁且属于预期周期，继续留在 [QuotaMonitoring.swift](file:///Users/Admin/Code/y/yusage/yusage-dev/Sources/YUsageCore/QuotaMonitoring.swift) 的 `lastResets`、额度一览行内灰条及日历中，由独立的 `settings.resets` 控制，不计入未读红点。
+- **与个人周期重置区分**：5 小时/周/月常规重置频繁且属于预期周期，继续留在 [QuotaMonitoring.swift](../../Sources/YUsageCore/QuotaMonitoring.swift) 的 `lastResets`、额度一览行内灰条及日历中，由独立的 `settings.resets` 控制，不计入未读红点。
 
 ---
 
@@ -55,7 +57,7 @@
 
 **理由**：现有自动源存在结构性断层（ClaudeDevs 经 FxTwitter 200/404 交替、UsageBar 停更、Cursor/Grok 无公开抓取源、负责人措辞多变）。自动源负责快，精选源负责补漏、修正歧义时间及撤回误报。
 - **格式**：顶层 `schemaVersion`、`updatedAt`、`items`；每条含 `id`、`agent`、`category`、`stage`、`publishedAt`、`effectiveAt?`、`isApproximateTime?`、`scope?`、`summary?`、`sourceURL`、`author`、`retracted?`。
-- **可信校验**：客户端硬编码仓库 HTTPS URL、禁重定向（复用 [PublicResetPolling.swift](file:///Users/Admin/Code/y/yusage/yusage-dev/Sources/YUsageCore/PublicResetPolling.swift) 的 `NoRedirect`）、限体量 ≤ 256 KB；`sourceURL` 必须过客户端白名单（X 白名单作者 + 官方域名表），X 链接仍校验雪花 ID 时间戳误差 < 2 秒，防止仓库被误填引入任意外链。仓库侧配 schema CI 校验。
+- **可信校验**：客户端硬编码仓库 HTTPS URL、禁重定向（复用 [PublicResetPolling.swift](../../Sources/YUsageCore/PublicResetPolling.swift) 的 `NoRedirect`）、限体量 ≤ 256 KB；`sourceURL` 必须过客户端白名单（X 白名单作者 + 官方域名表），X 链接仍校验雪花 ID 时间戳误差 < 2 秒，防止仓库被误填引入任意外链。仓库侧配 schema CI 校验。
 - **频率与合并**：每 15 分钟走 `ETag` / `If-None-Match` 轮询（304 几乎零开销）。与自动源按**规范化原帖 URL**（归一 `x.com/{handle}/status/{id}`）及 `(agent, author, ±2s publishedAt)` 去重合并：同一事件只保留一条消息、不重复提醒；精选源的 `effectiveAt`/`scope`/`category` 优先覆盖自动猜测，原帖链接优先保留 X 链接；`retracted: true` 时静默撤回或标记失效。
 
 ---
@@ -65,10 +67,10 @@
 **结论**：形成「菜单栏角标 → 左键弹窗摘要 → 主窗口独立『重置消息』页 + 额度一览轻入口」三层结构，彻底改掉“闪烁红票券替换 Agent 图标”的做法。
 
 **理由**：
-1. **主窗口新增侧栏项「重置消息」**（[WorkspacePanel.swift](file:///Users/Admin/Code/y/yusage/yusage-dev/Sources/YUsage/WorkspacePanel.swift) 置于「额度一览」下方，带未读数字红标）：跨 Agent 统一时间线，支持按 Agent / 未读筛选；每条展示 Agent 图标、分类标签、标题、范围/时间/确认状态、「打开原文」按钮与「标为已读」；顶部提供「全部标为已读」，数据源链接与失败状态折叠进右上角状态 popover。
-2. **「额度一览」瘦身**（[QuotaPanel.swift](file:///Users/Admin/Code/y/yusage/yusage-dev/Sources/YUsage/QuotaPanel.swift)）：对应 Agent 行下仅保留 1 条未读或生效前预告横幅，提供「原文」快捷链接与「查看全部」跳转消息页，不再将消息中心埋在折叠区里。
-3. **菜单栏左键弹窗补消息区**（[MenuQuotaPanel.swift](file:///Users/Admin/Code/y/yusage/yusage-dev/Sources/YUsage/MenuQuotaPanel.swift)）：在额度网格与 footer 之间，有未读或 24h 内预告时展示最多 2 条紧凑卡片（Agent 图标 + 标题/时间 + 原文外链按钮，点击即打开原文并标该条已读）；超出 2 条显示「查看全部 N 条 →」直达主窗口消息页。
-4. **菜单栏图标提醒**（[MenuGlyph.swift](file:///Users/Admin/Code/y/yusage/yusage-dev/Sources/YUsage/MenuGlyph.swift) + [YUsageMain.swift](file:///Users/Admin/Code/y/yusage/yusage-dev/Sources/YUsage/YUsageMain.swift)）：
+1. **主窗口新增侧栏项「重置消息」**（[WorkspacePanel.swift](../../Sources/YUsage/WorkspacePanel.swift) 置于「额度一览」下方，带未读数字红标）：跨 Agent 统一时间线，支持按 Agent / 未读筛选；每条展示 Agent 图标、分类标签、标题、范围/时间/确认状态、「打开原文」按钮与「标为已读」；顶部提供「全部标为已读」，数据源链接与失败状态折叠进右上角状态 popover。
+2. **「额度一览」瘦身**（[QuotaPanel.swift](../../Sources/YUsage/QuotaPanel.swift)）：对应 Agent 行下仅保留 1 条未读或生效前预告横幅，提供「原文」快捷链接与「查看全部」跳转消息页，不再将消息中心埋在折叠区里。
+3. **菜单栏左键弹窗补消息区**（[MenuQuotaPanel.swift](../../Sources/YUsage/MenuQuotaPanel.swift)）：在额度网格与 footer 之间，有未读或 24h 内预告时展示最多 2 条紧凑卡片（Agent 图标 + 标题/时间 + 原文外链按钮，点击即打开原文并标该条已读）；超出 2 条显示「查看全部 N 条 →」直达主窗口消息页。
+4. **菜单栏图标提醒**（[MenuGlyph.swift](../../Sources/YUsage/MenuGlyph.swift) + [YUsageMain.swift](../../Sources/YUsage/YUsageMain.swift)）：
    - **保留 Agent 图标**：在有未读的可见 Agent 图标右上角叠 5×5pt 高对比度红点，不再替换成票券，避免丢失 Agent 身份；尊重「减少动态效果」，非减弱模式下仅新消息到达前 15 秒做轻微呼吸，随后保持静态角标，避免持续闪烁干扰。
    - **覆盖当前未显示的 Agent**：`事件优先` 模式仍切出未读 Agent；在 `自选常驻`、`单格轮询` 或前台应用锁定模式下，若未读 Agent 不在当前可见槽位，则在状态栏图像最右侧追加一个独立的 6pt 全局未读圆点，并在 tooltip 首行列出未读消息摘要，保证任何模式下都不会漏看。
 

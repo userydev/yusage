@@ -1,0 +1,77 @@
+{
+  "title": {
+    "message": "YUsage · Google 用量"
+  },
+  "description": {
+    "message": "每 10 分钟后台同步 Gemini 用量、Google AI 点数、Flow 点数和 Colab 计算单元。仅保存在本机。"
+  },
+  "cadence": {
+    "message": "每 10 分钟同步"
+  },
+  "shortLeft": {
+    "message": "5 小时剩余"
+  },
+  "weekLeft": {
+    "message": "本周剩余"
+  },
+  "waiting": {
+    "message": "等待读数"
+  },
+  "aiCredits": {
+    "message": "Google AI 点数"
+  },
+  "flowBalance": {
+    "message": "Flow 可用点数"
+  },
+  "flowTip": {
+    "message": "可能包含 Google AI 点数，两项不能相加"
+  },
+  "compute": {
+    "message": "Colab 计算单元"
+  },
+  "checking": {
+    "message": "正在检查同步状态…"
+  },
+  "refreshAll": {
+    "message": "刷新全部"
+  },
+  "unknown": {
+    "message": "重置时间未知"
+  },
+  "pending": {
+    "message": "到点待确认"
+  },
+  "resets": {
+    "message": "$1 重置"
+  },
+  "bridge": {
+    "message": "未连接本机 YUsage"
+  },
+  "paused": {
+    "message": "监控已暂停"
+  },
+  "login": {
+    "message": "登录已失效"
+  },
+  "layout": {
+    "message": "未识别到读数"
+  },
+  "limit": {
+    "message": "限流暂停"
+  },
+  "network": {
+    "message": "网络不可用"
+  },
+  "missing": {
+    "message": "未返回"
+  },
+  "first": {
+    "message": "等待首次查询"
+  },
+  "busy": {
+    "message": "查询中…"
+  },
+  "independent": {
+    "message": "桌面端退出或离线时，扩展仍会查询。关闭 YUsage 的 Gemini 监控或停用扩展即可暂停。"
+  }
+}

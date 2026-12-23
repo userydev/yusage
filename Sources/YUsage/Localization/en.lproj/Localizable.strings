@@ -248,6 +248,11 @@
 "读取公开重置消息" = "Read public reset messages";
 "周期重置提醒" = "Periodic reset alerts";
 "公开重置消息通知" = "Public reset notifications";
+"个人重置卡到账提醒" = "Personal reset card arrivals";
+"Gemini 仅显示读数，不推送周期重置" = "Gemini readings only · No reset alerts";
+"时间未知" = "Unknown";
+"待确认" = "Pending";
+"扩展使用 Chrome 默认账号。退出 YUsage 或离线启动后，扩展仍会查询。关闭 Gemini 监控可暂停扩展。" = "The extension uses the default Chrome account. It keeps checking when YUsage quits or starts offline. Turn off Gemini monitoring to pause it.";
 "查看 %@ 消息" = "View %@ messages";
 "%lld 条未读 ›" = "%lld unread ›";
 "查看消息 ›" = "View messages ›";

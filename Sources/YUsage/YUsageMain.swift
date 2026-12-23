@@ -589,7 +589,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
                 let reset = window.resetAt.map {
                     $0 <= now ? locale.text("到点待确认") : locale.text("%@ 重置", PanelDate.reset($0, relativeTo: now, locale: locale))
                 }
-                return locale.text("%@剩余 %@", name, value) + (reset.map { " · " + $0 } ?? "")
+                return locale.text("%@剩余 %@", name, value) + " · " + (reset ?? locale.text("重置时间未知"))
             }.joined(separator: locale.text("，"))
             let stale = store.menuReading(for: glyph.agent)?.isStale(at: now) == true ? locale.text("，上次读数") : ""
             return glyph.agent.name + " " + (periods.isEmpty ? locale.text("暂无额度") : windows) + stale

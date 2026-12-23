@@ -2,3 +2,5 @@
 .build/
 .swiftpm/
 dist/
+# Keep machine-generated project registration local to each checkout.
+/AGENTS.md

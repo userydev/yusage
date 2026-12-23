@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "YUsage",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "minimum_chrome_version": "120",
-  "description": "每 10 分钟后台同步 Gemini 用量、Google AI 点数、Flow 点数和 Colab 计算单元。仅保存在本机。",
+  "description": "__MSG_description__",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoVr6XE/NpDEai0RXU3d+PVeePPj3ZRcnu7X8eABLzNz3nHNYxXLXvw84gbOuf8A9UM52XQL/9xD4D/hyibbYWTvDYkbdJgdip4/EwI6VtN/z/OIB7YDUA8ubGGr4kLX6q/KbVx2jzywYTTMq1fcknMHUTLLIRc2QMLAu9FcsL5INC8O5DOvzgK2/y7Szj4H/Ab23f1K5y+tyvGyzR43DfO0/UhiAR6e7iR4e2VCwV9Ri5wzkR282jIs5nQwmIPAPHwasR3zBUKkZBFLquu3wUsRU67PQNIpOisE8WgwWm/u1Q2YEqqvYUbiKPZpOtD3pFgbZ0z4jqViD++Hhi/nZmwIDAQAB",
   "permissions": [
     "alarms",
@@ -22,12 +22,13 @@
     "type": "module"
   },
   "action": {
-    "default_title": "YUsage · Google 用量",
+    "default_title": "__MSG_title__",
     "default_popup": "popup.html"
   },
   "icons": {
     "16": "icon16.png",
     "32": "icon32.png",
     "128": "icon128.png"
-  }
+  },
+  "default_locale": "en"
 }

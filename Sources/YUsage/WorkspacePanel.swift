@@ -156,7 +156,7 @@ private struct AgentMethodPanel: View {
                         Text(locale.text("本次启动仅显示缓存，已暂停联网查询。")).foregroundStyle(.secondary)
                     }
                     if agent == .gemini {
-                        Text(locale.text("使用 Chrome 默认登录账号，无需打开网页或授权辅助功能。Chrome 退出后保留上次读数。"))
+                        Text(locale.text("扩展使用 Chrome 默认账号。退出 YUsage 或离线启动后，扩展仍会查询。关闭 Gemini 监控可暂停扩展。"))
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     let steps = agent.quotaSteps(paths: store.claudeQuotaPaths)

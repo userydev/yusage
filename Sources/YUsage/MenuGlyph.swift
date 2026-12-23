@@ -227,6 +227,13 @@ enum MenuGlyphImage {
         if let progress = quotaProgress(window, frame: frame) {
             stroke(context, path: progress, width: 3, palette: palette, alpha: opacity)
         }
+        // Reserve a dash for a known balance with no deadline. An elapsed
+        // deadline keeps its hollow markers until a fresh reading arrives.
+        if let window, window.resetAt == nil {
+            paint(context, path: CGPath(rect: CGRect(x: 7, y: 10, width: 8, height: 2), transform: nil),
+                  palette: palette, alpha: opacity)
+            return
+        }
         for i in 0..<hollow {
             let rect = pixel(index: i, bottom: false, frame: frame).insetBy(dx: 0.5, dy: 0.5)
             if shape == .bead {

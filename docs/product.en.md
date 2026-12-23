@@ -1,0 +1,32 @@
+# Quota sources and refresh rules
+
+[简体中文](product.md) · [Back to YUsage](../README.en.md)
+
+Click the menu bar icon for remaining quotas and recent messages. Right-click to open the main window at Quota Overview. See [supported clients](../README.en.md#supported-clients) for setup requirements.
+
+## Details and polling
+
+In **Quota Overview**, click an agent name with a chevron to expand details without sending a request. Claude shows model limits, usage mix, pace and extra usage. Codex shows plan and availability. Grok and Cursor show metered spend. Antigravity lists all model groups. Matching Google AI credit values appear once with separate timestamps. The app does not assume the accounts match.
+
+**Claude personal quota stays offline.** YUsage locates and validates local Claude Desktop usage responses for the current organization. Quota and card inventory keep separate response timestamps. Desktop responses up to 15 minutes old take priority, followed by status line snapshots up to 30 minutes old and recent Desktop history. Newer history samples may reuse a verified reset time for the same organization and cycle when usage has not dropped. A missing or unsupported cache never triggers a network request. Public news is independent.
+
+In **Quota Overview**, hover over a refresh button to preview commands, API requests or file paths. Select the method to see the steps and copy commands or paths. Hover over the agent name for the actual source and reading time. **Refresh quota** checks just that agent, even when its client is closed. It requires a valid sign-in, respects rate limits and leaves monitoring settings unchanged. For Claude, **Refresh locally** only rereads the Desktop cache, Claude Code Status Line snapshot and Desktop usage history. “No new data” leaves the original reading time intact.
+
+**Automatic refresh** waits 10 minutes after each quota check round. Claude reads local files only. Claude Code triggers snapshot capture when its Status Line updates. The Gemini extension runs independently. Other agents reuse cached readings. Foreground apps and recognized CLI processes normally refresh every 10 minutes. Background apps wait at least 15 minutes, typically until the 20-minute mark. Closed clients pause until a known reset or a manual refresh. Detected rate limits delay retries for 15 to 120 minutes, including manual checks.
+
+## Alert rules and exceptions
+
+System permission, monitoring, public subscriptions and per-agent alerts are separate controls. Public feeds start enabled. Periodic alerts start disabled. After granting permission, use **Send Test Notification** under the main window’s gear to check delivery.
+
+- Each eligible row has periodic and public switches. Codex and Claude Code also have **Personal reset card arrivals**, including scheduled cards reported by the account. On upgrade, the old mute choice initializes this switch. Later changes are independent.
+- First readings and account changes establish an inventory baseline. An increase can trigger an arrival. Ordinary Codex credits and the Antigravity `/credits` balance are separate values.
+- A reset requires comparable readings for the account, an elapsed window, a later deadline and restored quota. Claude Desktop history only supplements the readings. Gemini snapshots from the extension, a panel or manual import cannot establish account continuity, so Gemini displays quotas and reset times without periodic notifications. OpenCode only reports configuration.
+- Cursor and Grok Build share a login, readings and alert preferences. Flow may include Google AI credits. Do not add them together.
+
+## Local storage
+
+YUsage stores settings, quota history and messages in `settings.json`, `quota.json` and `credits.json` under `~/Library/Application Support/YUsage/`. Set `YUSAGE_DATA_DIR` for isolated tests. Upgrades preserve an older usage index. Heatmaps compare adjacent readings in the same account and window. The public app does not scan conversation logs.
+
+`--offline` affects the desktop app only. The Chrome extension can run independently. Turning off Gemini monitoring pauses it before the next batch of requests.
+
+[Chrome network and storage](chrome.en.md) · [Reset feed](feed.en.md) · [Quota providers](../Sources/YUsageCore/LocalProviders.swift) · [Reset detection](../Sources/YUsageCore/QuotaMonitoring.swift)

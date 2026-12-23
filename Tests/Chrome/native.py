@@ -6,7 +6,7 @@ import struct
 import subprocess
 import tempfile
 
-BINARY = ".build/YUsage.app/Contents/MacOS/YUsage"
+BINARY = os.environ.get("YUSAGE_TEST_BINARY", ".build/YUsage.app/Contents/MacOS/YUsage")
 EXTENSION_ID = "jfhnepkjllgdljgmbbbgfahnjgdjamlk"
 
 

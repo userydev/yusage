@@ -32,13 +32,24 @@ struct UsageSettings: Codable {
     var publicFeeds: Bool?
     private(set) var migratedPublicNotifications = false
     var mutedPublicNotifications: Set<Agent>? = []
+    var mutedArrivals: Set<Agent> = []
     var readsPublicFeeds: Bool { publicFeeds != false }
     var publicSubscriptions: Set<Agent> {
         readsPublicFeeds ? Set(Agent.supportedAgents.filter(isMonitoring)) : []
     }
     func allowsNotification(_ item: UsageNotice, authorization: NotificationPermission) -> Bool {
         guard authorization == .allowed, isMonitoring(item.agent) else { return false }
-        return item.kind == .reset ? resetNotificationsEnabled(item.agent) : publicNotificationsEnabled(item.agent)
+        switch item.kind {
+        case .reset: return resetNotificationsEnabled(item.agent)
+        case .arrival: return arrivalNotificationsEnabled(item.agent)
+        case .announcement:
+            if case .scheduled = item.details { return arrivalNotificationsEnabled(item.agent) }
+            return publicNotificationsEnabled(item.agent)
+        }
+    }
+
+    func arrivalNotificationsEnabled(_ agent: Agent) -> Bool {
+        (agent == .codex || agent == .claude) && !mutedArrivals.contains(agent)
     }
 
     func resetNotificationsEnabled(_ agent: Agent) -> Bool {
@@ -71,7 +82,7 @@ struct UsageSettings: Codable {
     private(set) var longContextThreshold: Int?
     private enum CodingKeys: String, CodingKey {
         case shape, mode, pinned, group, resets, publicFeeds, mutedPublicNotifications, paused, menuPalette, menuFrame, language
-        case menuQuotaDisplay
+        case menuQuotaDisplay, mutedArrivals
         case longContextThreshold
     }
     private enum LegacyKey: CodingKey { case credits }
@@ -94,6 +105,10 @@ struct UsageSettings: Codable {
             let enabled = try legacy.decodeIfPresent(Set<Agent>.self, forKey: .credits) ?? []
             mutedPublicNotifications = enabled.isEmpty ? [] : Set(Agent.allCases).subtracting(enabled)
         }
+        // Through 0.1.5 the public notification switch also muted personal card arrivals.
+        // Capture that preference once, before a user changes either switch.
+        mutedArrivals = try c.decodeIfPresent(Set<Agent>.self, forKey: .mutedArrivals)
+            ?? (mutedPublicNotifications ?? []).intersection([.codex, .claude])
         paused = try c.decodeIfPresent(Set<Agent>.self, forKey: .paused)
         menuPalette = try c.decodeIfPresent(MenuPalette.self, forKey: .menuPalette)
         menuFrame = try c.decodeIfPresent(MenuFrameShape.self, forKey: .menuFrame)
@@ -529,9 +544,13 @@ final class UsageStore: ObservableObject {
     @discardableResult
     func setAlerts(_ enabled: Bool, kind: NoticeKind, agent: Agent) -> Task<Void, Never>? {
         let clients = Agent.allCases.filter { $0.quotaOwner == agent.quotaOwner }
-        if kind == .reset {
+        switch kind {
+        case .reset:
             if enabled { settings.resets.insert(agent.quotaOwner) } else { settings.resets.subtract(clients) }
-        } else {
+        case .arrival:
+            guard agent == .codex || agent == .claude else { return nil }
+            if enabled { settings.mutedArrivals.remove(agent) } else { settings.mutedArrivals.insert(agent) }
+        case .announcement:
             var muted = settings.mutedPublicNotifications ?? []
             if enabled { muted.subtract(clients) } else { muted.formUnion(clients) }
             settings.mutedPublicNotifications = muted

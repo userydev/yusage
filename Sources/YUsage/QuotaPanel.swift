@@ -178,10 +178,22 @@ struct QuotaPanel: View {
                 Toggle(isOn: Binding(get: { store.settings.resetNotificationsEnabled(agent) }, set: { enabled in
                     store.setAlerts(enabled, kind: .reset, agent: agent)
                 })) { Label(locale.text("周期重置提醒"), systemImage: "bell") }
-                Toggle(isOn: Binding(get: { store.notificationAuthorization == .allowed && store.publicNotificationsEnabled(agent) }, set: { enabled in
+                if agent == .codex || agent == .claude {
+                    Toggle(isOn: Binding(get: { store.settings.arrivalNotificationsEnabled(agent) }, set: { enabled in
+                        store.setAlerts(enabled, kind: .arrival, agent: agent)
+                    })) { Label(locale.text("个人重置卡到账提醒"), systemImage: "ticket") }
+                }
+                Toggle(isOn: Binding(get: { store.publicNotificationsEnabled(agent) }, set: { enabled in
                     store.setAlerts(enabled, kind: .announcement, agent: agent)
                 })) { Label(locale.text("公开重置消息通知"), systemImage: "bell.badge") }
+                if store.notificationAuthorization != .allowed {
+                    Button(locale.text(store.notificationAuthorization == .denied ? "打开系统设置" : "开启系统通知")) {
+                        Task { await store.enableNotifications() }
+                    }
+                }
                 Button(locale.text("查看 %@ 消息", agent.name)) { openWorkspace(.messages(agent)) }
+            } else {
+                Text(locale.text("Gemini 仅显示读数，不推送周期重置"))
             }
             Button(locale.text("Agent 管理…")) { openWorkspace(.account(agent)) }
         } label: { Image(systemName: "ellipsis").frame(width: 24, height: 20) }

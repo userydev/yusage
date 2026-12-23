@@ -31,16 +31,20 @@ struct MenuQuotaPanel: View {
 
     @ViewBuilder
     private var quotaContent: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { tick in
+            quotaGrid(now: fixedNow ?? tick.date)
+        }
+    }
+
+    @ViewBuilder
+    private func quotaGrid(now: Date) -> some View {
         let agents = store.activeAgents
         let groups = Dictionary(uniqueKeysWithValues: agents.compactMap { agent in
             store.group(for: agent).map { (agent, $0) }
         })
         let periods = QuotaPeriod.allCases.filter { period in groups.values.contains { $0.windows[period] != nil } }
-        TimelineView(.periodic(from: .now, by: 60)) { tick in
-            let now = fixedNow ?? tick.date
-            let news = PopoverNews(ledger: store.credit, now: now)
-            if !news.rows.isEmpty { messageSection(news, now: now) }
-        }
+        let news = PopoverNews(ledger: store.credit, now: now)
+        if !news.rows.isEmpty { messageSection(news, now: now) }
         if agents.isEmpty {
             Text(locale.text("暂无剩余额度")).foregroundStyle(.secondary)
         } else {
@@ -66,23 +70,44 @@ struct MenuQuotaPanel: View {
                                 if agent == .codex, let value = store.codexCreditValue(at: fixedNow ?? .now) {
                                     Text(value).font(.caption).foregroundStyle(.secondary).monospacedDigit()
                                 }
+                                if let reading = store.menuReading(for: agent), reading.isStale(at: now) {
+                                    Text(locale.text("上次 %@", PanelDate.stamp(reading.capturedAt, relativeTo: now)))
+                                        .font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                                        .accessibilityLabel(locale.text("上次读数 %@", locale.noteDate(reading.capturedAt)))
+                                }
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                         if periods.isEmpty {
                             value(nil).accessibilityLabel(locale.text("%@，暂无额度", agent.name))
                         }
                         ForEach(periods) { period in
-                            let remaining = groups[agent]?.windows[period]?.remaining
-                            value(remaining)
-                                .accessibilityLabel(remaining.map {
+                            let window = groups[agent]?.windows[period]
+                            let status = Self.resetStatus(window, at: now, locale: locale)
+                            VStack(alignment: .trailing, spacing: 1) {
+                                value(window?.remaining)
+                                if let status {
+                                    Text(status.short).font(.caption2).foregroundStyle(.secondary)
+                                        .lineLimit(1).minimumScaleFactor(0.85)
+                                        .frame(width: 52, alignment: .trailing)
+                                }
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(window.map {
                                     locale.text("%@，%@，剩余 %@", agent.name, locale.period(period),
-                                                formatQuotaPercent($0, locale: locale))
-                                } ?? locale.text("%@，%@，暂无记录", agent.name, locale.period(period)))
+                                                formatQuotaPercent($0.remaining, locale: locale)) +
+                                        (status.map { " · " + $0.full } ?? "")
+                            } ?? locale.text("%@，%@，暂无记录", agent.name, locale.period(period)))
                         }
                     }
                 }
             }
         }
+    }
+
+    static func resetStatus(_ window: QuotaWindow?, at now: Date, locale: AppLocale) -> (short: String, full: String)? {
+        guard let window else { return nil }
+        guard let due = window.resetAt else { return (locale.text("时间未知"), locale.text("重置时间未知")) }
+        return due <= now ? (locale.text("待确认"), locale.text("到点待确认")) : nil
     }
 
     static func summaryLineLimit(for category: NoticeCategory?) -> Int? {

@@ -13,7 +13,7 @@ final class ResetNewsSnapshotTests: XCTestCase {
     func testDesignStates() throws {
         try renderStates([
             "mb-pinned-unread", "mb-rotate-unread", "mb-card-unread", "mb-events-unread", "mb-read", "mb-reduced-motion",
-            "pop-unread", "pop-many", "pop-upcoming-read", "pop-local-item", "pop-empty",
+            "pop-unread", "pop-conditions", "pop-many", "pop-upcoming-read", "pop-local-item", "pop-empty",
             "msgs-unread", "msgs-filter-codex", "msgs-filter-empty", "msgs-unread-only", "msgs-due", "msgs-retracted",
             "msgs-empty", "msgs-notify-off", "msgs-notify-denied", "msgs-sources-failing", "msgs-offline", "msgs-narrow", "quota-banner"
         ])
@@ -63,7 +63,7 @@ final class ResetNewsSnapshotTests: XCTestCase {
                     value: .inventory(count: 2, grants: nil), inventoryExpiry: now.addingTimeInterval(7 * 86_400)))
             }
             try files.write(ledger, to: "credits.json")
-            try seedQuota(files, now: now)
+            try seedQuota(files, now: now, conditions: name == "pop-conditions")
             for language: AppLanguage in [.simplifiedChinese, .english] {
                 var settings = UsageSettings()
                 settings.language = language
@@ -155,7 +155,7 @@ final class ResetNewsSnapshotTests: XCTestCase {
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: file)
     }
 
-    private func seedQuota(_ files: UsageFiles, now: Date) throws {
+    private func seedQuota(_ files: UsageFiles, now: Date, conditions: Bool) throws {
         var ledger = QuotaLedger()
         for (agent, short, long): (Agent, Double?, Double) in [
             (.codex, 63, 39), (.claude, 77, 72), (.gemini, 83, 56), (.antigravity, 100, 100),
@@ -189,11 +189,14 @@ final class ResetNewsSnapshotTests: XCTestCase {
                     history.append(QuotaReading(agent: agent, account: "fixture", source: source, capturedAt: time, groups: [group]))
                 }
             }
+            if conditions && agent == .gemini { windows[.week] = QuotaWindow(used: 44, resetAt: nil) }
+            if conditions && agent == .claude { windows[.fiveHours] = QuotaWindow(used: 100, resetAt: now) }
+            let date = conditions && agent == .grok ? now.addingTimeInterval(-2400) : now
             let group = QuotaGroup(id: "general", name: "共用额度", windows: windows)
-            let reading = QuotaReading(agent: agent, account: "fixture", source: source, capturedAt: now, groups: [group],
+            let reading = QuotaReading(agent: agent, account: "fixture", source: source, capturedAt: date, groups: [group],
                                        codexCreditBalance: agent == .codex ? .amount(120) : nil)
             _ = ledger.record(reading, now: now)
-            ledger.seed(history, now: now)
+            if !conditions { ledger.seed(history, now: now) }
         }
         ledger.googleBalances = [
             .ai: GoogleBalance(value: 850, capturedAt: now, resetAt: nil, imported: false),
