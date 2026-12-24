@@ -146,6 +146,23 @@ final class MenuAppearanceTests: XCTestCase {
     }
 
     @MainActor
+    func testCodexCloudKeepsItsSilhouetteAndTerminalCutouts() throws {
+        let url = try XCTUnwrap(AppResources.bundle?.url(forResource: "codex", withExtension: "svg", subdirectory: "AgentMarks"))
+        let rep = try bitmap(XCTUnwrap(NSImage(contentsOf: url)))
+        // Sample inside the 24-point design, away from antialiased edges.
+        func alpha(_ x: Int, _ y: Int) throws -> CGFloat {
+            try XCTUnwrap(rep.colorAt(x: x * rep.pixelsWide / 24, y: y * rep.pixelsHigh / 24)).alphaComponent
+        }
+        XCTAssertLessThan(try alpha(11, 1), 0.2)
+        XCTAssertLessThan(try alpha(12, 22), 0.2)
+        XCTAssertGreaterThan(try alpha(2, 13), 0.8)
+        XCTAssertGreaterThan(try alpha(21, 10), 0.8)
+        XCTAssertGreaterThan(try alpha(11, 14), 0.8)
+        XCTAssertLessThan(try alpha(9, 14), 0.3, "Chevron")
+        XCTAssertLessThan(try alpha(14, 17), 0.3, "Underscore")
+    }
+
+    @MainActor
     func testMenuBarRendersEveryMarkerAndFrameInBothPalettes() throws {
         let group = QuotaGroup(id: "test", name: "Test", windows: [
             .fiveHours: try XCTUnwrap(QuotaWindow(used: 75, resetAt: Date(timeIntervalSince1970: 7_200))),
