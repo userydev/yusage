@@ -237,7 +237,8 @@ struct QuotaRefreshButton: View {
     }
 
     var feedback: String? {
-        if blocked || checking { return nil }
+        if blocked { return compact ? locale.text("本次启动仅显示缓存，已暂停联网查询。") : nil }
+        if checking { return nil }
         if let retry { return locale.text("已限流，%@ 后重试", PanelDate.stamp(retry, relativeTo: now)) }
         if case let .finished(at, updated, issue) = store.manualChecks[owner], now.timeIntervalSince(at) < 60 {
             let time = PanelDate.stamp(at, relativeTo: now)
@@ -247,6 +248,7 @@ struct QuotaRefreshButton: View {
             if let issue { return locale.text(issue.label) + " · " + time }
             return locale.text(updated ? "已更新 · %@" : "已检查 · 无新数据 · %@", time)
         }
+        if compact, let issue = store.issues[owner] { return locale.text(issue.label) }
         if !compact, let reading = store.menuReading(for: agent), reading.source != .geminiImport, !reading.isStale(at: now) {
             return locale.text("读数 %@", PanelDate.stamp(reading.capturedAt, relativeTo: now))
         }

@@ -4,6 +4,7 @@ import YUsageCore
 /// A read-only projection of one snapshot. Never fall back to a check time or another product's balance.
 struct UsageGuideReading {
     struct Window {
+        let groupID: String
         let label: String
         let caption: String
         let remaining: Double
@@ -18,6 +19,10 @@ struct UsageGuideReading {
     let capturedAt: Date
     let stale: Bool
     let windows: [Window]
+    /// Match the menu and overview. A second group is not a second period of the selected one.
+    var summaryWindows: ArraySlice<Window> {
+        windows.prefix(2).prefix { $0.groupID == windows.first?.groupID }
+    }
     /// Short form for a tile whose label already includes its unit.
     let summary: String
 
@@ -52,7 +57,12 @@ struct UsageGuideReading {
         case .windows:
             guard let quota else { return nil }
             var windows: [Window] = []
-            for group in quota.groups {
+            var groups = quota.groups
+            if let selected = store.group(for: owner),
+               let index = groups.firstIndex(where: { $0.id == selected.id }), index > 0 {
+                groups.insert(groups.remove(at: index), at: 0)
+            }
+            for group in groups {
                 let showGroup = quota.groups.count > 1 || owner == .copilot || owner == .antigravity
                 let name = showGroup ? locale.group(group.name) : nil
                 for period in QuotaPeriod.allCases {
@@ -64,7 +74,7 @@ struct UsageGuideReading {
                     case .week: locale.text("本周剩余")
                     case .month: locale.text("本月剩余")
                     }
-                    windows.append(Window(label: label, caption: [name, caption].compactMap { $0 }.joined(separator: " · "),
+                    windows.append(Window(groupID: group.id, label: label, caption: [name, caption].compactMap { $0 }.joined(separator: " · "),
                                           remaining: window.remaining, amount: amount, reset: reset(window.resetAt)))
                 }
             }

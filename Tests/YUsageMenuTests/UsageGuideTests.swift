@@ -104,6 +104,37 @@ final class UsageGuideTests: XCTestCase {
     }
 
     @MainActor
+    func testSummaryTracksSelectedGroupWithoutBorrowingAnotherGroupsQuota() throws {
+        let files = NewsFixture.files()
+        defer { try? FileManager.default.removeItem(at: files.directory) }
+        let now = NewsFixture.now
+        let short = try XCTUnwrap(QuotaWindow(used: 15, resetAt: nil))
+        let week = try XCTUnwrap(QuotaWindow(used: 60, resetAt: nil))
+        let groups = [
+            QuotaGroup(id: "a", name: "Alpha", windows: [.fiveHours: short, .week: week]),
+            QuotaGroup(id: "b", name: "Beta", windows: [.week: week])
+        ]
+        var quota = QuotaLedger()
+        _ = quota.record(.init(agent: .antigravity, account: "test", source: .antigravityCLI,
+                               capturedAt: now, groups: groups), now: now)
+        try files.write(quota, to: "quota.json")
+        let store = UsageStore(files: files, offline: true)
+        func reading() throws -> UsageGuideReading {
+            try XCTUnwrap(UsageGuideReading.make(.windows, for: .antigravity, store: store, now: now))
+        }
+        XCTAssertEqual(try reading().summaryWindows.map(\.remaining), [85, 40])
+        store.setGroup("b", for: .antigravity)
+        let selected = try reading()
+        XCTAssertEqual(selected.summaryWindows.map(\.remaining), [40])
+        XCTAssertEqual(selected.summaryWindows.first?.groupID, store.group(for: .antigravity)?.id)
+        XCTAssertEqual(selected.windows.map(\.groupID), ["b", "a", "a"])
+        store.setGroup("removed", for: .antigravity)
+        XCTAssertEqual(try reading().summaryWindows.map(\.remaining), [85, 40])
+        let button = QuotaRefreshButton(agent: .antigravity, store: store, now: now, compact: true)
+        XCTAssertEqual(button.feedback, store.locale.text("本次启动仅显示缓存，已暂停联网查询。"))
+    }
+
+    @MainActor
     func testOfflineBalancesUseTheirOwnSourcesAndTimestamps() throws {
         let files = NewsFixture.files()
         defer { try? FileManager.default.removeItem(at: files.directory) }

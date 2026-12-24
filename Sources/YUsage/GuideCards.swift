@@ -169,14 +169,21 @@ struct GuideQuotaCard: View {
     }
 
     private func meters(_ reading: UsageGuideReading) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let visible = reading.summaryWindows
+        let extra = reading.windows.count - visible.count
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .bottom, spacing: width < 600 ? 22 : 35) {
-                ForEach(Array(reading.windows.prefix(2).enumerated()), id: \.offset) { index, window in
+                ForEach(Array(visible.enumerated()), id: \.offset) { index, window in
                     GuideMeter(window: window, locale: locale, stale: reading.stale, secondary: index == 1)
                 }
             }
-            if reading.windows.count > 2 {
-                Label(locale.text("另有 %lld 项读数", reading.windows.count - 2), systemImage: "chevron.down")
+            if let info = store.menuReading(for: agent)?.codexDetails,
+               info.ordinaryUsageAllowed == false || info.spendControlReached == true {
+                Label(locale.text(info.ordinaryUsageAllowed == false ? "订阅额度暂不可用" : "已达消费上限"),
+                      systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
+            }
+            if extra > 0 {
+                Label(locale.text("另有 %lld 项读数", extra), systemImage: "chevron.down")
                     .font(.callout).foregroundStyle(Color.accentColor)
             }
         }
