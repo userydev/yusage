@@ -135,6 +135,31 @@ final class UsageGuideTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedRefreshMarksRecentQuotaAndItsCreditsAsCached() async throws {
+        let files = NewsFixture.files()
+        defer { try? FileManager.default.removeItem(at: files.directory) }
+        let now = Date.now
+        let captured = now.addingTimeInterval(-60)
+        let window = try XCTUnwrap(QuotaWindow(used: 25, resetAt: nil))
+        var quota = QuotaLedger()
+        _ = quota.record(.init(agent: .codex, account: "test", source: .codexAppServer, capturedAt: captured,
+                               groups: [.init(id: "g", name: "Group", windows: [.week: window])],
+                               codexCreditBalance: .amount(45)), now: now)
+        try files.write(quota, to: "quota.json")
+        let store = UsageStore(files: files) { _ in ProbeReport(issue: .signInRequired) }
+        let sources: [UsageTopic.Source] = [.windows, .codexCredits]
+        for source in sources {
+            XCTAssertEqual(UsageGuideReading.make(source, for: .codex, store: store, now: now)?.stale, false)
+        }
+        await store.refreshManually(.codex)
+        for source in sources {
+            let reading = try XCTUnwrap(UsageGuideReading.make(source, for: .codex, store: store, now: now))
+            XCTAssertTrue(reading.stale)
+            XCTAssertEqual(reading.capturedAt, captured)
+        }
+    }
+
+    @MainActor
     func testOfflineBalancesUseTheirOwnSourcesAndTimestamps() throws {
         let files = NewsFixture.files()
         defer { try? FileManager.default.removeItem(at: files.directory) }

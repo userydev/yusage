@@ -38,6 +38,9 @@ struct UsageGuideReading {
         let owner = agent.quotaOwner
         let quota = store.menuReading(for: owner)
         let credit = store.credit.readings[owner]
+        // A failed probe leaves the previous sample in place, even when only a minute old.
+        // Independent balances and card inventories keep their own timestamps.
+        let quotaStale = store.issues[owner] != nil || quota?.isStale(at: now) == true
         func number(_ value: Double) -> String {
             value.formatted(.number.locale(locale.foundation))
         }
@@ -79,7 +82,7 @@ struct UsageGuideReading {
                 }
             }
             return snapshot(windows.map(\.description), locale.text(quota.source.label), quota.capturedAt,
-                            stale: quota.isStale(at: now), windows: windows)
+                            stale: quotaStale, windows: windows)
         case .inventory:
             guard let credit, let count = credit.availableCount(at: now) else { return nil }
             if let quota, quota.source == .codexAppServer || quota.source == .claudeDesktopCache,
@@ -96,7 +99,7 @@ struct UsageGuideReading {
             case .amount(let amount): amount.formatted(.number.locale(locale.foundation).precision(.fractionLength(0...2)))
             case .unlimited: locale.text("不限量")
             }
-            return snapshot([value], locale.text(quota.source.label), quota.capturedAt, stale: quota.isStale(at: now),
+            return snapshot([value], locale.text(quota.source.label), quota.capturedAt, stale: quotaStale,
                             summary: compact)
         case .google(let unit):
             guard let balance = store.quota.googleBalances?[unit] else { return nil }
@@ -121,7 +124,7 @@ struct UsageGuideReading {
             guard let quota, let info = quota.grokDetails else { return nil }
             let used = info.spend(in: locale).map { locale.text("已用 %@", $0) }
             let amounts = [info.paymentStatus(in: locale), used].compactMap { $0 }
-            return snapshot(amounts, locale.text(quota.source.label), quota.capturedAt, stale: quota.isStale(at: now),
+            return snapshot(amounts, locale.text(quota.source.label), quota.capturedAt, stale: quotaStale,
                             summary: amounts.joined(separator: " · "))
         }
     }
