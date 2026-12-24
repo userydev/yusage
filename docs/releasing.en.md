@@ -14,6 +14,8 @@ Use macOS, Swift 6, Xcode command line tools, Node.js and Python 3. Run these ch
 export YUSAGE_SNAPSHOT_DIR="$(mktemp -d)"
 swift test
 node --test Tests/Chrome/*.test.mjs
+bash Tests/push-reset.sh
+.build/debug/YUsage --validate-feed resets.json
 sh scripts/package-release.sh
 ```
 

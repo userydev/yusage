@@ -14,6 +14,8 @@
 export YUSAGE_SNAPSHOT_DIR="$(mktemp -d)"
 swift test
 node --test Tests/Chrome/*.test.mjs
+bash Tests/push-reset.sh
+.build/debug/YUsage --validate-feed resets.json
 sh scripts/package-release.sh
 ```
 

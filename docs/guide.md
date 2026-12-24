@@ -4,12 +4,12 @@
 
 ## 校验安装包
 
-v0.1.7 使用临时签名（ad hoc），没有使用 [Developer ID Application 分发证书](https://developer.apple.com/help/account/certificates/certificates-overview/)签名，也没有经过 Apple 公证。Apple Development 证书用于开发调试，不能替代分发证书。首次打开时，macOS 可能提示无法验证开发者，或 Apple 无法检查此 App 是否包含恶意软件。
+v0.1.8 使用临时签名（ad hoc），没有使用 [Developer ID Application 分发证书](https://developer.apple.com/help/account/certificates/certificates-overview/)签名，也没有经过 Apple 公证。Apple Development 证书用于开发调试，不能替代分发证书。首次打开时，macOS 可能提示无法验证开发者，或 Apple 无法检查此 App 是否包含恶意软件。
 
-请从[项目发布页](https://github.com/userydev/yusage/releases/tag/v0.1.7)下载 DMG 和 `YUsage-v0.1.7-SHA256SUMS.txt`，放在同一目录，在该目录运行以下命令。检查扩展时，将 DMG 文件名换成 `YUsage-Chrome-v1.1.2.zip`。
+请从[项目发布页](https://github.com/userydev/yusage/releases/tag/v0.1.8)下载 DMG 和 `YUsage-v0.1.8-SHA256SUMS.txt`，放在同一目录，在该目录运行以下命令。检查扩展时，将 DMG 文件名换成 `YUsage-Chrome-v1.1.2.zip`。
 
 ```sh
-grep 'YUsage-v0.1.7-macOS.dmg$' YUsage-v0.1.7-SHA256SUMS.txt | shasum -a 256 -c -
+grep 'YUsage-v0.1.8-macOS.dmg$' YUsage-v0.1.8-SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
 输出 `OK` 只说明文件与校验清单一致，无法验证发布者身份。**校验失败、来源不明，或系统提示文件已损坏、会损害电脑时，请停止安装。**
@@ -18,9 +18,9 @@ grep 'YUsage-v0.1.7-macOS.dmg$' YUsage-v0.1.7-SHA256SUMS.txt | shasum -a 256 -c 
 
 ### 从旧版本升级
 
-覆盖安装保留设置、额度历史、消息和原有用量索引。从 v0.1.6 升级会保留公开消息和个人到账提醒各自的开关。从 v0.1.5 或更早版本升级时，已静音公开消息的 Agent 默认也会静音个人到账提醒，可在行菜单分别调整。
+覆盖安装保留设置、额度历史、消息和原有用量索引。从 v0.1.6 或 v0.1.7 升级会保留公开消息和个人到账提醒各自的开关。从 v0.1.5 或更早版本升级时，已静音公开消息的 Agent 默认也会静音个人到账提醒，可在行菜单分别调整。
 
-Chrome 扩展仍为 1.1.2，已安装此版本无需操作。使用 1.1.1 时，请按[扩展升级说明](chrome.md)更新并重新加载。
+v0.1.8 从 [主分支](feed.md)读取精选消息，旧版需升级才能继续收到精选公告。Chrome 扩展仍为 1.1.2，已安装此版本无需操作。使用 1.1.1 时，请按[扩展升级说明](chrome.md)更新并重新加载。
 
 ## 查看额度
 

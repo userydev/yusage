@@ -4,7 +4,7 @@
 
 在 Mac 菜单栏一键比较 Codex、Claude Code、Gemini 等编程工具的**剩余额度和重置时间**。你也可以单独开启重置卡到账提醒。
 
-[**下载 v0.1.7**](https://github.com/userydev/yusage/releases/tag/v0.1.7) · macOS 14 及以上 · Apple 芯片与 Intel · [首次打开提示](#证书与首次打开)
+[**下载 v0.1.8**](https://github.com/userydev/yusage/releases/tag/v0.1.8) · macOS 14 及以上 · Apple 芯片与 Intel · [首次打开提示](#证书与首次打开)
 
 ![YUsage 菜单栏示意图。左侧放大 Codex 的额度外框和倒计时格，右侧弹窗显示 5 小时额度剩余 63%、周额度剩余 39%，并提示一张重置卡到账。](docs/screenshots/overview.png)
 
@@ -18,13 +18,13 @@
 
 ## 安装与连接
 
-1. 打开 `YUsage-v0.1.7-macOS.dmg`，将 YUsage 拖到「应用程序」。升级时先退出旧版，再替换应用，原有设置和数据会保留。
+1. 打开 `YUsage-v0.1.8-macOS.dmg`，将 YUsage 拖到「应用程序」。升级时先退出旧版，再替换应用，原有设置和数据会保留。
 2. 登录要查看的客户端，打开 YUsage。右键点菜单栏图标，进入 **Agent 管理**，选择客户端并开启监控。
 3. 在 **额度一览** 对比各周期的余量、重置时间和积分。点带箭头的名称展开详情，悬停可查看数据来源和读取时间。
 
 ### 证书与首次打开
 
-v0.1.7 使用临时签名（ad hoc），没有 Developer ID 分发签名，也未经过 Apple 公证。macOS 可能拦截首次启动。请先[校验安装包](docs/guide.md#校验安装包)。若仅提示无法验证开发者，确认来源可信后再按 [Apple 的说明](https://support.apple.com/zh-cn/102445)操作。校验失败或系统提示已损坏、会损害电脑时，请停止安装。
+v0.1.8 使用临时签名（ad hoc），没有 Developer ID 分发签名，也未经过 Apple 公证。macOS 可能拦截首次启动。请先[校验安装包](docs/guide.md#校验安装包)。若仅提示无法验证开发者，确认来源可信后再按 [Apple 的说明](https://support.apple.com/zh-cn/102445)操作。校验失败或系统提示已损坏、会损害电脑时，请停止安装。
 
 ## 支持的客户端
 
@@ -49,6 +49,8 @@ v0.1.7 使用临时签名（ad hoc），没有 Developer ID 分发签名，也�
 
 - **Codex** 从 App Server 的 `account/rateLimits/read` 读取 `rateLimitResetCredits`。`credits` 单独显示为积分余额。
 - **Claude Code** 从 Claude Desktop 本地缓存的 `cedar_ember.grants` 读取剩余次数、生效和到期时间。仅登录 CLI 无法获取卡片库存。
+
+**请升级到 v0.1.8 或更高版本以继续接收 YUsage 精选公告。** 精选源已迁到主分支，其他四个公开源和个人卡片监控不受影响。
 
 公开重置和发卡公告来自以下五个来源。可在 **消息** 查看各源状态，在设置中关闭 **读取公开重置消息**。关闭后仍可监控个人卡片。
 

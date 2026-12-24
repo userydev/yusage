@@ -4,7 +4,7 @@
 
 Compare **remaining quotas and reset times** for Codex, Claude Code, Gemini and other coding tools in your Mac menu bar. Get alerts when reset cards reach your account, even if you mute public announcements.
 
-[**Download v0.1.7**](https://github.com/userydev/yusage/releases/tag/v0.1.7) · macOS 14 or later · Apple silicon and Intel · [First launch](#signing-and-first-launch)
+[**Download v0.1.8**](https://github.com/userydev/yusage/releases/tag/v0.1.8) · macOS 14 or later · Apple silicon and Intel · [First launch](#signing-and-first-launch)
 
 ![YUsage menu bar with an enlarged Codex quota frame and countdown markers. The popover shows 63% of the 5-hour quota and 39% of the weekly quota left, plus one new reset card.](docs/screenshots/overview.png)
 
@@ -18,13 +18,13 @@ In this example, Codex has 63% of its 5-hour quota and 39% of its weekly quota r
 
 ## Install and connect
 
-1. Open `YUsage-v0.1.7-macOS.dmg` and drag YUsage into Applications. To upgrade, quit the old version first and replace it. Your settings and data stay in place.
+1. Open `YUsage-v0.1.8-macOS.dmg` and drag YUsage into Applications. To upgrade, quit the old version first and replace it. Your settings and data stay in place.
 2. Sign in to the clients you use and open YUsage. Right-click the menu bar icon, go to **Agent Management**, select a client and enable monitoring.
 3. Open **Quota Overview** to compare quotas, reset times and credits. Click a name with a chevron to expand it. Hover over the name to see the source and time of the reading.
 
 ### Signing and first launch
 
-v0.1.7 is signed ad hoc. It lacks a Developer ID distribution signature and Apple notarization, so macOS may block the first launch. [Verify the download](docs/guide.en.md#verify-the-download) first. If macOS only warns about an unidentified developer and you trust the source, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Stop if verification fails or macOS says the app is damaged or will harm your computer.
+v0.1.8 is signed ad hoc. It lacks a Developer ID distribution signature and Apple notarization, so macOS may block the first launch. [Verify the download](docs/guide.en.md#verify-the-download) first. If macOS only warns about an unidentified developer and you trust the source, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Stop if verification fails or macOS says the app is damaged or will harm your computer.
 
 ## Supported clients
 
@@ -49,6 +49,8 @@ Choose **Enable notifications** in **Messages**. In **Quota Overview**, click **
 
 - **Codex** reports cards in `rateLimitResetCredits` from the App Server’s `account/rateLimits/read`. The separate `credits` field supplies the credit balance.
 - **Claude Code** gets remaining uses, activation and expiry from `cedar_ember.grants` in the local Claude Desktop cache. Signing in to the CLI alone won’t populate the card inventory.
+
+**Upgrade to v0.1.8 or later to keep receiving YUsage curated notices.** The curated feed moved to the main branch. The other four public feeds and personal card checks are unchanged.
 
 The five feeds below cover public resets and card announcements. Check each feed in **Messages**. Turning off **Read public reset messages** in settings leaves personal card checks active.
 
