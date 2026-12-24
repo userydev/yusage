@@ -4,12 +4,12 @@
 
 ## Verify the download
 
-YUsage v0.1.8 is signed ad hoc. It lacks a [Developer ID Application distribution signature](https://developer.apple.com/help/account/certificates/certificates-overview/) and Apple notarization. An Apple Development certificate is for development and testing only. On first launch, macOS may say it cannot verify the developer or Apple cannot check the app for malicious software.
+YUsage v0.1.9 is signed ad hoc. It lacks a [Developer ID Application distribution signature](https://developer.apple.com/help/account/certificates/certificates-overview/) and Apple notarization. An Apple Development certificate is for development and testing only. On first launch, macOS may say it cannot verify the developer or Apple cannot check the app for malicious software.
 
-Download the DMG and `YUsage-v0.1.8-SHA256SUMS.txt` from the [project release page](https://github.com/userydev/yusage/releases/tag/v0.1.8) into the same folder. Run this command there. To check the optional extension, substitute `YUsage-Chrome-v1.1.2.zip` for the DMG name.
+Download the DMG and `YUsage-v0.1.9-SHA256SUMS.txt` from the [project release page](https://github.com/userydev/yusage/releases/tag/v0.1.9) into the same folder. Run this command there. To check the optional extension, substitute `YUsage-Chrome-v1.1.2.zip` for the DMG name.
 
 ```sh
-grep 'YUsage-v0.1.8-macOS.dmg$' YUsage-v0.1.8-SHA256SUMS.txt | shasum -a 256 -c -
+grep 'YUsage-v0.1.9-macOS.dmg$' YUsage-v0.1.9-SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
 An `OK` result only confirms that the file matches the checksum list. It cannot verify publisher identity. **Stop if the checksum fails, the source is uncertain, or macOS reports that the app is damaged or will harm your computer.**
@@ -18,9 +18,11 @@ If the only warning concerns the developer or notarization and you trust the sou
 
 ### Upgrading
 
-Upgrades preserve preferences, quota history, messages and any old usage index. YUsage keeps the separate public alert and personal arrival settings from v0.1.6 and v0.1.7. When upgrading from v0.1.5 or earlier, agents with muted public alerts start with personal arrival alerts muted too. You can change each setting independently in the row menu.
+For v0.1.8 and earlier, download the DMG from the release page. Starting with v0.1.9, use [Check for Updates](product.en.md#update-yusage) at the bottom of the sidebar to download and verify a newer version. Open the DMG, quit YUsage, drag the new app into Applications and choose Replace.
 
-Upgrade to v0.1.8 to keep receiving [curated messages](feed.en.md) from the main branch. Chrome extension 1.1.2 needs no update. For 1.1.1, follow the [upgrade and reload steps](chrome.en.md).
+Upgrades preserve preferences, quota history, messages and any old usage index. YUsage keeps the separate public alert and personal arrival settings from versions v0.1.6 through v0.1.8. When upgrading from v0.1.5 or earlier, agents with muted public alerts start with personal arrival alerts muted too. You can change each setting independently in the row menu.
+
+Use v0.1.8 or later to receive [curated messages](feed.en.md) from the main branch. Chrome extension 1.1.2 needs no update. For 1.1.1, follow the [upgrade and reload steps](chrome.en.md).
 
 ## Check your quota
 

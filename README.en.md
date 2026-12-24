@@ -4,7 +4,7 @@
 
 Compare **remaining quotas and reset times** for Codex, Claude Code, Gemini and other coding tools in your Mac menu bar. Get alerts when reset cards reach your account, even if you mute public announcements.
 
-[**Download v0.1.8**](https://github.com/userydev/yusage/releases/tag/v0.1.8) · macOS 14 or later · Apple silicon and Intel · [First launch](#signing-and-first-launch)
+[**Download v0.1.9**](https://github.com/userydev/yusage/releases/tag/v0.1.9) · macOS 14 or later · Apple silicon and Intel · [First launch](#signing-and-first-launch)
 
 ![YUsage menu bar with an enlarged Codex quota frame and countdown markers. The popover shows 63% of the 5-hour quota and 39% of the weekly quota left, plus one new reset card.](docs/screenshots/overview.png)
 
@@ -18,15 +18,15 @@ In this example, Codex has 63% of its 5-hour quota and 39% of its weekly quota r
 
 ## Install and connect
 
-1. Open `YUsage-v0.1.8-macOS.dmg` and drag YUsage into Applications. To upgrade, quit the old version first and replace it. Your settings and data stay in place.
+1. Open `YUsage-v0.1.9-macOS.dmg` and drag YUsage into Applications. To upgrade, quit the old version first and replace it. Your settings and data stay in place.
 2. Sign in to the clients you use and open YUsage. Right-click the menu bar icon, go to **Agent Management**, select a client and enable monitoring.
 3. Open **Quota Overview** to compare quotas, reset times and credits. Click a name with a chevron to expand it. Hover over the name to see the source and time of the reading.
 
-In this branch, each agent page includes [quota retrieval steps and a built-in benefits guide](docs/product.en.md#usage-and-benefits-in-agent-management). Use [Check for Updates](docs/product.en.md#update-yusage) at the bottom of the main window’s sidebar to find and download a newer version of YUsage.
+Each agent page includes [quota retrieval steps and a built-in benefits guide](docs/product.en.md#usage-and-benefits-in-agent-management). Use [Check for Updates](docs/product.en.md#update-yusage) at the bottom of the main window’s sidebar to find and download a newer version of YUsage.
 
 ### Signing and first launch
 
-v0.1.8 is signed ad hoc. It lacks a Developer ID distribution signature and Apple notarization, so macOS may block the first launch. [Verify the download](docs/guide.en.md#verify-the-download) first. If macOS only warns about an unidentified developer and you trust the source, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Stop if verification fails or macOS says the app is damaged or will harm your computer.
+v0.1.9 is signed ad hoc. It lacks a Developer ID distribution signature and Apple notarization, so macOS may block the first launch. [Verify the download](docs/guide.en.md#verify-the-download) first. If macOS only warns about an unidentified developer and you trust the source, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Stop if verification fails or macOS says the app is damaged or will harm your computer.
 
 ## Supported clients
 
