@@ -8,7 +8,9 @@ Click the menu bar icon for remaining quotas and recent messages. Right-click to
 
 Choose an agent to see remaining quotas, reset times and balances first. Bars show the percentage remaining. Credits, charges and cards keep their own units and timestamps. OpenCode only checks local configuration, so its page starts with the directory.
 
-Filter by category or search in English or Chinese. Matching local readings move into the results. Expand a title for eligibility, units, reset rules, activation steps, overage terms and sources. The arrow on the right opens the provider’s page directly. Click the info button beside **Usage and benefits** for the review date. Expand **How quota is checked** at the top to view or copy commands and paths.
+Click a quota or balance to see its source, timestamp and official link. Under **Benefits**, each card shows the number of entries in that category. Open a card to browse its entries and use the back arrow to return. Search covers all benefits and local readings for the current agent in both English and Chinese. Clear the search to return to the previous category.
+
+Expand an entry for eligibility, units, reset rules, activation steps, overage terms and sources. The arrow on the right opens the provider’s page directly. In the **…** menu at the top right, choose **How quota is checked** to view or copy commands and paths or **About usage and benefits** to see the review date. Gemini’s **Import readings** is in the same menu.
 
 - **Local reading** uses an existing snapshot and its original timestamp. **No reading** means there is no usable value on this Mac. Check the timestamp if monitoring is off.
 - **Plan guide** describes published terms. It does not identify your plan. **Online only** means the provider confirms balances, activation or eligibility. Some links require sign-in or admin access.

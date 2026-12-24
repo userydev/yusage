@@ -72,20 +72,7 @@ extension UsageGuide {
         ]),
         googleCoding,
         aiCredits,
-        .init("团队与组织额度", "Team and organization quotas", symbol: "person.2", [
-            .init(.plan, "Gemini Team Standard 与 Premium", "Gemini Team Standard and Premium",
-                  "每席与 Gemini Agent 共用该席的 5 小时和周额度，首次发出请求开始计时。Premium 每席用量为 Standard 的 5 倍。管理员若允许超额，触顶后会自动用团队预付余额，否则等重置。",
-                  "Each seat shares its own 5-hour and weekly quotas with Gemini agent. Both start at the first prompt. Premium gives 5× Standard usage per seat. At a limit, enabled overages use prepaid team funds automatically. Otherwise wait for reset.",
-                  "团队规则", "Team plans", "https://antigravity.google/docs/teams/"),
-            .init(.web, "Workspace 预付费", "Workspace prepaid usage",
-                  "普通 Workspace 订阅不自动包含 Antigravity。管理员可在 Gemini 管理控制台的 Usage & spend 开启按量付费，单独使用或补充 Team 席位。第三方模型需另行启用，也会消耗预付余额。",
-                  "Standard Workspace subscriptions do not automatically include Antigravity. Admins can enable prepaid usage alone or alongside Team seats under Usage & spend. Third-party models require separate enablement and draw from prepaid funds.",
-                  "管理控制台", "Admin console", "https://gemini.admin.google.com/", "https://antigravity.google/docs/workspace/", "https://antigravity.google/docs/teams/"),
-            .init(.web, "Gemini Enterprise 与 Google Cloud", "Gemini Enterprise and Google Cloud",
-                  "Enterprise Standard 和 Plus 将各席位的自有 Gemini 模型额度合并，按滚动 7 天计算，Gemini 和 Antigravity 共用。纯按量方案无基础额度，按 Token 收费。个人额度条可能隐藏，由管理员查看结算报告。",
-                  "Enterprise Standard and Plus pool first-party Gemini usage across seats, Gemini and Antigravity over 7 rolling days. Pure pay-as-you-go has no included quota and bills by token. Personal meters may be hidden. Admins can check Cloud Billing reports.",
-                  "云账单", "Cloud Billing", "https://console.cloud.google.com/billing", "https://antigravity.google/docs/enterprise/", GooglePages.antigravity)
-        ]),
+        googleTeams,
         googleOne,
         googleDevelopment,
         googleAPI,
@@ -93,6 +80,55 @@ extension UsageGuide {
         googleNotebook,
         googleExtras
     ]
+
+    private static let googleSubscriptions = GuideCategory(
+        "订阅与福利", "Plans and perks", "Google One、家庭共享、赠礼", "Google One, family, gifts",
+        icon: "gift", googleOne, googleExtras)
+    private static let googleCreative = GuideCategory(
+        "创作与研究", "Media and research", "Flow、相册、NotebookLM", "Flow, Photos, NotebookLM",
+        icon: "layers", googleMedia, googleNotebook)
+    private static let googleDeveloper = GuideCategory(
+        "开发者福利", "Developer benefits", "Colab、Cloud 抵扣金、课程", "Colab, Cloud credits, courses",
+        icon: "coupon", googleDevelopment)
+
+    static let geminiCategories: [GuideCategory] = [
+        googleSubscriptions,
+        .init("Gemini 与点数", "Gemini and credits", "模型限额、工具、点数规则", "Models, tools, credit rules",
+              icon: "stars", geminiFeatures, aiCredits),
+        googleCreative,
+        googleDeveloper,
+        .init("编程与 API", "Coding and API", "Antigravity、AI Studio", "Antigravity, AI Studio",
+              icon: "terminal", googleCoding, googleAPI),
+        .init("办公与教育", "Work and school", "Workspace、搜索、学校账号", "Workspace, Search, Education",
+              icon: "folder", googleWorkspace, googleOrganizations)
+    ]
+
+    static let antigravityCategories: [GuideCategory] = [
+        .init("编程与点数", "Coding and credits", "模型限额、编程工具、充值", "Models, tools, top-ups",
+              icon: "terminal", googleCoding, aiCredits),
+        .init("团队与企业", "Team and Enterprise", "团队席位、预付费、共享额度", "Seats, prepayment, sharing",
+              icon: "folder", googleTeams),
+        googleSubscriptions,
+        googleDeveloper,
+        .init("API 与云服务", "API and Cloud", "AI Studio、速率、账单", "AI Studio, rates, billing",
+              icon: "cloud", googleAPI),
+        googleCreative
+    ]
+
+    private static let googleTeams = GuideSection("团队与组织额度", "Team and organization quotas", symbol: "person.2", [
+        .init(.plan, "Gemini Team Standard 与 Premium", "Gemini Team Standard and Premium",
+              "每席与 Gemini Agent 共用该席的 5 小时和周额度，首次发出请求开始计时。Premium 每席用量为 Standard 的 5 倍。管理员若允许超额，触顶后会自动用团队预付余额，否则等重置。",
+              "Each seat shares its own 5-hour and weekly quotas with Gemini agent. Both start at the first prompt. Premium gives 5× Standard usage per seat. At a limit, enabled overages use prepaid team funds automatically. Otherwise wait for reset.",
+              "团队规则", "Team plans", "https://antigravity.google/docs/teams/"),
+        .init(.web, "Workspace 预付费", "Workspace prepaid usage",
+              "普通 Workspace 订阅不自动包含 Antigravity。管理员可在 Gemini 管理控制台的 Usage & spend 开启按量付费，单独使用或补充 Team 席位。第三方模型需另行启用，也会消耗预付余额。",
+              "Standard Workspace subscriptions do not automatically include Antigravity. Admins can enable prepaid usage alone or alongside Team seats under Usage & spend. Third-party models require separate enablement and draw from prepaid funds.",
+              "管理控制台", "Admin console", "https://gemini.admin.google.com/", "https://antigravity.google/docs/workspace/", "https://antigravity.google/docs/teams/"),
+        .init(.web, "Gemini Enterprise 与 Google Cloud", "Gemini Enterprise and Google Cloud",
+              "Enterprise Standard 和 Plus 将各席位的自有 Gemini 模型额度合并，按滚动 7 天计算，Gemini 和 Antigravity 共用。纯按量方案无基础额度，按 Token 收费。个人额度条可能隐藏，由管理员查看结算报告。",
+              "Enterprise Standard and Plus pool first-party Gemini usage across seats, Gemini and Antigravity over 7 rolling days. Pure pay-as-you-go has no included quota and bills by token. Personal meters may be hidden. Admins can check Cloud Billing reports.",
+              "云账单", "Cloud Billing", "https://console.cloud.google.com/billing", "https://antigravity.google/docs/enterprise/", GooglePages.antigravity)
+    ])
 
     private static let googleOne = GuideSection("Google One 套餐与领取", "Google One plans and claims", symbol: "gift", [
         .init(.web, "可领取权益与试用", "Benefits and trials to claim",

@@ -1,6 +1,26 @@
 extension UsageGuide {
     static let codex: [GuideSection] = [
-        .init("订阅余量与重置", "Allowance and resets", symbol: "gauge.with.dots.needle.67percent", [
+        Codex.usage, Codex.plans, Codex.offers, Codex.institutions,
+        Codex.tools, Codex.api
+    ]
+
+    static let codexCategories: [GuideCategory] = [
+        .init("共享与备用额度", "Shared limits", "ChatGPT、Luna 备用额度", "ChatGPT, Luna Reserve",
+              icon: "stars", Codex.usage),
+        .init("套餐与费率", "Plans and rates", "个人、团队席位、模型扣费", "Plans, seats, model rates",
+              icon: "notes", Codex.plans),
+        .init("可领取福利", "Offers and gifts", "API 赠金、学生积分、邀请", "API grants, students, referrals",
+              icon: "gift", Codex.offers),
+        .init("教育与机构", "Education and grants", "教师、科研、初创公司", "Teachers, research, startups",
+              icon: "school", Codex.institutions),
+        .init("ChatGPT 工具", "ChatGPT tools", "出图、语音、文件与托管", "Images, voice, files, Sites",
+              icon: "layers", Codex.tools),
+        .init("开发者平台", "OpenAI API", "API 用量、预付费、限额", "Usage, prepayment, limits",
+              icon: "terminal", Codex.api)
+    ]
+
+    private enum Codex {
+        static let usage = GuideSection("订阅余量与重置", "Allowance and resets", symbol: "gauge.with.dots.needle.67percent", [
             .init(.windows, "Codex 订阅额度", "Codex allowance",
                   "本地对话与云端任务共用订阅额度。若有 5 小时和周两个窗口，两者都要有余量才能继续。各自独立恢复。长上下文、推理、工具调用和模型选择都会影响消耗。",
                   "Local chats and cloud tasks share the allowance. Where both five-hour and weekly limits apply, you need room in both. Each resets separately. Context, reasoning, tools and model choice affect usage.",
@@ -25,8 +45,9 @@ extension UsageGuide {
                   "部分 Plus 和 Pro 个人账号用完常规额度后会出现月亮标志，可继续用 Luna。备用额度有自己的上限和恢复时间，不能恢复其他模型或抵扣 API。Business 和 Enterprise 工作区不提供。",
                   "Some personal Plus and Pro accounts show a moon icon at the regular limit. Continue with Luna until its own limit, then check the next refresh. This reserve cannot restore other models or fund the API. Business and Enterprise workspaces are excluded.",
                   "适用条件", "Eligibility", "https://help.openai.com/en/articles/20001499-luna-reserve-in-codex-and-chatgpt")
-        ]),
-        .init("套餐、席位与费率", "Plans, seats and rates", symbol: "person.crop.rectangle", [
+        ])
+
+        static let plans = GuideSection("套餐、席位与费率", "Plans, seats and rates", symbol: "person.crop.rectangle", [
             .init(.plan, "Free 与 Go", "Free and Go",
                   "桌面端分批提供有限的 Luna 标准速度额度，两档都不含 Codex Cloud。Go 的完整重置覆盖月度额度。两档均可日常文字对话，Go 的上传、图片生成、数据分析和语音额度更高。",
                   "Limited Standard-speed Luna access is rolling out on desktop. Neither plan includes Codex Cloud. A full Go reset covers its monthly allowance. Both offer everyday text chat. Go raises file, image, analysis and voice limits.",
@@ -59,8 +80,9 @@ extension UsageGuide {
                   "On desktop, open Usage & billing → Analytics for credit history and models. Standard GPT-6.2 Sol costs 50, 2.5 and 250 credits per million uncached input, cached input and output tokens respectively. Personal Fast usually costs double. Ultrafast multipliers can differ for allowance and credits.",
                   "完整费率", "Rate card", "https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business",
                   "https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex")
-        ]),
-        .init("可领取的福利与活动", "Benefits and offers", symbol: "gift", [
+        ])
+
+        static let offers = GuideSection("可领取的福利与活动", "Benefits and offers", symbol: "gift", [
             .init(.web, "Pro 每月 API 赠金", "Monthly Pro API credits",
                   "付费满 7 天后，在账单页领取。Pro 100、200、500 每完整账期分别赠 100、200、500 美元。用同一邮箱以所有者身份绑定一个 API 组织，首期按剩余时间折算。符合条件时续费自动发放，当期到期，不结转。",
                   "After seven paid days, claim in Billing. Pro 100, 200 and 500 include $100, $200 and $500 per full cycle. Link one API organization you own under the same email. The first grant is prorated. Eligible renewals reissue it automatically. Unused funds expire each cycle.",
@@ -100,8 +122,9 @@ extension UsageGuide {
                   "符合条件的新工作区可试用最多 5 个 Standard 席位 1 个月，需绑卡，未取消会续费，个人订阅仍保留。2026 年 11 月 23 日至 12 月 7 日创建的部分工作区，符合条件的 Standard 和 Premium 席位截至 12 月 31 日享双倍周额度。",
                   "Eligible new workspaces can trial up to five Standard seats for one month. A card is required. It renews unless canceled and personal plans stay active. Eligible Standard and Premium seats in workspaces created Nov 23–Dec 7, 2026 get double weekly usage through Dec 31, 2026.",
                   "活动条件", "Check offer", "https://help.openai.com/en/articles/8980713-sign-up-for-chatgpt-business")
-        ]),
-        .init("教育、科研与机构优惠", "Education, research and organizations", symbol: "graduationcap", [
+        ])
+
+        static let institutions = GuideSection("教育、科研与机构优惠", "Education, research and organizations", symbol: "graduationcap", [
             .init(.web, "美国 K–12 教师工作区", "US K–12 educators",
                   "符合条件的美国中小学教师和学校职员可用学校邮箱验证，创建或加入同一学区的免费教师工作区。免费期以认证页为准。学生不适用，教师席位不能创建 Codex 云环境。",
                   "Eligible US K–12 educators and school staff can verify a school email to create or join a free district workspace. Check the offer for its end date. Students are excluded. K–12 seats cannot create Codex cloud environments.",
@@ -132,8 +155,9 @@ extension UsageGuide {
                   "获得指定合作投资机构支持的初创团队，可向投资方核对积分、技术支持与市场支持。没有统一公布的积分数或失效时间，以合作方活动和获批条件为准。",
                   "Startups backed by participating investors can check with their VC for credits, technical and go-to-market support. The program lists no universal grant or expiry. Check the partner offer and approval terms.",
                   "合作计划", "Startup program", "https://openai.com/business/why-openai/startups/")
-        ]),
-        .init("ChatGPT 工具与托管", "ChatGPT tools and hosting", symbol: "square.grid.2x2", [
+        ])
+
+        static let tools = GuideSection("ChatGPT 工具与托管", "ChatGPT tools and hosting", symbol: "square.grid.2x2", [
             .init(.plan, "深度研究、出图与 Dots", "Research, images and Dots",
                   "共享方案中深度研究和出图都计入用量。若另有研究报告月计数，从首次使用起每 30 天恢复。Codex 出图平均消耗约为类似纯文字任务的 3–5 倍。Dot 独立处理的工作暂不扣共享额度，转交 ChatGPT 或 Codex 的任务会扣。",
                   "Research and images draw on shared usage. Separate monthly research counters refresh every 30 days from first use. Codex image turns average 3–5 times a similar text turn. A dot’s own work is currently exempt, but tasks handed to ChatGPT or Codex count.",
@@ -166,8 +190,9 @@ extension UsageGuide {
                   "官方计划免费托管至 2027 年 1 月 31 日，2 月 1 日起超额计费。每月所有站点共用托管额度，Plus 125 积分、Pro 375 积分、Business 每席 125 积分。流量、数据库、文件和域名分别计量。Enterprise 按合同。",
                   "Hosting is scheduled to be free through Jan 31, 2027, with overage billing from Feb 1. All sites share 125 hosting credits per month on Plus, 375 on Pro or 125 per Business seat. Traffic, databases, files and domains are metered separately. Enterprise terms vary.",
                   "托管估算", "Cost calculator", "https://learn.chatgpt.com/docs/sites/usage-and-cost")
-        ]),
-        .init("OpenAI 开发者平台", "OpenAI API platform", symbol: "chevron.left.forwardslash.chevron.right", [
+        ])
+
+        static let api = GuideSection("OpenAI 开发者平台", "OpenAI API platform", symbol: "chevron.left.forwardslash.chevron.right", [
             .init(.web, "API 赠金明细与适用范围", "API grants and exclusions",
                   "选择绑定的组织查看发放和到期。订阅赠金优先抵扣支持的 API 及 Playground 消费，不覆盖通过 API 密钥使用 Codex，也不补充 ChatGPT 订阅。解绑立即失去剩余赠金，换组织须等续费。",
                   "Choose the linked organization to check grants and expiry. Subscription grants apply first to eligible API and Playground charges. They exclude Codex via API key and do not refill ChatGPT. Unlinking forfeits the remainder immediately. Switching organizations requires waiting for renewal.",
@@ -195,5 +220,5 @@ extension UsageGuide {
                   "核对资格", "Check eligibility", "https://platform.openai.com/settings/organization/data-controls/sharing",
                   "https://help.openai.com/en/articles/10306912-sharing-feedback-evaluation-and-fine-tuning-data-and-api-inputs-and-outputs-with-openai")
         ])
-    ]
+    }
 }

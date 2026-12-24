@@ -100,7 +100,7 @@ struct GoogleImportButton: View {
     }
 }
 
-private struct GoogleImportSheet: View {
+struct GoogleImportSheet: View {
     @ObservedObject var store: UsageStore
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""

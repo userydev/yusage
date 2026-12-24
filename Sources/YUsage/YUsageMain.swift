@@ -261,7 +261,13 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showWorkspace()
+        // Activating a menu-bar app to present a sheet can also trigger a reopen.
+        // Reuse its existing route so the sheet's presenting view stays mounted.
+        if let workspace, workspace.isVisible {
+            (workspace.attachedSheet ?? workspace).makeKeyAndOrderFront(nil)
+        } else {
+            showWorkspace()
+        }
         return true
     }
 

@@ -58,9 +58,9 @@ struct GuideSection: Identifiable, Sendable {
         self.topics = topics
     }
 
-    func matching(_ query: String) -> Self? {
+    func matching(_ query: String, including topicIDs: Set<String> = []) -> Self? {
         guard !query.isEmpty, !title.contains(query) else { return self }
-        return keeping { $0.title.contains(query) || $0.detail.contains(query) || $0.action.contains(query) }
+        return keeping { topicIDs.contains($0.id) || $0.title.contains(query) || $0.detail.contains(query) || $0.action.contains(query) }
     }
 
     func keeping(_ include: (UsageTopic) -> Bool) -> Self? {
@@ -69,21 +69,26 @@ struct GuideSection: Identifiable, Sendable {
     }
 }
 
-/// On arrival show this Mac’s readings above the directory. Filtering brings
-/// matching readings into the results, without repeating them at the top.
+/// Searching always covers the whole agent, including the local readings.
+/// Clearing a search returns to the card the user was browsing.
 struct UsageGuideResults {
     let overview: GuideSection?
     let sections: [GuideSection]
+    let searching: Bool
 
-    init(agent: Agent, category: String?, query: String) {
-        let matches = UsageGuide.sections(for: agent, category: category, matching: query)
-        if category == nil, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           let first = matches.first, let local = first.keeping({ $0.source.isLocal }) {
-            overview = local
-            sections = matches.compactMap { $0.keeping { !$0.source.isLocal } }
-        } else {
+    init(agent: Agent, category: GuideCategory?, query: String) {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        searching = !term.isEmpty
+        if searching {
             overview = nil
-            sections = matches
+            sections = UsageGuide.sections(for: agent, matching: term)
+        } else if let category {
+            overview = nil
+            sections = category.sections
+        } else {
+            let guide = UsageGuide.sections(for: agent)
+            overview = guide.first?.keeping { $0.source.isLocal }
+            sections = guide.compactMap { $0.keeping { !$0.source.isLocal } }
         }
     }
 }
@@ -91,7 +96,7 @@ struct UsageGuideResults {
 enum UsageGuide {
     static let reviewed = "2026-12-24"
 
-    static func sections(for agent: Agent, category: String? = nil, matching query: String = "") -> [GuideSection] {
+    static func sections(for agent: Agent, matching query: String = "") -> [GuideSection] {
         let sections: [GuideSection] = switch agent {
         case .codex: codex
         case .claude: claude
@@ -104,7 +109,10 @@ enum UsageGuide {
         case .deepseek: []
         }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let selected = category.map { id in sections.filter { $0.id == id } } ?? sections
-        return term.isEmpty ? selected : selected.compactMap { $0.matching(term) }
+        guard !term.isEmpty else { return sections }
+        // Merge card hits into the original sections, keeping each result in one place.
+        let cards = GuideCategory.categories(for: agent).filter { $0.title.contains(term) }
+        let topicIDs = Set(cards.flatMap(\.sections).flatMap(\.topics).map(\.id))
+        return sections.compactMap { $0.matching(term, including: topicIDs) }
     }
 }

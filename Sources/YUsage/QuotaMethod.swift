@@ -139,17 +139,9 @@ struct QuotaMethodRow: View {
     let agent: Agent
     @ObservedObject var store: UsageStore
     let now: Date
-    var showDetails: (() -> Void)? = nil
-    var expandedSteps: Binding<Bool>? = nil
+    let showDetails: () -> Void
 
     private var locale: AppLocale { store.locale }
-    private var owner: Agent { agent.quotaOwner }
-    private var refreshHelp: String { agent.refreshHelp(paths: store.claudeQuotaPaths, locale: locale) }
-    private var blocked: Bool { store.offline && (agent.quotaNeedsNetwork || agent == .gemini) }
-    private var checking: Bool {
-        if case .checking = store.manualChecks[owner] { return true }
-        return false
-    }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -165,68 +157,71 @@ struct QuotaMethodRow: View {
         }
     }
 
-    @ViewBuilder private var method: some View {
+    private var method: some View {
         let description = locale.text(agent.quotaAccess) + " · " + locale.text(agent.quotaMethod)
-        let icon = agent.quotaNeedsNetwork ? "network" : "internaldrive"
-        if let expandedSteps {
-            let access = locale.text(agent == .claude ? "只读本地文件，不执行命令，不联网" : agent.quotaAccess)
-            Button {
-                expandedSteps.wrappedValue.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: expandedSteps.wrappedValue ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 10, weight: .semibold)).frame(width: 10)
-                    Text(locale.text("额度获取方式")).fontWeight(.medium)
-                    Text(access).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                .contentShape(Rectangle())
+        return Button(action: showDetails) {
+            HStack(spacing: 5) {
+                Image(systemName: agent.quotaNeedsNetwork ? "network" : "internaldrive")
+                Text(description)
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .medium))
             }
-            .buttonStyle(.plain).font(.callout).help(refreshHelp)
-            .accessibilityValue(locale.text(expandedSteps.wrappedValue ? "已展开" : "已收起"))
-        } else if let showDetails {
-            Button(action: showDetails) {
-                HStack(spacing: 5) {
-                    Image(systemName: icon)
-                    Text(description)
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .medium))
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
-            .help(refreshHelp)
-            .accessibilityLabel(locale.text("额度获取方式") + " · " + description)
-        } else {
-            Label(locale.text(agent == .claude ? "只读本地文件，不执行命令，不联网" : agent.quotaAccess),
-                  systemImage: icon).fontWeight(.medium)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+        .help(agent.refreshHelp(paths: store.claudeQuotaPaths, locale: locale))
+        .accessibilityLabel(locale.text("额度获取方式") + " · " + description)
     }
 
     @ViewBuilder private var controls: some View {
         if agent.monitorsQuota {
-            let retry = store.retryAt(owner, now: now)
-            let action = locale.text(agent == .gemini ? "读取本地" : agent == .claude ? "刷新本地" : "刷新额度")
+            let refresh = QuotaRefreshButton(agent: agent, store: store, now: now)
             HStack(spacing: 8) {
-                if let message = feedback(retry: retry) {
+                if let message = refresh.feedback {
                     Text(message).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 }
                 if agent == .gemini { GoogleImportButton(store: store) }
-                Button { Task { await store.refreshManually(owner) } } label: {
-                    HStack(spacing: 4) {
-                        if checking { ProgressView().controlSize(.mini) }
-                        else { Image(systemName: "arrow.clockwise") }
-                        Text(checking ? locale.text("正在刷新…") : action)
-                    }
-                }
-                .buttonStyle(.bordered).controlSize(.small)
-                .disabled(blocked || checking || retry != nil)
-                .accessibilityLabel(agent.name + " · " + action)
-                .help(blocked ? locale.text("本次启动仅显示缓存，已暂停联网查询。") : refreshHelp)
-                .accessibilityHint(refreshHelp)
+                refresh
             }
         }
     }
+}
 
-    private func feedback(retry: Date?) -> String? {
+/// The overview and the agent toolbar must honor the same cooldown and offline policy.
+struct QuotaRefreshButton: View {
+    let agent: Agent
+    @ObservedObject var store: UsageStore
+    let now: Date
+    var compact = false
+
+    private var locale: AppLocale { store.locale }
+    private var owner: Agent { agent.quotaOwner }
+    private var refreshHelp: String { agent.refreshHelp(paths: store.claudeQuotaPaths, locale: locale) }
+    private var blocked: Bool { store.offline && (agent.quotaNeedsNetwork || agent == .gemini) }
+    private var checking: Bool {
+        if case .checking = store.manualChecks[owner] { return true }
+        return false
+    }
+
+    private var retry: Date? { store.retryAt(owner, now: now) }
+
+    var body: some View {
+        let action = locale.text(agent == .gemini ? "读取本地" : agent == .claude ? "刷新本地" : "刷新额度")
+        Button { Task { await store.refreshManually(owner) } } label: {
+            HStack(spacing: 4) {
+                if checking { ProgressView().controlSize(.mini) }
+                else { Image(systemName: "arrow.clockwise") }
+                if !compact { Text(checking ? locale.text("正在刷新…") : action) }
+            }
+            .frame(minWidth: compact ? 15 : nil, minHeight: compact ? 19 : nil)
+        }
+        .buttonStyle(.bordered).controlSize(compact ? .regular : .small)
+        .disabled(blocked || checking || retry != nil)
+        .accessibilityLabel(agent.name + " · " + (checking ? locale.text("正在刷新…") : action))
+        .help(blocked ? locale.text("本次启动仅显示缓存，已暂停联网查询。") : action + "\n" + refreshHelp)
+        .accessibilityHint(refreshHelp)
+    }
+
+    var feedback: String? {
         if blocked || checking { return nil }
         if let retry { return locale.text("已限流，%@ 后重试", PanelDate.stamp(retry, relativeTo: now)) }
         if case let .finished(at, updated, issue) = store.manualChecks[owner], now.timeIntervalSince(at) < 60 {
@@ -237,7 +232,7 @@ struct QuotaMethodRow: View {
             if let issue { return locale.text(issue.label) + " · " + time }
             return locale.text(updated ? "已更新 · %@" : "已检查 · 无新数据 · %@", time)
         }
-        if showDetails != nil, let reading = store.menuReading(for: agent), reading.source != .geminiImport, !reading.isStale(at: now) {
+        if !compact, let reading = store.menuReading(for: agent), reading.source != .geminiImport, !reading.isStale(at: now) {
             return locale.text("读数 %@", PanelDate.stamp(reading.capturedAt, relativeTo: now))
         }
         return nil

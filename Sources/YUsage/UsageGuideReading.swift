@@ -5,6 +5,7 @@ import YUsageCore
 struct UsageGuideReading {
     struct Window {
         let label: String
+        let caption: String
         let remaining: Double
         let amount: String
         let reset: String?
@@ -17,6 +18,13 @@ struct UsageGuideReading {
     let capturedAt: Date
     let stale: Bool
     let windows: [Window]
+    /// Short form for a tile whose label already includes its unit.
+    let summary: String
+
+    @MainActor func origin(relativeTo now: Date, locale: AppLocale) -> String {
+        let stamp = PanelDate.stamp(capturedAt, relativeTo: now)
+        return source + "  ·  " + locale.text(stale ? "上次读数 %@" : "读数 %@", stamp)
+    }
 
     @MainActor
     static func make(_ kind: UsageTopic.Source, for agent: Agent, store: UsageStore, now: Date) -> Self? {
@@ -34,10 +42,10 @@ struct UsageGuideReading {
                 : locale.text("到点待确认")
         }
         func snapshot(_ values: [String], _ source: String, _ captured: Date, stale: Bool? = nil,
-                      windows: [Window] = []) -> Self? {
-            guard !values.isEmpty else { return nil }
+                      windows: [Window] = [], summary: String? = nil) -> Self? {
+            guard let first = values.first else { return nil }
             return Self(values: values, source: source, capturedAt: captured,
-                        stale: stale ?? (now.timeIntervalSince(captured) > 1800), windows: windows)
+                        stale: stale ?? (now.timeIntervalSince(captured) > 1800), windows: windows, summary: summary ?? first)
         }
         switch kind {
         case .plan, .web: return nil
@@ -51,7 +59,13 @@ struct UsageGuideReading {
                     guard let window = group.windows[period] else { continue }
                     let label = [name, locale.period(period, short: true)].compactMap { $0 }.joined(separator: " ")
                     let amount = locale.text("剩余 %@", formatQuotaPercent(window.remaining, locale: locale))
-                    windows.append(Window(label: label, remaining: window.remaining, amount: amount, reset: reset(window.resetAt)))
+                    let caption = switch period {
+                    case .fiveHours: locale.text("5 小时剩余")
+                    case .week: locale.text("本周剩余")
+                    case .month: locale.text("本月剩余")
+                    }
+                    windows.append(Window(label: label, caption: [name, caption].compactMap { $0 }.joined(separator: " · "),
+                                          remaining: window.remaining, amount: amount, reset: reset(window.resetAt)))
                 }
             }
             return snapshot(windows.map(\.description), locale.text(quota.source.label), quota.capturedAt,
@@ -65,10 +79,15 @@ struct UsageGuideReading {
             for batch in credit.scheduled ?? [] where batch.startsAt > now {
                 lines.append(locale.text("%@ 生效 · %@", PanelDate.dateAndTime(batch.startsAt), locale.cardCount(batch.quantity)))
             }
-            return snapshot(lines, owner == .codex ? "Codex App Server" : "Claude Desktop", credit.capturedAt)
+            return snapshot(lines, owner == .codex ? "Codex App Server" : "Claude Desktop", credit.capturedAt, summary: locale.cardCount(count))
         case .codexCredits:
-            guard let quota, let value = store.codexCreditValue(at: now) else { return nil }
-            return snapshot([value], locale.text(quota.source.label), quota.capturedAt, stale: quota.isStale(at: now))
+            guard let quota, let balance = quota.codexCreditBalance, let value = store.codexCreditValue(at: now) else { return nil }
+            let compact = switch balance {
+            case .amount(let amount): amount.formatted(.number.locale(locale.foundation).precision(.fractionLength(0...2)))
+            case .unlimited: locale.text("不限量")
+            }
+            return snapshot([value], locale.text(quota.source.label), quota.capturedAt, stale: quota.isStale(at: now),
+                            summary: compact)
         case .google(let unit):
             guard let balance = store.quota.googleBalances?[unit] else { return nil }
             let origin = switch unit {
@@ -79,18 +98,21 @@ struct UsageGuideReading {
             let source = balance.imported ? locale.text("手动导入") : origin
             let amount = number(balance.value) + " " + locale.text(unit == .colab ? "计算单元" : "点数")
             let line = [amount, reset(balance.resetAt)].compactMap { $0 }.joined(separator: "  ·  ")
-            return snapshot([line], source, balance.capturedAt)
+            return snapshot([line], source, balance.capturedAt, summary: number(balance.value))
         case .balance:
             guard let credit, case let .balance(value, unit) = credit.value else { return nil }
-            return snapshot([number(value) + " " + locale.text(unit)], "Antigravity CLI", credit.capturedAt)
+            return snapshot([number(value) + " " + locale.text(unit)], "Antigravity CLI", credit.capturedAt,
+                            summary: unit == "Google AI 积分" ? number(value) : nil)
         case .claudeExtra:
             guard let info = quota?.claudeDetails else { return nil }
-            return snapshot(info.extraUsage(in: locale), "Claude Desktop", info.capturedAt)
+            let amounts = info.extraUsage(in: locale)
+            return snapshot(amounts, "Claude Desktop", info.capturedAt, summary: amounts.prefix(2).joined(separator: " · "))
         case .grokSpend:
             guard let quota, let info = quota.grokDetails else { return nil }
             let used = info.spend(in: locale).map { locale.text("已用 %@", $0) }
-            return snapshot([info.paymentStatus(in: locale), used].compactMap { $0 },
-                            locale.text(quota.source.label), quota.capturedAt, stale: quota.isStale(at: now))
+            let amounts = [info.paymentStatus(in: locale), used].compactMap { $0 }
+            return snapshot(amounts, locale.text(quota.source.label), quota.capturedAt, stale: quota.isStale(at: now),
+                            summary: amounts.joined(separator: " · "))
         }
     }
 }

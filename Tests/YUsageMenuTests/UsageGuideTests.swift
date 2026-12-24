@@ -53,10 +53,11 @@ final class UsageGuideTests: XCTestCase {
         for name in ["Grok", "Cursor"] {
             XCTAssertFalse(UsageGuide.sections(for: .cursor, matching: name).isEmpty)
         }
-        let category = try XCTUnwrap(UsageGuide.sections(for: .gemini, matching: "Colab").first?.id)
-        let selection = UsageGuide.sections(for: .gemini, category: category, matching: "COLAB")
-        XCTAssertEqual(selection.map(\.id), [category])
-        XCTAssertTrue(UsageGuide.sections(for: .gemini, category: category, matching: "x-no-match-x").isEmpty)
+        let category = try XCTUnwrap(GuideCategory.categories(for: .gemini).first)
+        let selection = UsageGuideResults(agent: .gemini, category: category, query: "COLAB")
+        XCTAssertTrue(selection.searching)
+        XCTAssertEqual(selection.sections.map(\.id), UsageGuide.sections(for: .gemini, matching: "Colab").map(\.id))
+        XCTAssertTrue(UsageGuideResults(agent: .gemini, category: category, query: "x-no-match-x").sections.isEmpty)
         let steps = Agent.kimi.quotaSteps(paths: ClaudeQuotaPaths(files: NewsFixture.files()))
         XCTAssertTrue(AppLocale.english.text(steps[0].explanation).contains("monthly membership credits"))
     }
@@ -88,10 +89,11 @@ final class UsageGuideTests: XCTestCase {
             XCTAssertEqual((local + rest).map(\.id), groups.flatMap(\.topics).map(\.id))
             XCTAssertTrue(local.allSatisfy { $0.source.isLocal })
             XCTAssertFalse(rest.contains { $0.source.isLocal })
-            for group in groups {
-                let filtered = UsageGuideResults(agent: agent, category: group.id, query: "")
+            for group in GuideCategory.categories(for: agent) {
+                let filtered = UsageGuideResults(agent: agent, category: group, query: "  ")
+                XCTAssertFalse(filtered.searching)
                 XCTAssertNil(filtered.overview)
-                XCTAssertEqual(filtered.sections.flatMap(\.topics).map(\.id), group.topics.map(\.id))
+                XCTAssertEqual(filtered.sections.flatMap(\.topics).map(\.id), group.sections.flatMap(\.topics).map(\.id))
             }
             for topic in local {
                 let search = UsageGuideResults(agent: agent, category: nil, query: topic.title.en)
@@ -125,14 +127,17 @@ final class UsageGuideTests: XCTestCase {
         XCTAssertEqual(ai.capturedAt, earlier)
         XCTAssertEqual(ai.values, ["0 credits"])
         XCTAssertTrue(ai.stale)
+        XCTAssertEqual(ai.summary, "0")
         let flow = try XCTUnwrap(UsageGuideReading.make(.google(.flow), for: .gemini, store: store, now: now))
         XCTAssertEqual(flow.source, "Manual import")
+        XCTAssertEqual(flow.summary, "120")
         XCTAssertTrue(flow.values[0].contains("120 credits"))
         XCTAssertTrue(flow.values[0].contains("pending"))
         XCTAssertEqual(flow.capturedAt, now)
         XCTAssertFalse(flow.stale)
         let agy = try XCTUnwrap(UsageGuideReading.make(.balance, for: .antigravity, store: store, now: now))
         XCTAssertEqual(agy.values, ["43 Google AI credits"])
+        XCTAssertEqual(agy.summary, "43")
         XCTAssertNil(UsageGuideReading.make(.google(.colab), for: .gemini, store: store, now: now))
         XCTAssertNil(UsageGuideReading.make(.web, for: .gemini, store: store, now: now))
         XCTAssertNil(UsageGuideReading.make(.plan, for: .antigravity, store: store, now: now))
@@ -171,8 +176,10 @@ final class UsageGuideTests: XCTestCase {
         XCTAssertNil(monthly.windows.first?.reset)
         let pay = try XCTUnwrap(UsageGuideReading.make(.grokSpend, for: .cursor, store: store, now: now))
         XCTAssertEqual(pay.values, ["Enabled", "$1.25 used"])
+        XCTAssertEqual(pay.summary, "Enabled · $1.25 used")
         let extra = try XCTUnwrap(UsageGuideReading.make(.claudeExtra, for: .claude, store: store, now: now))
         XCTAssertEqual(extra.capturedAt, extraAt)
+        XCTAssertEqual(extra.summary, "Enabled · €3.00 used")
         XCTAssertEqual(extra.values, ["Enabled", "€3.00 used", "Monthly cap €10.00"])
     }
 
@@ -208,6 +215,7 @@ final class UsageGuideTests: XCTestCase {
         let balance = try XCTUnwrap(UsageGuideReading.make(.codexCredits, for: .codex, store: store, now: now))
         XCTAssertEqual(balance.capturedAt, now)
         XCTAssertTrue(balance.values[0].contains("90"))
+        XCTAssertEqual(balance.summary, "90")
         let kimi = try XCTUnwrap(UsageGuideReading.make(.windows, for: .kimi, store: store, now: now))
         XCTAssertEqual(kimi.values.count, 1)
         XCTAssertNil(UsageGuideReading.make(.windows, for: .opencode, store: store, now: now))

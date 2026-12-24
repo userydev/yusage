@@ -1,13 +1,26 @@
 extension UsageGuide {
-    private static let copilotSettings = "https://github.com/settings/copilot"
-    private static let githubBilling = "https://github.com/settings/billing"
-    private static let copilotUsage = "https://docs.github.com/en/copilot/how-tos/manage-and-track-spending/monitor-ai-usage"
-    private static let copilotPlans = "https://docs.github.com/en/copilot/get-started/plans"
-    private static let copilotPersonal = "https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing"
-    private static let copilotOrg = "https://docs.github.com/en/copilot/concepts/billing-and-usage/organizations-and-enterprises/billing"
+    static let copilot: [GuideSection] = [Copilot.usage, Copilot.plans, Copilot.tools, Copilot.teams]
 
-    static let copilot: [GuideSection] = [
-        .init("本月用量与账单", "This month’s usage and billing", symbol: "gauge.with.dots.needle.67percent", [
+    static let copilotCategories: [GuideCategory] = [
+        .init("积分与账单", "Credits and billing", "模型明细、超额、消费提醒", "Models, overages, alerts",
+              icon: "coins", Copilot.usage),
+        .init("个人套餐与福利", "Plans and perks", "个人订阅、学生、开源维护者", "Plans, students, maintainers",
+              icon: "gift", Copilot.plans),
+        .init("工具与自动化", "Tools and tasks", "聊天、CLI、GitHub Actions", "Chat, CLI, GitHub Actions",
+              icon: "terminal", Copilot.tools),
+        .init("组织与企业", "Organizations", "企业席位、成员预算、超额", "Seats, budgets, overages",
+              icon: "folder", Copilot.teams)
+    ]
+
+    private enum Copilot {
+        private static let copilotSettings = "https://github.com/settings/copilot"
+        private static let githubBilling = "https://github.com/settings/billing"
+        private static let copilotUsage = "https://docs.github.com/en/copilot/how-tos/manage-and-track-spending/monitor-ai-usage"
+        private static let copilotPlans = "https://docs.github.com/en/copilot/get-started/plans"
+        private static let copilotPersonal = "https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing"
+        private static let copilotOrg = "https://docs.github.com/en/copilot/concepts/billing-and-usage/organizations-and-enterprises/billing"
+
+        static let usage = GuideSection("本月用量与账单", "This month’s usage and billing", symbol: "gauge.with.dots.needle.67percent", [
             .init(.windows, "Copilot 月度额度", "Monthly Copilot limits",
                   "CLI 分别报告 AI 积分、高级请求、聊天或补全的剩余比例和重置时间。只显示有明确上限的项目。旧客户端的名称和计费方式可能已过时。",
                   "The CLI reports remaining percentages and reset dates for AI credits, premium requests, chat or completions. Only finite limits appear. Older clients may use outdated billing labels.",
@@ -20,8 +33,9 @@ extension UsageGuide {
                   "积分耗尽后可等下月，或在 Budgets and alerts 核对额外用量预算与停止条件。每 1 美元可支付 100 积分。额外用量可能需先结清才能继续，调低预算或取消不免除已用费用。",
                   "Wait for the next reset or check additional usage and stop settings under Budgets and alerts. USD 1 covers 100 credits. You may have to settle existing charges to continue. Lowering a budget or canceling leaves incurred charges due.",
                   "账单与预算", "Billing & budgets", githubBilling, "https://docs.github.com/en/billing/how-tos/set-up-budgets", copilotPersonal)
-        ]),
-        .init("个人套餐与领取资格", "Personal plans and free access", symbol: "person.crop.rectangle", [
+        ])
+
+        static let plans = GuideSection("个人套餐与领取资格", "Personal plans and free access", symbol: "person.crop.rectangle", [
             .init(.plan, "Free 与 Student", "Free and Student",
                   "Free 每月 2,000 次代码补全，Student 补全不限次。两者均含一定 AI 积分，仅支持自动选模型。具体积分看个人用量页，短时间密集请求仍可能限速。",
                   "Free includes 2,000 completions a month. Student has unlimited completions. Both include an account-specific AI credit allowance with automatic model selection only. Bursts can still trigger temporary rate limits.",
@@ -51,8 +65,9 @@ extension UsageGuide {
                   "旧版请求规则", "Legacy requests",
                   "https://docs.github.com/en/copilot/reference/copilot-billing/request-based-billing-legacy/copilot-requests",
                   "https://docs.github.com/en/copilot/reference/copilot-billing/request-based-billing-legacy/what-changed-with-billing")
-        ]),
-        .init("工具消耗与附带费用", "Tools and related costs", symbol: "square.grid.2x2", [
+        ])
+
+        static let tools = GuideSection("工具消耗与附带费用", "Tools and related costs", symbol: "square.grid.2x2", [
             .init(.plan, "聊天、CLI、云端与第三方 Agent", "Chat, CLI, cloud and partner agents",
                   "IDE、网页、CLI 共用积分。Chat、云端 Agent、代码审查、Spaces、Spark 及获准使用的 Claude Code、Codex 等都可能消耗积分。按模型和输入、输出、缓存 Token 计费，1 积分折合 0.01 美元，一次任务可能多次调用。",
                   "IDE, web and CLI share credits. Chat, cloud agent, reviews, Spaces, Spark and eligible partner agents such as Claude Code and Codex can spend them. Models price input, output and cached tokens separately. Each credit covers USD 0.01 and a task can involve many calls.",
@@ -67,8 +82,9 @@ extension UsageGuide {
                   "Cloud automations and reviews may also use the repository owner’s Actions compute. Private repos draw on the GitHub plan’s shared cycle allowance in USD, Free 12, Pro / Team 18, Enterprise Cloud 300. Overage costs extra. Standard hosted runners are free in public repos.",
                   "查看账单", "View billing", githubBilling, "https://docs.github.com/en/billing/concepts/product-billing/github-actions",
                   "https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-automations")
-        ]),
-        .init("组织与企业席位", "Organization and enterprise seats", symbol: "person.2", [
+        ])
+
+        static let teams = GuideSection("组织与企业席位", "Organization and enterprise seats", symbol: "person.2", [
             .init(.plan, "Business、Enterprise 与 Copilot access", "Business, Enterprise and Copilot access",
                   "Business 每席每月贡献 1,900 积分，Enterprise 贡献 3,900，按付费组织或企业共享。月中增席即时增加，减席下月调整。Copilot access 无内含积分，首次计量即收费。获派组织席位会替代正在付费的个人计划，未用期限按比例退款。",
                   "Business contributes 1,900 credits per seat monthly and Enterprise 3,900, pooled by billing entity. Added seats count immediately, removals next month. Copilot access meters from first use with no credits included. Assigned seats replace personal paid plans with a prorated refund.",
@@ -78,5 +94,5 @@ extension UsageGuide {
                   "Check Usage this cycle. A user budget includes pooled usage and stops metered tools at the cap. Ask your admin for more. Business and Enterprise allow paid overage by default. Admins can disable it or enforce a spending limit.",
                   "席位用量", "Seat usage", copilotSettings, copilotOrg, copilotUsage)
         ])
-    ]
+    }
 }

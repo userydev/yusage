@@ -11,7 +11,7 @@ let package = Package(
         .target(name: "ZstdDecoder", dependencies: [.product(name: "libzstd", package: "zstd")]),
         .target(name: "YUsageCore", dependencies: ["ZstdDecoder"]),
         .executableTarget(name: "YUsage", dependencies: ["YUsageCore"],
-                          resources: [.copy("AgentMarks"), .process("Localization")]),
+                          resources: [.copy("AgentMarks"), .copy("GuideIcons"), .process("Localization")]),
         .testTarget(name: "YUsageCoreTests", dependencies: ["YUsageCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "YUsageMenuTests", dependencies: ["YUsage", "YUsageCore"])
     ]
