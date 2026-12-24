@@ -435,8 +435,8 @@
 "暂无读数" = "No reading";
 "官方来源" = "Official source";
 "官方来源 %lld" = "Official source %lld";
-"展开全部" = "Expand all";
-"收起全部" = "Collapse all";
+"右键标题查看官方来源" = "Right-click the title for sources";
+"点击标题打开官网，右键查看参考资料。" = "Click a heading to visit the provider. Right-click for references.";
 "资料核对 %@ · 权益因账号和地区而异，余额与费用请以官网为准。" = "Reviewed %@ · Benefits vary by account and region. Check balances and charges on the provider’s site.";
 "搜索套餐、功能或权益" = "Search benefits";
 "没有匹配的项目" = "No matching items";

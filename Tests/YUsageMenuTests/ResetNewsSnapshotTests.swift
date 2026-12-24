@@ -66,12 +66,13 @@ final class ResetNewsSnapshotTests: XCTestCase {
                         let compact = WorkspacePanel(store: store, navigation: navigation, fixedNow: now)
                             .frame(width: 540, height: 440)
                         try render(compact, store: store, dark: !english, file: output.appendingPathComponent("compact-" + name))
-                        let category = try XCTUnwrap(UsageGuide.sections(for: agent).dropFirst().first)
-                        let expanded = UsageGuideGroup(section: category, agent: agent, store: store, now: now,
-                                                      ink: Color(nsColor: agent.ink(dark: english)),
-                                                      expanded: .constant(Set(category.topics.prefix(2).map(\.id))))
-                            .frame(width: 540).padding(.bottom, 20)
-                        try render(expanded, store: store, dark: english, file: output.appendingPathComponent("expanded-" + name))
+                    }
+                    let width: CGFloat = english ? 508 : 682
+                    for (index, category) in GuideCategory.categories(for: agent).enumerated() {
+                        let article = UsageGuideArticle(results: UsageGuideResults(agent: agent, category: category, query: ""),
+                                                        category: category, agent: agent, store: store, now: now, width: width)
+                            .frame(width: width).padding(16)
+                        try render(article, store: store, dark: english, file: output.appendingPathComponent("article-\(index)-" + name))
                     }
                 }
             }

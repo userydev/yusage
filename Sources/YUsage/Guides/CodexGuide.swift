@@ -6,16 +6,46 @@ extension UsageGuide {
 
     static let codexCategories: [GuideCategory] = [
         .init("共享与备用额度", "Shared limits", "ChatGPT、Luna 备用额度", "ChatGPT, Luna Reserve",
+              highlights: [
+                  .init("共享额度", "Shared", "Pro 与 ChatGPT", "Pro · ChatGPT and Codex"),
+                  .init("不占额度", "No quota used", "Instant 纯文字回复", "Instant text-only replies"),
+                  .init("Luna", "Luna", "部分 Plus/Pro 可用", "Reserve on select Plus/Pro")
+              ],
               icon: "stars", Codex.usage),
         .init("套餐与费率", "Plans and rates", "个人、团队席位、模型扣费", "Plans, seats, model rates",
+              highlights: [
+                  .init("约 18–150 条", "~18–150 msgs", "Plus 本地 Astra 每 5 小时", "Plus · local Astra per 5 hours"),
+                  .init("仅设周限额", "Weekly cap", "Pro 的共享额度", "Pro · no shared 5-hour cap"),
+                  .init("通常 2 倍", "Usually 2×", "个人 Fast 积分费率", "Personal Fast credit rate")
+              ],
               icon: "notes", Codex.plans),
         .init("可领取福利", "Offers and gifts", "API 赠金、学生积分、邀请", "API grants, students, referrals",
+              highlights: [
+                  .init("$100–500", "$100–500", "Pro 完整账期 API 赠金", "Pro API grant per full cycle"),
+                  .init("2,500 积分", "2,500 credits", "美加学生验证后限领一次", "Verified US/CA students · once"),
+                  .init("6 个月", "6 months", "开源维护者可申请 Pro", "Pro for approved maintainers")
+              ],
               icon: "gift", Codex.offers),
         .init("教育与机构", "Education and grants", "教师、科研、初创公司", "Teachers, research, startups",
+              highlights: [
+                  .init("免费", "Free", "认证美国中小学教师工作区", "Verified US K–12 educators"),
+                  .init("3 席", "3 seats", "获批科研团队的 Plus 席位", "Plus for approved researchers"),
+                  .init("最高 $1,000", "Up to $1,000", "研究项目可申请 API 赠金", "Research API grant by approval")
+              ],
               icon: "school", Codex.institutions),
         .init("ChatGPT 工具", "ChatGPT tools", "出图、语音、文件与托管", "Images, voice, files, Sites",
+              highlights: [
+                  .init("约 3–5 倍", "~3–5×", "Codex 出图相对纯文字消耗", "Codex images vs similar text"),
+                  .init("3 小时", "3 hours", "Go 语音每滚动 24 小时", "Go voice per rolling 24 hours"),
+                  .init("20 GB", "20 GB", "Plus 网页文件库容量", "Plus web library storage")
+              ],
               icon: "layers", Codex.tools),
         .init("开发者平台", "OpenAI API", "API 用量、预付费、限额", "Usage, prepayment, limits",
+              highlights: [
+                  .init("优先抵扣", "Applied first", "合格 API 消费先用赠金", "Grants for eligible API use"),
+                  .init("通常 1 年", "Usually 1 yr", "已购 API 额度有效期", "Prepaid API credit validity"),
+                  .init("每月 $500", "$500/month", "Build 月度支出上限", "Build spending limit")
+              ],
               icon: "terminal", Codex.api)
     ]
 
@@ -87,7 +117,12 @@ extension UsageGuide {
                   "付费满 7 天后，在账单页领取。Pro 100、200、500 每完整账期分别赠 100、200、500 美元。用同一邮箱以所有者身份绑定一个 API 组织，首期按剩余时间折算。符合条件时续费自动发放，当期到期，不结转。",
                   "After seven paid days, claim in Billing. Pro 100, 200 and 500 include $100, $200 and $500 per full cycle. Link one API organization you own under the same email. The first grant is prorated. Eligible renewals reissue it automatically. Unused funds expire each cycle.",
                   "领取入口", "Claim in Billing", "https://chatgpt.com/settings/billing",
-                  "https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions"),
+                  "https://help.openai.com/en/articles/20001626-api-credits-benefit-for-eligible-chatgpt-subscriptions",
+                  chart: .init("每完整账期的 API 赠金（美元）", "API grant per full billing cycle (USD)", [
+                      .init("Pro 100", "Pro 100", 100),
+                      .init("Pro 200", "Pro 200", 200),
+                      .init("Pro 500", "Pro 500", 500)
+                  ])),
             .init(.web, "Business 团队 API 赠金", "Business API credit pool",
                   "付费满 7 天后，由工作区和 API 组织的共同所有者绑定。月付 Standard 每席 20 美元、Premium 每席 100 美元，合计最多 500 美元/月。预付年约一次发放，最多 6,000 美元/年。首期折算，到期清零。试用和旧 Codex 席位不计。",
                   "After seven paid days, an owner of both organizations can link them. Monthly Standard seats contribute $20 and Premium $100, capped at $500 per month. Annual prepayment grants up to $6,000 upfront. The first grant is prorated and expires at cycle end. Trials and legacy Codex seats do not qualify.",
@@ -150,7 +185,11 @@ extension UsageGuide {
             .init(.web, "非营利组织折扣", "Nonprofit pricing",
                   "用组织邮箱按说明完成资格验证。Business Standard 年付折合每席每月 8 美元，月付 10 美元。已有订阅当期按比例折算，Premium 不适用。Enterprise 可联系销售申请最高 75% 折扣。",
                   "Verify eligibility using the organization’s email. Standard seats cost $8 per month on annual billing or $10 month to month. Approved existing plans get a prorated discount. Premium is excluded. Enterprise discounts can reach 75% through sales.",
-                  "认证入口", "Verify eligibility", "https://help.openai.com/en/articles/9359041-openai-for-nonprofits"),
+                  "认证入口", "Verify eligibility", "https://help.openai.com/en/articles/9359041-openai-for-nonprofits",
+                  chart: .init("非营利组织 Business Standard 每席月费（美元）", "Nonprofit Business Standard per seat per month (USD)", [
+                      .init("年付折算", "Annual billing", 8),
+                      .init("按月付费", "Monthly billing", 10)
+                  ])),
             .init(.web, "初创公司合作权益", "Startup partner offers",
                   "获得指定合作投资机构支持的初创团队，可向投资方核对积分、技术支持与市场支持。没有统一公布的积分数或失效时间，以合作方活动和获批条件为准。",
                   "Startups backed by participating investors can check with their VC for credits, technical and go-to-market support. The program lists no universal grant or expiry. Check the partner offer and approval terms.",
@@ -185,7 +224,12 @@ extension UsageGuide {
             .init(.plan, "上传次数与项目文件", "Uploads and project files",
                   "Free 每天 3 个文件，常规上限每 3 小时 80 个，高峰可能降低。单文件最多 512 MB，文本和文档另限 200 万 Token。每个项目 Free 最多 5 个，Go 和 Plus 25 个，Pro、Business、Enterprise 和 Edu 40 个。",
                   "Free allows three uploads a day. The general cap is 80 per three hours and may drop at peak times. Files are capped at 512 MB, text and documents also at 2M tokens. Per project, Free allows five files, Go and Plus 25, Pro, Business, Enterprise and Edu 40.",
-                  "文件限制", "File limits", "https://help.openai.com/en/articles/8555545-uploading-files-audio-and-videos-to-chatgpt"),
+                  "文件限制", "File limits", "https://help.openai.com/en/articles/8555545-uploading-files-audio-and-videos-to-chatgpt",
+                  chart: .init("个人套餐每个项目的文件上限（个）", "Personal plans · maximum files per project", [
+                      .init("Free", "Free", 5),
+                      .init("Go / Plus", "Go / Plus", 25),
+                      .init("Pro", "Pro", 40)
+                  ])),
             .init(.web, "Sites 网站托管", "Sites hosting",
                   "官方计划免费托管至 2027 年 1 月 31 日，2 月 1 日起超额计费。每月所有站点共用托管额度，Plus 125 积分、Pro 375 积分、Business 每席 125 积分。流量、数据库、文件和域名分别计量。Enterprise 按合同。",
                   "Hosting is scheduled to be free through Jan 31, 2027, with overage billing from Feb 1. All sites share 125 hosting credits per month on Plus, 375 on Pro or 125 per Business seat. Traffic, databases, files and domains are metered separately. Enterprise terms vary.",

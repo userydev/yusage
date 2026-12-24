@@ -136,7 +136,6 @@ private struct AgentMethodPanel: View {
     let fixedNow: Date?
     @State private var query = ""
     @State private var category: GuideCategory?
-    @State private var expanded: Set<String> = []
     @State private var dialog: Dialog?
 
     private enum Dialog: Identifiable {
@@ -165,14 +164,15 @@ private struct AgentMethodPanel: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                            managementHeader(now).id("management")
-                            if let overview = results.overview {
-                                GuideQuotaCard(section: overview, agent: agent, store: store, now: now, width: width) {
-                                    dialog = .topic($0)
+                            Color.clear.frame(height: 0).id("management")
+                            if category == nil && !results.searching {
+                                managementHeader(now)
+                                if let overview = results.overview {
+                                    GuideQuotaCard(section: overview, agent: agent, store: store, now: now, width: width) {
+                                        dialog = .topic($0)
+                                    }
+                                    .padding(.bottom, 10)
                                 }
-                                .padding(.bottom, 10)
-                            } else if agent.monitorsQuota {
-                                compactQuota(now)
                             }
                             Section {
                                 if category == nil && !results.searching {
@@ -180,11 +180,12 @@ private struct AgentMethodPanel: View {
                                         category = $0
                                     }
                                 } else {
-                                    directory(results, now: now)
+                                    UsageGuideArticle(results: results, category: category, agent: agent, store: store,
+                                                      now: now, width: width)
                                 }
                             } header: {
-                                UsageGuideControls(locale: locale, results: results, category: $category,
-                                                   query: $query, expanded: $expanded)
+                                UsageGuideControls(locale: locale, agentName: agent.managementName, results: results,
+                                                   category: $category, query: $query)
                                     .background(paper)
                             }
                         }
@@ -219,50 +220,7 @@ private struct AgentMethodPanel: View {
     }
 
     private func resetScroll(_ proxy: ScrollViewProxy) {
-        expanded.removeAll()
         proxy.scrollTo("management", anchor: .top)
-    }
-
-    @ViewBuilder private func directory(_ results: UsageGuideResults, now: Date) -> some View {
-        if results.sections.isEmpty {
-            ContentUnavailableView {
-                Label(locale.text("没有匹配的项目"), systemImage: "magnifyingglass")
-            } actions: {
-                Button(locale.text("清除搜索")) { query = "" }
-            }
-            .padding(.vertical, 28)
-        } else {
-            ForEach(results.sections) { section in
-                UsageGuideGroup(section: section, agent: agent, store: store, now: now, ink: ink,
-                                expanded: $expanded, showHeading: results.searching || results.sections.count > 1)
-            }
-        }
-    }
-
-    private func compactQuota(_ now: Date) -> some View {
-        let quota = UsageGuideReading.make(.windows, for: agent, store: store, now: now)
-        return Button {
-            query = ""
-            category = nil
-        } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "chart.bar.fill").foregroundStyle(ink)
-                if let quota {
-                    ForEach(Array(quota.windows.prefix(2).enumerated()), id: \.offset) { _, item in
-                        Text(item.label + "  " + item.amount).fontWeight(.medium).monospacedDigit()
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                } else {
-                    Text(locale.text("暂无额度读数"))
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down").font(.caption)
-            }
-            .font(.callout).foregroundStyle(quota?.stale == false ? Color.primary : Color.secondary)
-            .padding(.horizontal, 16).padding(.vertical, 11).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).modifier(GuideSurface())
-        .help(locale.text("返回权益目录"))
     }
 
     private func managementHeader(_ now: Date) -> some View {

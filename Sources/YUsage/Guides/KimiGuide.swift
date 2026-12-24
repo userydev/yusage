@@ -21,16 +21,46 @@ extension UsageGuide {
 
     static let kimiCategories: [GuideCategory] = [
         .init("共享积分", "Shared credits", "会员用量、研究、PPT、3D", "Usage, research, slides, 3D",
+              highlights: [
+                  .init("每月重发", "Monthly", "会员积分不结转", "Credits expire at refill"),
+                  .init("约 1%–2%", "≈1–2%", "中国区 Plus 每份简单 PPT", "China Plus per simple deck"),
+                  .init("约 5%–10%", "≈5–10%", "中国区 Plus 每次深度研究", "China Plus per Deep Research")
+              ],
               icon: "coins", Kimi.usage),
         .init("赠送与加量包", "Rewards and top-ups", "邀请、赠送次数、消费上限", "Referrals, bonuses, caps",
+              highlights: [
+                  .init("各抽 1 次", "1 draw each", "邀请双方完成活动条件后", "Qualifying referral pairs"),
+                  .init("¥25 起", "From ¥25", "中国区加量包单笔充值", "China pack top-ups"),
+                  .init("默认不限", "No preset cap", "加量包每月消费上限", "Extra Usage monthly spend")
+              ],
               icon: "gift", Kimi.offers),
         .init("中国区套餐", "Plans in China", "个人订阅、各档额度、旧版", "Personal and legacy plans",
+              highlights: [
+                  .init("Plus 起", "From Plus", "新套餐含 Kimi Code", "Kimi Code on current plans"),
+                  .init("2× / 4×", "2× / 4×", "Plus / Pro 智能体额度", "Plus / Pro Agent credits"),
+                  .init("14× / 28×", "14× / 28×", "Max / Ultra 智能体额度", "Max / Ultra Agent credits")
+              ],
               icon: "notes", Kimi.china),
         .init("海外套餐", "Global plans", "并行任务、积分、额外用量", "Tasks, credits, overages",
+              highlights: [
+                  .init("2 个并行", "2 at a time", "Plus、Pro 智能体任务", "Plus and Pro Agent tasks"),
+                  .init("5× / 10×", "5× / 10×", "Max / Ultra 智能体积分", "Max / Ultra Agent credits"),
+                  .init("$10 起", "From $10", "海外加量包单笔充值", "Extra Usage top-ups")
+              ],
               icon: "stack", Kimi.globalPlans),
         .init("云端与企业", "Cloud and teams", "项目、云主机、企业席位", "Projects, hosting, seats",
+              highlights: [
+                  .init("最多 50 份", "Up to 50", "每个项目的参考文件", "Reference files per project"),
+                  .init("约 0.6%/天", "≈0.6% / day", "Claw 待机消耗的会员额度", "Claw idle cost in plan credits"),
+                  .init("2 席起", "2 seats min.", "Business 年付订阅", "Annual Business plan")
+              ],
               icon: "cloud", Kimi.teams),
         .init("Kimi API", "Kimi API", "首充券、预算、调用限额", "Vouchers, budgets, limits",
+              highlights: [
+                  .init("¥15 券", "¥15 voucher", "中国区认证后首充可领", "Verified China first top-up"),
+                  .init("每日预算", "Daily budget", "海外项目可单独设置", "Per global API project"),
+                  .init("独立限速", "Separate caps", "普通搜索与专业搜索", "Standard vs Pro search")
+              ],
               icon: "terminal", Kimi.api)
     ]
 
@@ -66,7 +96,14 @@ extension UsageGuide {
             .init(.plan, "Free 与 Go · 文档和研究", "Free and Go · documents and research",
                   "Free 可建 2 个项目，共 500 MB。Go 含 Office 文件处理、深度研究和网站部署，支持 1 个 Agent 任务，定时和小组件任务各 6 个，20 个项目、20 GB。两档均不含 Kimi Code。",
                   "Free allows 2 projects and 500 MB. Go includes Office file processing, Deep Research and website deployment, with one active Agent task, 6 scheduled and 6 widget tasks, 20 projects and 20 GB. Neither tier includes Kimi Code.",
-                  "对比套餐", "Compare plans", KimiPage.pricing, KimiPage.plans, "https://www.kimi.com/en/help/features/project"),
+                  "对比套餐", "Compare plans", KimiPage.pricing, KimiPage.plans, "https://www.kimi.com/en/help/features/project",
+                  chart: .init("中国区付费套餐并行 Agent 任务上限（个）", "China paid plans · concurrent Agent task limit (count)", [
+                      .init("Go", "Go", 1),
+                      .init("Plus", "Plus", 2),
+                      .init("Pro", "Pro", 2),
+                      .init("Max", "Max", 4),
+                      .init("Ultra", "Ultra", 4)
+                  ])),
             .init(.plan, "Plus · 2 倍 Agent 额度", "Plus · 2× Agent credits",
                   "在 Go 基础上增加 Kimi Code、K3.1 Pro、K3 和 Agent 集群。支持 2 个 Agent 任务并行，定时和小组件任务各 10 个，20 个项目、20 GB。任务上限指可用名额，月内执行次数取决于积分消耗。",
                   "Adds Kimi Code, K3.1 Pro, K3 and Agent Swarm to Go. Supports 2 parallel Agent tasks, 10 scheduled and 10 widget tasks, 20 projects and 20 GB. These are slots. Monthly runs depend on credit use.",
@@ -89,7 +126,13 @@ extension UsageGuide {
             .init(.plan, "海外 Plus 与 Pro · 2 个并行任务", "Global Plus and Pro · 2 parallel tasks",
                   "两档均含 Code、集群、Office 文件处理、研究与网站部署，可建 20 个项目、共 20 GB。Plus 有定时和小组件任务各 10 个。Pro 有 2 倍 Agent 积分、两类任务各 15 个，增加目标模式、专属 Claw、长上下文与高速编程模型。",
                   "Both include Code, Swarm, Office files, research, website deployment, 20 projects and 20 GB. Plus has 10 scheduled and 10 widget slots. Pro offers 2× Agent credits and 15 slots each, adding Goal Mode, dedicated Claw, longer context and high-speed coding models.",
-                  "海外套餐", "Global plans", KimiPage.globalPricing, KimiPage.globalPlans, KimiPage.globalCode),
+                  "海外套餐", "Global plans", KimiPage.globalPricing, KimiPage.globalPlans, KimiPage.globalCode,
+                  chart: .init("海外套餐定时任务名额（个）", "Global plans · scheduled task slots (count)", [
+                      .init("Plus", "Plus", 10),
+                      .init("Pro", "Pro", 15),
+                      .init("Max", "Max", 20),
+                      .init("Ultra", "Ultra", 25)
+                  ])),
             .init(.plan, "海外 Max 与 Ultra · 5 倍和 10 倍", "Global Max and Ultra · 5× and 10×",
                   "两档均含 Pro 功能，支持 4 个并行 Agent 任务、100 个项目和 50 GB。Max 有 5 倍 Agent 积分，定时和小组件任务各 20 个。Ultra 有 10 倍，两类任务各 25 个。倍数以海外套餐表为准。",
                   "Both include Pro features with 4 parallel Agent tasks, 100 projects and 50 GB. Max offers 5× Agent credits and 20 slots each for scheduled and widget tasks. Ultra offers 10× and 25 slots each on the international plan table.",

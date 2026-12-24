@@ -15,7 +15,8 @@ final class GuideCategoryTests: XCTestCase {
                 XCTAssertGreaterThan(card.count, 0, card.id)
                 XCTAssertTrue(card.sections.allSatisfy { !$0.topics.isEmpty }, card.id)
                 XCTAssertFalse(card.icon.isEmpty, card.id)
-                for text in [card.title, card.subtitle] {
+                XCTAssertEqual(card.highlights.count, 3, card.id)
+                for text in [card.title, card.subtitle] + card.highlights.flatMap({ [$0.value, $0.scope] }) {
                     XCTAssertFalse(text(.simplifiedChinese).isEmpty, card.id)
                     XCTAssertFalse(text(.english).isEmpty, card.id)
                     XCTAssertNil(text(.english).range(of: "[一-鿿]", options: .regularExpression), card.id)
@@ -23,6 +24,29 @@ final class GuideCategoryTests: XCTestCase {
             }
         }
         XCTAssertTrue(GuideCategory.categories(for: .deepseek).isEmpty)
+    }
+
+    func testComparisonsHaveBilingualLabelsAndOneValidScale() {
+        for agent in Agent.displayedAgents {
+            let cards = GuideCategory.categories(for: agent)
+            for card in cards {
+                let charts = card.sections.flatMap(\.topics).compactMap(\.chart)
+                XCTAssertLessThanOrEqual(charts.count, 1, card.id)
+                for chart in charts {
+                    XCTAssertTrue((2...5).contains(chart.samples.count))
+                    XCTAssertTrue(chart.samples.allSatisfy { $0.value.isFinite && $0.value >= 0 })
+                    XCTAssertTrue(chart.samples.contains { $0.value > 0 })
+                    for locale: AppLocale in [.simplifiedChinese, .english] {
+                        let labels = chart.samples.map { $0.label(locale) }
+                        XCTAssertEqual(Set(labels).count, labels.count)
+                        XCTAssertFalse(labels.contains(""))
+                        XCTAssertFalse(chart.caption(locale).isEmpty)
+                        let hits = UsageGuide.sections(for: agent, matching: chart.caption(locale))
+                        XCTAssertTrue(hits.flatMap(\.topics).contains { $0.chart?.caption.zh == chart.caption.zh })
+                    }
+                }
+            }
+        }
     }
 
     @MainActor

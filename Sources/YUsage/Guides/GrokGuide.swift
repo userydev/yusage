@@ -24,16 +24,46 @@ extension UsageGuide {
 
     static let grokCategories: [GuideCategory] = [
         .init("Grok 统一订阅", "Grok plans", "X 会员、周额度、团队席位", "X perks, weekly limits, teams",
+              highlights: [
+                  .init("每周重置", "Weekly reset", "付费席位的共享额度", "Shared quota per paid seat"),
+                  .init("Premium 起", "From Premium", "含视频、Bot 和云端 Agent", "Video, Bot and Cloud Agents"),
+                  .init("另行收费", "Billed extra", "第三方模型用量", "Third-party model usage")
+              ],
               icon: "stars", Grok.plans),
         .init("Cursor 旧订阅", "Cursor plans", "月度余量、请求明细、账单", "Legacy usage and billing",
+              highlights: [
+                  .init("2 类月额度", "2 pools", "Pro 起自有与第三方模型", "Monthly model pools from Pro"),
+                  .init("不限次", "Unlimited", "Pro 起的 Tab 补全", "Tab completion from Pro"),
+                  .init("5 倍", "5×", "团队 Premium 对比标准席", "Teams Premium vs Standard")
+              ],
               icon: "notes", Grok.usage, Grok.cursorPlans),
         .init("Grok 消费与赠金", "Grok credits", "预付费、邀请奖励、试用", "Top-ups, referrals, trials",
+              highlights: [
+                  .init("365 天", "365 days", "每笔充值有效期", "Validity of each top-up"),
+                  .init("2 周", "2 weeks", "受邀好友的 Bot 试用期", "Bot trial for invited friends"),
+                  .init("6 个月", "6 months", "邀请奖励重置卡有效期", "Referral reset validity")
+              ],
               icon: "gift", Grok.offers),
         .init("Cursor 云端工具", "Cursor cloud tools", "自动化、Bugbot、代码托管", "Automations, Bugbot, Origin",
+              highlights: [
+                  .init("共享额度", "Shared pool", "云端、编辑器与 CLI", "Cloud Agents, editor and CLI"),
+                  .init("按云端计费", "Cloud rates", "Bugbot 自动修复", "Bugbot Autofix"),
+                  .init("按模型计费", "API rates", "每次自动化任务", "Per automation run")
+              ],
               icon: "cloud", Grok.tools),
         .init("Grok 旧版权益", "Legacy Grok", "SuperGrok、Bot 账号关联", "SuperGrok, Bot linking",
+              highlights: [
+                  .init("$5 起", "From $5", "SuperGrok 网页充值", "SuperGrok web top-ups"),
+                  .init("通常 1 年", "Usually 1 yr", "额外积分有效期", "Extra credit validity"),
+                  .init("按较高档", "Higher tier", "关联后 Bot 周额度", "Linked Bot weekly allowance")
+              ],
               icon: "coupon", Grok.legacy),
         .init("Grok API", "Grok API", "团队账单、充值、速率等级", "Billing, top-ups, rate limits",
+              highlights: [
+                  .init("$5 起", "From $5", "每笔自动充值", "Per auto top-up"),
+                  .init("最多 5 次", "Up to 5", "每 24 小时自动充值", "Auto top-ups per 24 hours"),
+                  .init("$0", "$0", "默认后付费月上限", "Default monthly invoice cap")
+              ],
               icon: "terminal", Grok.api)
     ]
 
@@ -61,7 +91,13 @@ extension UsageGuide {
             .init(.plan, "Premium、Super、Ultra · 4、15、50 倍", "Premium, Super, Ultra · 4×, 15×, 50×",
                   "周额度分别是 Plus 的 4、15、50 倍。Premium 起含视频、Grok Bot、Auto、云端 Agent、自动化、Bugbot 和代码托管。Super 增加高峰优先与新功能抢先体验，Ultra 可最早体验新品。第三方模型另收费。",
                   "Weekly usage is 4×, 15× or 50× Plus respectively. Premium adds video, Grok Bot, Auto, Cloud Agents, Automations, Bugbot and code hosting. Super adds priority at peak times and early feature access. Ultra gets the earliest releases. Third-party models cost extra.",
-                  "套餐明细", "Plan details", GrokPage.pricing, GrokPage.plans),
+                  "套餐明细", "Plan details", GrokPage.pricing, GrokPage.plans,
+                  chart: .init("每周额度（相对 Plus 的倍数）", "Weekly quota (× Plus)", [
+                      .init("Plus", "Plus", 1),
+                      .init("Premium", "Premium", 4),
+                      .init("Super", "Super", 15),
+                      .init("Ultra", "Ultra", 50)
+                  ])),
             .init(.web, "聊天、视频、Bot 与编程共享周额度", "Weekly pool for chat, video, Bot and Build",
                   "同一付费席位上的 Grok 应用、Bot、编辑器、终端和云端 Agent 共用周额度，按功能和模型消耗，长编程任务和视频通常更费额度。每周恢复，未用部分清零。用完后可扣预付余额，否则等下一次恢复。",
                   "Eligible Grok apps, Bot, editor, terminal and Cloud Agents draw on one weekly pool per paid seat. Video and long coding jobs usually cost more than chats. Unused usage expires at reset. Continued use needs prepaid credit or the next refill.",
@@ -142,7 +178,11 @@ extension UsageGuide {
             .init(.web, "Cloud Agents 与应用托管", "Cloud Agents and app hosting",
                   "在支持的套餐中连接代码仓库并配置云环境。云端 Agent 与编辑器、CLI 按所选模型共用额度，较大上下文可能增加费用。网页版附件每份文档或图片上限 4 MB，视频 15 MB。应用托管可在 Apps 中查发布状态和访问权限。",
                   "On eligible plans, connect a repository and configure a cloud environment. Cloud Agents draw on editor and CLI usage at model rates. Larger contexts can cost more. Web uploads allow 4 MB per document or image and 15 MB per video. Check hosted apps and access under Apps.",
-                  "云端设置", "Cloud settings", "https://cursor.com/dashboard/cloud-agents", "https://grok.com/help/ai-features/cloud-agents", "https://docs.grok.com/build/agents-window/cloud-agent/apps"),
+                  "云端设置", "Cloud settings", "https://cursor.com/dashboard/cloud-agents", "https://grok.com/help/ai-features/cloud-agents", "https://docs.grok.com/build/agents-window/cloud-agent/apps",
+                  chart: .init("网页版单个附件上限（MB）", "File size limit per web upload (MB)", [
+                      .init("文档或图片", "Doc or image", 4),
+                      .init("视频", "Video", 15)
+                  ])),
             .init(.web, "Automations 自动化任务扣费", "Automations and billing",
                   "定时或事件触发的自动化每次都会创建云端 Agent 任务，按所选模型的 API 价格计算。团队内可查看 Share → Run as，Me 计入个人，Service account 计入团队。只有管理员可选团队服务账号。",
                   "Each scheduled or event-triggered automation starts a Cloud Agent run at the selected model’s API rate. For teams, check Share → Run as. Me bills the individual and Service account bills the team. Only admins can select that service account.",
@@ -184,7 +224,13 @@ extension UsageGuide {
             .init(.web, "按模型查看 API 速率等级", "API rate tiers by model",
                   "文本和语音等级 0 至 4 自 2026 年起的累计付款门槛为 $0、$50、$250、$1,000、$5,000。文本按模型限制每秒请求和每分钟 Token，语音另看并发会话。图像与视频提额需另申请，突发流量也可能触发限速。",
                   "Text and voice tiers 0–4 unlock at $0, $50, $250, $1,000 and $5,000 in cumulative payments since Jan 1, 2026. Check requests per second and tokens per minute by model, or concurrent sessions for voice. Image and video increases need separate approval. Bursts may also be throttled.",
-                  "模型限额", "Model limits", "https://console.x.ai/team/default/models", "https://docs.grok.com/developers/rate-limits")
+                  "模型限额", "Model limits", "https://console.x.ai/team/default/models", "https://docs.grok.com/developers/rate-limits",
+                  chart: .init("文本与语音升档门槛（2026 年起累计付款，美元）", "Text and voice upgrades (USD paid since 2026)", [
+                      .init("等级 1", "Tier 1", 50),
+                      .init("等级 2", "Tier 2", 250),
+                      .init("等级 3", "Tier 3", 1000),
+                      .init("等级 4", "Tier 4", 5000)
+                  ]))
         ])
     }
 }

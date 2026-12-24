@@ -19,6 +19,31 @@ struct GuideText: Sendable {
     }
 }
 
+/// A comparison shares its unit, scope and official sources with the paragraph it illustrates.
+struct GuideComparison: Sendable {
+    struct Sample: Sendable {
+        let label: GuideText
+        let value: Double
+
+        init(_ label: String, _ englishLabel: String, _ value: Double) {
+            self.label = GuideText(label, englishLabel)
+            self.value = value
+        }
+    }
+
+    let caption: GuideText
+    let samples: [Sample]
+
+    init(_ caption: String, _ englishCaption: String, _ samples: [Sample]) {
+        self.caption = GuideText(caption, englishCaption)
+        self.samples = samples
+    }
+
+    func contains(_ query: String) -> Bool {
+        caption.contains(query) || samples.contains { $0.label.contains(query) }
+    }
+}
+
 struct UsageTopic: Identifiable, Sendable {
     enum Source: Equatable, Sendable {
         case windows, inventory, codexCredits, claudeExtra, grokSpend, balance, google(GoogleUnit)
@@ -31,11 +56,12 @@ struct UsageTopic: Identifiable, Sendable {
     let title, detail, action: GuideText
     let url: URL
     let references: [URL]
+    let chart: GuideComparison?
     var id: String { title.zh }
 
     init(_ source: Source, _ title: String, _ englishTitle: String,
          _ detail: String, _ englishDetail: String, _ action: String, _ englishAction: String,
-         _ url: String, _ references: String...) {
+         _ url: String, _ references: String..., chart: GuideComparison? = nil) {
         self.source = source
         self.title = GuideText(title, englishTitle)
         self.detail = GuideText(detail, englishDetail)
@@ -43,6 +69,7 @@ struct UsageTopic: Identifiable, Sendable {
         // Static, reviewed constants only. No account identifiers or dynamic redirects.
         self.url = URL(string: url)!
         self.references = references.map { URL(string: $0)! }
+        self.chart = chart
     }
 }
 
@@ -60,7 +87,10 @@ struct GuideSection: Identifiable, Sendable {
 
     func matching(_ query: String, including topicIDs: Set<String> = []) -> Self? {
         guard !query.isEmpty, !title.contains(query) else { return self }
-        return keeping { topicIDs.contains($0.id) || $0.title.contains(query) || $0.detail.contains(query) || $0.action.contains(query) }
+        return keeping {
+            topicIDs.contains($0.id) || $0.title.contains(query) || $0.detail.contains(query)
+                || $0.action.contains(query) || $0.chart?.contains(query) == true
+        }
     }
 
     func keeping(_ include: (UsageTopic) -> Bool) -> Self? {

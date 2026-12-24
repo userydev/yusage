@@ -3,12 +3,32 @@ extension UsageGuide {
 
     static let copilotCategories: [GuideCategory] = [
         .init("积分与账单", "Credits and billing", "模型明细、超额、消费提醒", "Models, overages, alerts",
+              highlights: [
+                  .init("按模型", "By model", "个人 AI 用量与费用明细", "Personal AI usage and cost"),
+                  .init("100 积分", "100 credits", "每 1 美元额外用量", "Per $1 of additional usage"),
+                  .init("可设预算", "Set a budget", "额外消费与停用条件", "Overages and stop conditions")
+              ],
               icon: "coins", Copilot.usage),
         .init("个人套餐与福利", "Plans and perks", "个人订阅、学生、开源维护者", "Plans, students, maintainers",
+              highlights: [
+                  .init("2,000 次", "2,000", "Free 每月代码补全", "Free completions per month"),
+                  .init("不限次", "Unlimited", "Student 代码补全", "Student code completions"),
+                  .init("免费 Pro", "Free Pro", "符合条件的教师与开源维护者", "Eligible teachers, maintainers")
+              ],
               icon: "gift", Copilot.plans),
         .init("工具与自动化", "Tools and tasks", "聊天、CLI、GitHub Actions", "Chat, CLI, GitHub Actions",
+              highlights: [
+                  .init("共用积分", "Shared pool", "IDE、网页与 CLI", "IDE, web and CLI"),
+                  .init("省 10%", "10% off", "付费 Chat 自动选模型费用", "Paid Chat · Auto model fees"),
+                  .init("Actions", "Actions", "云任务可能另耗算力", "Cloud tasks may use compute")
+              ],
               icon: "terminal", Copilot.tools),
         .init("组织与企业", "Organizations", "企业席位、成员预算、超额", "Seats, budgets, overages",
+              highlights: [
+                  .init("1,900 积分", "1,900 credits", "Business 每席月共享额", "Business pool · per seat/month"),
+                  .init("3,900 积分", "3,900 credits", "企业版每席月共享额", "Enterprise pool per seat/month"),
+                  .init("无内含积分", "No credits", "Copilot access", "Copilot access · metered")
+              ],
               icon: "folder", Copilot.teams)
     ]
 
@@ -44,7 +64,12 @@ extension UsageGuide {
             .init(.plan, "Pro、Pro+ 与 Max", "Pro, Pro+ and Max",
                   "每月基础＋弹性积分分别为 Pro 1,000＋500、Pro+ 3,900＋3,100、Max 10,000＋10,000。基础用完自动用弹性，弹性数量可能调整。付费档补全与下一处编辑建议不限次，不扣积分。Pro+ 增加高级模型，Max 享优先访问。",
                   "Monthly base + flex credits are 1,000 + 500 on Pro, 3,900 + 3,100 on Pro+ and 10,000 + 10,000 on Max. Variable flex follows base automatically. Paid plans include unlimited completions and next edit suggestions outside credits. Pro+ adds premium models and Max gets priority.",
-                  "每月积分表", "Monthly allowances", copilotPersonal, copilotPlans),
+                  "每月积分表", "Monthly allowances", copilotPersonal, copilotPlans,
+                  chart: .init("个人付费套餐每月基础积分（不含弹性积分）", "Monthly base credits on paid personal plans (excludes flex)", [
+                      .init("Pro", "Pro", 1000),
+                      .init("Pro+", "Pro+", 3900),
+                      .init("Max", "Max", 10000)
+                  ])),
             .init(.plan, "结转、升级与取消", "Resets and plan changes",
                   "个人和组织的套餐积分均在每月 1 日 UTC 00:00 补满，不结转，日期独立于续费日。个人升档按差价计费，当月已用量计入新额度。取消在当前账期结束时生效。",
                   "Included personal and pooled credits reset at 00:00 UTC on the first of each month, independently of renewal. Unused credits expire. Upgrading costs the difference and retains this month’s usage. Cancellation takes effect at cycle end.",
@@ -81,7 +106,12 @@ extension UsageGuide {
                   "云端自动化和代码审查还可能占用仓库所有者的 Actions 算力。私有仓库共享的每账期算力按 GitHub 套餐计算，Free 12、Pro / Team 18、Enterprise Cloud 300 美元，超出另计。公开仓库的标准托管运行器免费。",
                   "Cloud automations and reviews may also use the repository owner’s Actions compute. Private repos draw on the GitHub plan’s shared cycle allowance in USD, Free 12, Pro / Team 18, Enterprise Cloud 300. Overage costs extra. Standard hosted runners are free in public repos.",
                   "查看账单", "View billing", githubBilling, "https://docs.github.com/en/billing/concepts/product-billing/github-actions",
-                  "https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-automations")
+                  "https://docs.github.com/en/copilot/concepts/agent-capabilities/agent-powered-workflows-and-operations/about-automations",
+                  chart: .init("私有仓库每账期共享的 Actions 算力额度（美元）", "Shared Actions compute per cycle for private repos (USD)", [
+                      .init("Free", "Free", 12),
+                      .init("Pro / Team", "Pro / Team", 18),
+                      .init("Enterprise Cloud", "Enterprise Cloud", 300)
+                  ]))
         ])
 
         static let teams = GuideSection("组织与企业席位", "Organization and enterprise seats", symbol: "person.2", [

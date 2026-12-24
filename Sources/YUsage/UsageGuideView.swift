@@ -3,16 +3,13 @@ import YUsageCore
 
 struct UsageGuideControls: View {
     let locale: AppLocale
+    let agentName: String
     let results: UsageGuideResults
     @Binding var category: GuideCategory?
     @Binding var query: String
-    @Binding var expanded: Set<String>
 
     private var topics: [UsageTopic] { results.sections.flatMap(\.topics) }
     private var browsing: Bool { results.searching || category != nil }
-    private var title: String {
-        results.searching ? locale.text("搜索结果") : category?.title(locale) ?? locale.text("权益目录")
-    }
 
     var body: some View {
         HStack(spacing: 9) {
@@ -22,18 +19,24 @@ struct UsageGuideControls: View {
                     if !results.searching { category = nil }
                     query = ""
                 } label: {
-                    Image(systemName: "chevron.left").fontWeight(.semibold)
-                        .frame(width: 24, height: 28).contentShape(Rectangle())
+                    HStack(spacing: 7) {
+                        Image(systemName: "chevron.left").font(.callout.weight(.semibold))
+                        Text(results.searching ? back : agentName)
+                    }
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(minHeight: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help(back).accessibilityLabel(back)
+            } else {
+                Text(locale.text("权益目录")).font(.system(size: 17, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
             }
-            Text(verbatim: title).font(.system(size: 17, weight: .semibold))
-                .accessibilityAddTraits(.isHeader).fixedSize(horizontal: false, vertical: true)
-            Text(locale.guideCount(topics.count))
-                .font(.callout).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            if results.searching || !browsing {
+                Text(locale.guideCount(topics.count))
+                    .font(.callout).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+            }
             Spacer(minLength: 0)
             search.frame(minWidth: 138, maxWidth: 188)
-            if browsing { expandButton }
         }
         .padding(.vertical, 14)
     }
@@ -52,86 +55,6 @@ struct UsageGuideControls: View {
         }
         .font(.system(size: 12)).padding(.horizontal, 10).frame(height: 31)
         .background(.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
-    }
-
-    private var expandButton: some View {
-        let allExpanded = !topics.isEmpty && topics.allSatisfy { expanded.contains($0.id) }
-        let title = locale.text(allExpanded ? "收起全部" : "展开全部")
-        return Button {
-            if allExpanded { expanded.subtract(topics.map(\.id)) }
-            else { expanded.formUnion(topics.map(\.id)) }
-        } label: {
-            Image(systemName: allExpanded ? "arrow.down.and.line.horizontal.and.arrow.up" : "arrow.up.and.line.horizontal.and.arrow.down")
-                .frame(width: 22, height: 26).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).disabled(topics.isEmpty)
-        .help(title).accessibilityLabel(title)
-    }
-}
-
-struct UsageGuideGroup: View {
-    let section: GuideSection
-    let agent: Agent
-    @ObservedObject var store: UsageStore
-    let now: Date
-    let ink: Color
-    @Binding var expanded: Set<String>
-    var showHeading = true
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if showHeading {
-                Label(section.title(store.locale), systemImage: section.symbol)
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader).padding(.leading, 4).padding(.bottom, 9)
-            }
-            VStack(spacing: 0) {
-                ForEach(section.topics) { topic in
-                    if topic.id != section.topics.first?.id { Divider().opacity(0.6) }
-                    row(topic)
-                }
-            }
-            .padding(.horizontal, 16)
-            .modifier(GuideSurface())
-        }
-        .padding(.bottom, 18)
-    }
-
-    private func row(_ topic: UsageTopic) -> some View {
-        let locale = store.locale
-        let isOpen = expanded.contains(topic.id)
-        let reading = UsageGuideReading.make(topic.source, for: agent, store: store, now: now)
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Button {
-                    if isOpen { expanded.remove(topic.id) } else { expanded.insert(topic.id) }
-                } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 10, weight: .semibold)).frame(width: 12)
-                            .foregroundStyle(isOpen ? ink : Color.secondary)
-                        Text(verbatim: topic.title(locale))
-                            .fontWeight(isOpen ? .semibold : .medium)
-                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 15).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(locale.text(isOpen ? "已展开" : "已收起"))
-                GuideOfficialLink(topic: topic, locale: locale)
-                    .frame(maxWidth: locale == .english ? 152 : 124, alignment: .trailing)
-            }
-            if isOpen {
-                UsageTopicDetails(topic: topic, agent: agent, store: store, now: now)
-                    .padding(.leading, 21).padding(.bottom, 17)
-            } else if topic.source.isLocal {
-                Text(reading?.values.prefix(2).joined(separator: "   ·   ") ?? locale.text("暂无读数"))
-                    .foregroundStyle(.secondary).font(.callout).monospacedDigit()
-                    .padding(.leading, 21).padding(.bottom, 12)
-                    .help(reading?.origin(relativeTo: now, locale: locale) ?? locale.text("暂无读数"))
-            }
-        }
     }
 }
 
@@ -154,12 +77,13 @@ struct GuideOfficialLink: View {
     }
 }
 
-/// The reading sheet and search results use identical rules, sources and timestamps.
+/// Local readings keep their detailed breakdowns and timestamps in the sheet and search.
 struct UsageTopicDetails: View {
     let topic: UsageTopic
     let agent: Agent
     @ObservedObject var store: UsageStore
     let now: Date
+    var showsSources = true
     private var locale: AppLocale { store.locale }
 
     var body: some View {
@@ -180,11 +104,15 @@ struct UsageTopicDetails: View {
             Text(verbatim: topic.detail(locale))
                 .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 650, alignment: .leading).textSelection(.enabled)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { sources(reading) }.fixedSize()
-                VStack(alignment: .leading, spacing: 6) { sources(reading) }
+            if showsSources {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) { sources(reading) }.fixedSize()
+                    VStack(alignment: .leading, spacing: 6) { sources(reading) }
+                }
+                .font(.callout)
+            } else if reading == nil {
+                Text(locale.text("暂无读数")).font(.callout).foregroundStyle(.secondary)
             }
-            .font(.callout)
         }
     }
 

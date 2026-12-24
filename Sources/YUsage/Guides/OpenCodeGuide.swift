@@ -12,12 +12,32 @@ extension UsageGuide {
 
     static let opencodeCategories: [GuideCategory] = [
         .init("用量与模型", "Usage and models", "工作区、免费模型、Console", "Workspaces, free models, Zen",
+              highlights: [
+                  .init("My usage", "My usage", "查看个人支出与限额", "Personal spend and limits"),
+                  .init("每日限次", "Daily caps", "免费模型按型号核对", "Check each free model"),
+                  .init("按量扣费", "Metered", "付费模型扣工作区余额", "Paid models use shared funds")
+              ],
               icon: "stars", OpenCode.usage),
         .init("Go 订阅与赠礼", "Go plans and gifts", "周期额度、团队、赠礼领取", "Limits, teams, gift claims",
+              highlights: [
+                  .init("20%", "20%", "前 5 小时可用的月额度上限", "5-hour cap on monthly quota"),
+                  .init("50%", "50%", "每周可用的月额度上限", "Weekly cap on monthly quota"),
+                  .init("30 天内", "30 days", "收到 Go 赠礼后领取", "Go gift claim window")
+              ],
               icon: "gift", OpenCode.plans),
         .init("余额与费用", "Balance and costs", "自动充值、成员预算、搜索", "Top-ups, budgets, search",
+              highlights: [
+                  .init("4.6% + $0.31", "4.6% + $0.31", "每笔充值手续费", "Fee per top-up"),
+                  .init("$0.01", "$0.01", "每次成功联网搜索", "Per successful web search"),
+                  .init("5 次 / 秒", "5 searches/s", "工作区成员和密钥共享", "Shared by all members and keys")
+              ],
               icon: "coins", OpenCode.billing),
         .init("外部订阅与密钥", "External access", "自带密钥、ChatGPT、Ultra", "API keys, ChatGPT, Ultra",
+              highlights: [
+                  .init("供应商收费", "Vendor billed", "自带 API 密钥", "Your own API key"),
+                  .init("扣 Codex 额度", "Codex limits", "ChatGPT Plus 或 Pro 登录", "ChatGPT Plus or Pro sign-in"),
+                  .init("额外月额度", "Monthly pool", "Google AI Ultra 试点用户", "Google AI Ultra pilot users")
+              ],
               icon: "terminal", OpenCode.providers)
     ]
 
@@ -45,7 +65,12 @@ extension UsageGuide {
             .init(.plan, "Go 与 Go Plus", "Go and Go Plus",
                   "每月分别为 10 和 40 美元，覆盖订阅人和工作区 API 密钥。受邀成员另用免费模型或工作区余额。预付 3、6、12 个月分别优惠 5%、7.5%、10%，取消后可用至已付期限结束。",
                   "USD 10 and 40 per month cover the subscriber and workspace API keys. Invitees use free models or workspace funds. Prepaying 3, 6 or 12 months saves 5%, 7.5% or 10%. Cancellation preserves access until the paid term ends.",
-                  "对比方案", "Compare plans", OpenCodePage.go, OpenCodePage.goHelp),
+                  "对比方案", "Compare plans", OpenCodePage.go, OpenCodePage.goHelp,
+                  chart: .init("Go 与 Go Plus 预付优惠（%）", "Go and Go Plus prepayment savings (%)", [
+                      .init("3 个月", "3 months", 5),
+                      .init("6 个月", "6 months", 7.5),
+                      .init("12 个月", "12 months", 10)
+                  ])),
             .init(.plan, "模型之间怎样折算", "How models share the pool",
                   "付费模型共用 100% 月额度。以 GPT-6 Luna 为例，单用时 Go / Plus 月限额为 15 / 60 美元，用掉 1.50 / 6 美元都占 10%。不同模型的月限额不能相加。每 5 小时请求数是估算值，实时表按模型列出。",
                   "Paid models share one monthly pool. For example, GPT-6 Luna alone has Go / Plus limits of USD 15 / 60, so USD 1.50 / 6 uses 10%. Model limits cannot be added. Five-hour request counts in the model table are estimates.",

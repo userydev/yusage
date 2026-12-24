@@ -83,34 +83,79 @@ extension UsageGuide {
 
     private static let googleSubscriptions = GuideCategory(
         "订阅与福利", "Plans and perks", "Google One、家庭共享、赠礼", "Google One, family, gifts",
+        highlights: [
+            .init("2× / 4×", "2× / 4×", "Plus 与 Pro 相对免费版的算力", "Gemini compute vs Free · Plus / Pro"),
+            .init("最多 5 人", "Up to 5", "可添加的同一国家家庭成员", "Family members in your country"),
+            .init("12 个月", "12 months", "美国大学生可申请 Pro 试用", "US college Pro trial on request")
+        ],
         icon: "gift", googleOne, googleExtras)
     private static let googleCreative = GuideCategory(
         "创作与研究", "Media and research", "Flow、相册、NotebookLM", "Flow, Photos, NotebookLM",
+        highlights: [
+            .init("50 点/日", "50/day", "Flow 首次生成起发放", "Flow credits from first use"),
+            .init("1,000 点/月", "1,000/mo", "Pro 额外 Flow 点数", "Extra Flow credits on Pro"),
+            .init("500 本", "500 notebooks", "Pro/Ultra 每人笔记本上限", "NotebookLM per Pro/Ultra user")
+        ],
         icon: "layers", googleMedia, googleNotebook)
     private static let googleDeveloper = GuideCategory(
         "开发者福利", "Developer benefits", "Colab、Cloud 抵扣金、课程", "Colab, Cloud credits, courses",
+        highlights: [
+            .init("200 单元/月", "200 units/mo", "付费 Pro 主账号 Colab", "Colab for paid Pro managers"),
+            .init("1 年", "1 year", "每笔 Cloud 月赠抵扣金有效期", "Expiry of each Cloud grant"),
+            .init("35 点/月", "35 credits/mo", "Innovators 或 GEAR 学习点数", "Skills for Innovators or GEAR")
+        ],
         icon: "coupon", googleDevelopment)
 
     static let geminiCategories: [GuideCategory] = [
         googleSubscriptions,
         .init("Gemini 与点数", "Gemini and credits", "模型限额、工具、点数规则", "Models, tools, credit rules",
+              highlights: [
+                  .init("100 万", "1M tokens", "Pro/Ultra 上下文 Token 上限", "Pro / Ultra context limit"),
+                  .init("最多 10 个", "Up to 10", "每次提示可附的文件数", "Files per prompt"),
+                  .init("每天最多 5 次", "Up to 5/day", "启用自动充值后的扣款上限", "Auto-reload charges if enabled")
+              ],
               icon: "stars", geminiFeatures, aiCredits),
         googleCreative,
         googleDeveloper,
         .init("编程与 API", "Coding and API", "Antigravity、AI Studio", "Antigravity, AI Studio",
+              highlights: [
+                  .init("不限次", "Unlimited", "Antigravity 个人版 Tab 补全", "Personal Antigravity Tab"),
+                  .init("每日刷新", "Daily reset", "AI Studio 个人版网页额度", "AI Studio personal web usage"),
+                  .init("太平洋时间零点", "Midnight PT", "Gemini API 日限重置", "Gemini API daily request reset")
+              ],
               icon: "terminal", googleCoding, googleAPI),
         .init("办公与教育", "Work and school", "Workspace、搜索、学校账号", "Workspace, Search, Education",
+              highlights: [
+                  .init("最多 100 人", "Up to 100", "Plus 2 TB 起 Meet 参会人数", "Meet users on AI Plus 2 TB+"),
+                  .init("500 秒/月", "500 sec/mo", "Pro 的 Vids AI 片段上限", "Vids AI clip limit on Pro"),
+                  .init("5 份/4 小时", "5 reports/4h", "教育版 AI Pro 成人深度研究", "Deep Research, Edu Pro adults")
+              ],
               icon: "folder", googleWorkspace, googleOrganizations)
     ]
 
     static let antigravityCategories: [GuideCategory] = [
         .init("编程与点数", "Coding and credits", "模型限额、编程工具、充值", "Models, tools, top-ups",
+              highlights: [
+                  .init("每周刷新", "Weekly reset", "免费版与 Plus 模型额度", "Free and Plus model limits"),
+                  .init("每 5 小时", "Every 5 hours", "付费 Pro 刷新，另有周上限", "Paid Pro, also capped weekly"),
+                  .init("可选扣点", "Opt-in", "Pro/Ultra 超额用点数", "Pro/Ultra overage credits")
+              ],
               icon: "terminal", googleCoding, aiCredits),
         .init("团队与企业", "Team and Enterprise", "团队席位、预付费、共享额度", "Seats, prepayment, sharing",
+              highlights: [
+                  .init("5×", "5×", "团队版 Premium 相对标准席位", "Team Premium vs Standard seat"),
+                  .init("需管理员开通", "Admin opt-in", "Workspace 按量付费", "Workspace metered billing"),
+                  .init("滚动 7 天", "7-day window", "企业版标准与 Plus 共享额度", "Enterprise Std/Plus model pool")
+              ],
               icon: "folder", googleTeams),
         googleSubscriptions,
         googleDeveloper,
         .init("API 与云服务", "API and Cloud", "AI Studio、速率、账单", "AI Studio, rates, billing",
+              highlights: [
+                  .init("按项目共享", "Per project", "Gemini API 模型限额", "Gemini API limits across keys"),
+                  .init("12 个月", "12 months", "API 预付余额有效期", "Gemini API prepayment validity"),
+                  .init("$300/90天", "$300 / 90d", "Cloud 合资格新客试用金", "Cloud trial for new customers")
+              ],
               icon: "cloud", googleAPI),
         googleCreative
     ]
@@ -146,7 +191,14 @@ extension UsageGuide {
         .init(.web, "云端硬盘、Gmail 与相册空间", "Drive, Gmail and Photos storage",
               "三者合用总空间，已计入免费 15 GB。Plus 为 400 GB 或 2 TB，Pro 通常 5 TB，部分为 10 TB，Ultra 5x / 20x 为 20 / 30 TB。超额会限制上传、备份和邮件，持续 2 年可能触发内容删除。",
               "All three share a total that includes the free 15 GB. Plus has 400 GB or 2 TB, Pro usually 5 TB or sometimes 10 TB, Ultra 5x / 20x have 20 / 30 TB. Overages limit uploads, backups and email. After 2 years over quota, content may be deleted.",
-              "空间明细", "Storage usage", "https://one.google.com/storage", GooglePages.plans, GooglePages.pro, "https://support.google.com/googleone/answer/9312312"),
+              "空间明细", "Storage usage", "https://one.google.com/storage", GooglePages.plans, GooglePages.pro, "https://support.google.com/googleone/answer/9312312",
+              chart: .init("存储空间（TB，不含 Plus 400 GB 档）", "Total storage in TB, excluding the 400 GB Plus plan", [
+                  .init("Plus", "Plus", 2),
+                  .init("Pro 常规", "Pro typical", 5),
+                  .init("Pro 部分账号", "Pro select", 10),
+                  .init("Ultra 5x", "Ultra 5x", 20),
+                  .init("Ultra 20x", "Ultra 20x", 30)
+              ])),
         .init(.web, "家庭共享与成员限制", "Family sharing and exclusions",
               "管理员在 Google One 设置开启共享，最多添加 5 名居住在同一国家的成员。成员先用个人空间，再占共享空间，文件默认私密。Flow 和 Antigravity 用量全家共用。Colab、开发者高级权益、Home 和 YouTube Lite 限管理员。",
               "Enable family sharing in Google One settings for up to 5 members in the same country. Personal storage fills first and files stay private. Flow and Antigravity quotas are shared. Colab, premium developer benefits, Home and YouTube Lite are manager-only.",
@@ -165,7 +217,11 @@ extension UsageGuide {
         .init(.plan, "附件、代码库与音视频", "Attachments, code and media",
               "一次提示最多附 10 个文件，单个视频上限 2 GB，其他文件 100 MB。视频合计 5 分钟、音频 10 分钟，Pro 和 Ultra 提至 1 小时、3 小时。每个聊天可加 1 个代码目录或 GitHub 仓库，最多 5,000 个文件且合计不超 100 MB。上传另受滚动限制。",
               "Attach up to 10 files per prompt, 2 GB per video or 100 MB per other file. Total video / audio limits are 5 / 10 minutes, or 1 / 3 hours on Pro and Ultra. A chat accepts one code folder or GitHub repo up to 5,000 files and 100 MB total. Rolling upload limits also apply.",
-              "附件规则", "File limits", "https://support.google.com/gemini/answer/14903178"),
+              "附件规则", "File limits", "https://support.google.com/gemini/answer/14903178",
+              chart: .init("每次提示的音频总时长上限（分钟）", "Total audio limit per prompt (minutes)", [
+                  .init("免费 / Plus", "Free / Plus", 10),
+                  .init("Pro / Ultra", "Pro / Ultra", 180)
+              ])),
         .init(.web, "任务、定时执行与每日简报", "Tasks, schedules and Daily brief",
               "任务面向受支持地区开启历史记录的成年人，与持续 Agent 对话共享计算额度。最多同时运行 15 个任务，满额时定时任务也不会执行。个人 AI 付费方案可在菜单管理最多 10 项有效日程。每日简报按地区逐步并入 Agent 对话。",
               "Tasks require an adult account, History and a supported region. They share compute with ongoing agent chat. At 15 running tasks, even scheduled runs stop. Personal AI plans support 10 active schedules in the menu. Daily brief is moving into agent chat where available.",
@@ -211,7 +267,12 @@ extension UsageGuide {
         .init(.web, "Flow Music 独立点数", "Separate Flow Music credits",
               "使用订阅账号登录并授权校验会员。免费版有每日补充，Plus、Pro、Ultra 分别含 Starter、Plus、Member，每月 3,000、10,000、30,000 点，最多同时生成 8、12、16 项。付费用户可另购，不能与 AI 点数互换。",
               "Sign in and allow membership verification. Free includes daily refills. Plus, Pro and Ultra include Starter, Plus and Member with 3,000, 10,000 and 30,000 credits per month and 8, 12 or 16 concurrent generations. Paid members can buy packs. AI credits are separate.",
-              "打开音乐", "Flow Music", "https://www.flowmusic.app/", "https://www.flowmusic.app/pricing", GooglePages.plus),
+              "打开音乐", "Flow Music", "https://www.flowmusic.app/", "https://www.flowmusic.app/pricing", GooglePages.plus,
+              chart: .init("Flow Music 每月专用点数（点）", "Monthly Flow Music credits by Google AI plan", [
+                  .init("Plus", "Plus", 3000),
+                  .init("Pro", "Pro", 10000),
+                  .init("Ultra", "Ultra", 30000)
+              ])),
         .init(.web, "Google 相册转视频与 Remix", "Photos animations and Remix",
               "在支持地区的手机或平板上打开相册的创作工具。照片转视频和风格改编受每日次数限制，Plus、Pro、Ultra 逐档增加。家庭成员各有每日额度，不能借用他人余量。实际次数看设备提示。",
               "Open creation tools in Photos on a supported phone or tablet. Photo to video and Remix have daily limits that rise through Plus, Pro and Ultra. Each family member has their own daily allowance. Check the device for availability and counts.",
@@ -245,7 +306,12 @@ extension UsageGuide {
         .init(.web, "领取每月 Google Cloud 抵扣金", "Claim monthly Google Cloud credits",
               "Pro、Ultra 5x、Ultra 20x 主订阅人每月分别有 10、40、100 美元。用同一账号建立 Developer Program 资料，选择结算账号并兑换。按首次激活日逐月发放，每笔有效 1 年。AI Studio 的领取入口对应同一笔，Plus 和共享成员没有。",
               "Pro, Ultra 5x and Ultra 20x primary subscribers get US$10, $40 and $100 monthly. Create a Developer Program profile with the same account and redeem to a billing account. Grants recur from first activation and last a year each. AI Studio offers the same grant. Plus and shared members are excluded.",
-              "开发者权益", "My benefits", GooglePages.developers, GooglePages.developerFAQ, GooglePages.studio),
+              "开发者权益", "My benefits", GooglePages.developers, GooglePages.developerFAQ, GooglePages.studio,
+              chart: .init("主订阅人每月可领的 Cloud 抵扣金（美元）", "Monthly Cloud credits for plan owners (USD)", [
+                  .init("Pro", "Pro", 10),
+                  .init("Ultra 5x", "Ultra 5x", 40),
+                  .init("Ultra 20x", "Ultra 20x", 100)
+              ])),
         .init(.web, "Cloud 抵扣范围与账单", "Eligible Cloud services and billing",
               "打开结算账号的抵扣金与报告，确认 Gemini API、AI Studio、Firebase、Maps 等符合条件的用量是否已抵扣。以美元发放，兑换时按当日汇率换算。超出可用余额或不适用的项目仍可能收费。",
               "Check credits and reports in the linked billing account for eligible Gemini API, AI Studio, Firebase and Maps charges. Grants convert from USD at redemption. Ineligible usage and charges above available credits can still cost money.",
@@ -288,7 +354,11 @@ extension UsageGuide {
         .init(.web, "API 支出上限", "API spending limits",
               "在 Spend 核对单项目月上限。结算账号还会汇总全部关联项目，Tier 1、2 默认月上限分别为 250、2,000 美元，Tier 3 和特批额度看本人账号。达到账号上限通常等到次月 1 日。账单约有 10 分钟延迟，长任务仍可能超支。",
               "Review monthly project caps in Spend. Account limits span linked projects, normally US$250 for Tier 1 and $2,000 for Tier 2. Check Tier 3 or custom caps in your account. Account limits reset on the first. Roughly 10 minutes of reporting delay and long jobs can cause overages.",
-              "支出明细", "Spend", "https://aistudio.google.com/spend", GooglePages.billing),
+              "支出明细", "Spend", "https://aistudio.google.com/spend", GooglePages.billing,
+              chart: .init("API 结算账号默认月支出上限（美元）", "Default monthly API spend cap per billing account (USD)", [
+                  .init("Tier 1", "Tier 1", 250),
+                  .init("Tier 2", "Tier 2", 2000)
+              ])),
         .init(.web, "Cloud 试用金与每月免费层", "Cloud trial and Free Tier",
               "在 Cloud Billing 选结算账号查看抵扣金和报告。合资格新客的 300 美元欢迎金有效 90 天，不能用于 Gemini API 或 AI Studio。免费层按结算账号和服务设每月上限。未升级的试用到期会停用，付费账号超出抵扣后按量计费。",
               "Choose a Cloud Billing account for credits and reports. The US$300 welcome credit for eligible new users lasts 90 days and excludes Gemini API and AI Studio. Free Tier limits vary by service and billing account each month. Unconverted trials stop at expiry. Paid accounts incur overages.",
@@ -353,7 +423,13 @@ extension UsageGuide {
         .init(.web, "Vids 视频与虚拟人", "Vids clips and avatars",
               "Plus、Pro、Ultra 5x、Ultra 20x 的 AI 视频片段月上限依次为 60、500、2,500、10,000 秒。虚拟人每月可生成 6、25、125、500 次。每月 1 日太平洋时间零点重置，Pro 和 Ultra 开启家庭共享后视频片段共用限额。",
               "Plus, Pro, Ultra 5x and Ultra 20x offer 60, 500, 2,500 and 10,000 seconds of AI clips per month, and 6, 25, 125 and 500 avatar generations. Limits reset at midnight Pacific on the first. Pro and Ultra families share video clip limits.",
-              "打开 Vids", "Open Vids", "https://vids.google.com/", "https://support.google.com/docs/answer/15609411", "https://support.google.com/docs/answer/16143507", "https://support.google.com/docs/answer/16334946"),
+              "打开 Vids", "Open Vids", "https://vids.google.com/", "https://support.google.com/docs/answer/15609411", "https://support.google.com/docs/answer/16143507", "https://support.google.com/docs/answer/16334946",
+              chart: .init("Vids 每月虚拟人生成上限（次）", "Monthly Vids avatar generation limit (runs)", [
+                  .init("Plus", "Plus", 6),
+                  .init("Pro", "Pro", 25),
+                  .init("Ultra 5x", "Ultra 5x", 125),
+                  .init("Ultra 20x", "Ultra 20x", 500)
+              ])),
         .init(.plan, "Vids 图片、配音与音乐", "Vids images, voiceovers and music",
               "Plus 每月有 50 点，不能共享或结转。配音或图片操作各 1 点，辅助创作或幻灯片转视频各 5 点。Pro、Ultra 5x、20x 的图片月限分别为 30、300、1,000 次，30 秒音乐片段为 50、250、500 段，完整歌曲为 20、100、300 首。",
               "Plus gets 50 non-shareable credits monthly without rollover. Voiceovers and image actions cost 1 each. Help me create and Slides to Vids cost 5. Pro, Ultra 5x and 20x offer 30, 300 and 1,000 image actions monthly, 50, 250 and 500 short music clips, and 20, 100 and 300 full songs.",

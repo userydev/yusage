@@ -6,16 +6,46 @@ extension UsageGuide {
 
     static let claudeCategories: [GuideCategory] = [
         .init("个人套餐与用量", "Plans and usage", "终端消耗、模型限额、积分", "CLI usage, models, credits",
+              highlights: [
+                  .init("5 倍", "5×", "Max 周额度相对 Pro", "Max weekly quota vs Pro"),
+                  .init("10 倍", "10×", "Ultra 周额度相对 Pro", "Ultra weekly quota vs Pro"),
+                  .init("最多 50%", "Up to 50%", "Max 的 Fable 周占比", "Fable share of Max weekly cap")
+              ],
               icon: "stars", Claude.usage, Claude.plans),
         .init("API 与赠金", "API and grants", "赠金领取、SDK、用量账单", "Grants, Agent SDK, billing",
+              highlights: [
+                  .init("$100", "$100", "Max 每月 API 赠金", "Max monthly API grant"),
+                  .init("$200", "$200", "Ultra 每月 API 赠金", "Ultra monthly API grant"),
+                  .init("最多 $500", "Up to $500", "Team 每月 API 赠金池", "Team monthly API grant pool")
+              ],
               icon: "terminal", Claude.api),
         .init("工具与自动化", "Tools and tasks", "Cowork、设计、云端任务", "Cowork, Design, cloud tasks",
+              highlights: [
+                  .init("共用额度", "Shared quota", "Cowork 与 Design", "Cowork and Design"),
+                  .init("最多 20 个", "Up to 20", "每次对话的附件数", "Attachments per chat"),
+                  .init("10 GB", "10 GB", "每个项目的文件总容量", "File storage per project")
+              ],
               icon: "layers", Claude.tools),
         .init("团队与企业", "Team and Enterprise", "席位、超额、组织预算", "Seats, overages, budgets",
+              highlights: [
+                  .init("2–150 席", "2–150 seats", "Team 支持的席位数", "Team size"),
+                  .init("约 5 倍", "About 5×", "高级席位会话额度相对标准席", "Premium vs Standard session"),
+                  .init("12 个月", "12 months", "Team 已购使用积分有效期", "Team usage credit validity")
+              ],
               icon: "folder", Claude.teams),
         .init("活动与赠礼", "Offers and gifts", "节日加量、体验券、邀请", "Boosts, passes, referrals",
+              highlights: [
+                  .init("7 天", "7 days", "合格新用户受邀试用 Pro", "Pro trial for eligible guests"),
+                  .init("通常 90 天", "About 90 days", "常规邀请奖励积分有效期", "Referral credit validity"),
+                  .init("365 天", "365 days", "获赠订阅自购买起兑换期限", "Gift claim window from sale")
+              ],
               icon: "gift", Claude.offers),
         .init("专项优惠", "Special programs", "初创公司、开源、科研", "Startups, open source, science",
+              highlights: [
+                  .init("6 个月", "6 months", "获批开源贡献者免费 Ultra", "Ultra for open-source grantees"),
+                  .init("12 个月", "12 months", "获批科研团队免费标准席", "Approved labs · free Standard"),
+                  .init("$8 / 月", "$8/month", "认证非营利组织通常每席", "Typical nonprofit seat price")
+              ],
               icon: "school", Claude.institutions)
     ]
 
@@ -79,7 +109,11 @@ extension UsageGuide {
                   "Team 满 7 天后由所有者或主要所有者为全队绑定一个 Console 组织。每次发放按席位数计算，Standard 每席 20 美元、Premium 每席 100 美元，合计最多 500 美元/月。科研和非营利折扣 Team 也适用，Enterprise 不含此赠金。",
                   "After seven days, a Team Owner or Primary Owner links a single Console organization for everyone. Each Standard seat contributes $20 and each Premium seat $100 at grant time, capped at $500 monthly. Discounted science and nonprofit Teams qualify. Enterprise does not.",
                   "组织账单", "Team billing", "https://claude.ai/admin-settings/billing",
-                  "https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans"),
+                  "https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans",
+                  chart: .init("每席每月为团队贡献的 API 赠金（美元，全队上限 500）", "Monthly API grant per seat (USD, $500 team cap)", [
+                      .init("Standard", "Standard", 20),
+                      .init("Premium", "Premium", 100)
+                  ])),
             .init(.web, "赠金余额、续领和失效", "Grant balance and renewal",
                   "绑定后每月发放，年付也按月，未用完不结转。API、Playground、Managed Agents 等合格消费先扣赠金，再扣已购余额。自动充值或后付费可能产生额外费用。预付余额耗尽且未充值时请求暂停。",
                   "Linked grants renew monthly even on annual plans and do not roll over. Eligible API, Playground and Managed Agents charges use grants first, then purchased funds. Auto-reload or invoicing can incur additional charges. Prepaid requests stop at zero without a top-up.",
@@ -129,7 +163,11 @@ extension UsageGuide {
             .init(.plan, "聊天附件和项目存储", "Chat files and project storage",
                   "每个对话最多 20 个文件，通常每个 500 MB，企业检查策略可更低。项目文件每个限 30 MB，最多 2,000 个以原格式保存的文件，合计 10 GB，包含缩略图等副本。文本转换或同步文件不计入 2,000 个原件。",
                   "Each chat allows up to 20 files, generally 500 MB each. Enterprise policies may lower this. Projects allow 30 MB per file, 2,000 originals and 10 GB total including generated copies. Converted text and synced files do not count toward the 2,000 originals.",
-                  "上传规则", "Upload limits", "https://support.claude.com/en/articles/8241126-upload-files-to-claude")
+                  "上传规则", "Upload limits", "https://support.claude.com/en/articles/8241126-upload-files-to-claude",
+                  chart: .init("常规单文件大小上限（MB）", "Standard size limit per file (MB)", [
+                      .init("对话附件", "Chat attachment", 500),
+                      .init("项目文件", "Project file", 30)
+                  ]))
         ])
 
         static let teams = GuideSection("团队与企业", "Teams and enterprises", symbol: "person.2", [

@@ -8,16 +8,18 @@ Click the menu bar icon for remaining quotas and recent messages. Right-click to
 
 Choose an agent to see remaining quotas, reset times and balances first. Bars show the percentage remaining. Credits, charges and cards keep their own units and timestamps. OpenCode only checks local configuration, so its page starts with the directory.
 
-Click a quota or balance to see its source, timestamp and official link. Under **Benefits**, each card shows the number of entries in that category. Open a card to browse its entries and use the back arrow to return. Search covers all benefits and local readings for the current agent in both English and Chinese. Clear the search to return to the previous category.
+Click a quota or balance to see its source, timestamp and official link. Under **Benefits**, open a card once to read the entire category. Three highlights lead into eligibility, activation, resets and overages. Charts compare published allowances or costs in the same unit. Check the overview for your actual balance.
 
-Expand an entry for eligibility, units, reset rules, activation steps, overage terms and sources. The arrow on the right opens the provider’s page directly. In the **…** menu at the top right, choose **How quota is checked** to view or copy commands and paths or **About usage and benefits** to see the review date. Gemini’s **Import readings** is in the same menu.
+Click a topic heading to visit the provider. Right-click the heading for additional sources. A book marks plan terms and a diagonal arrow marks online checks. Use the top-left arrow to return. Search covers all benefits and local readings for the current agent in both English and Chinese. Clearing the search returns to the previous category or directory.
+
+In the **…** menu at the top right of the directory, choose **How quota is checked** to view or copy commands and paths or **About usage and benefits** to see the review date. Gemini’s **Import readings** is in the same menu.
 
 - **Local reading** uses an existing snapshot and its original timestamp. **No reading** means there is no usable value on this Mac. Check the timestamp if monitoring is off.
 - **Plan guide** describes published terms. It does not identify your plan. **Online only** means the provider confirms balances, activation or eligibility. Some links require sign-in or admin access.
 - **Gemini** and **Antigravity** keep browser and CLI readings separate. Google One, Flow and CLI balances can overlap. Colab compute units, developer credits and AI credits have different uses.
 - **Grok / Cursor** separates unified subscriptions and legacy plans on one page. **Kimi Code** distinguishes the rolling 5-hour limit from monthly membership credits. Only an explicit 7-day window is shown. Unlabelled counters in older snapshots no longer appear as weekly allowances.
 
-The [bilingual guides](../Sources/YUsage/Guides) ship with the app. Each page shows the review date. Searching and expanding work offline. Only following a link opens the browser, even when YUsage starts offline. YUsage cannot claim perks, change plans or pay on your behalf.
+The [bilingual guides](../Sources/YUsage/Guides) ship with the app. Each page shows the review date. Browsing and searching work offline. Only following a link opens the browser, even when YUsage starts offline. YUsage cannot claim perks, change plans or pay on your behalf.
 
 ## Details and polling
 
