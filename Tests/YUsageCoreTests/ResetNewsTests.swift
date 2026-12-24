@@ -846,6 +846,12 @@ final class ResetNewsTests: XCTestCase {
         XCTAssertEqual(requests[.curated]?.count, 1)
     }
 
+    func testCuratedFeedAndSourceLinkUseMain() {
+        let source = PublicResetSource.curated
+        XCTAssertEqual(source.feedURL.absoluteString, "https://raw.githubusercontent.com/userydev/yusage/main/resets.json")
+        XCTAssertEqual(source.pageURL.absoluteString, "https://github.com/userydev/yusage/blob/main/resets.json")
+    }
+
     func testPollReportsCuratedConditionalRequestsAndFailures() async throws {
         XCTAssertEqual(PublicResetSource.polled, [.tibo, .tiboMirror, .claudeDevs, .geminiReset, .curated])
         let cursor = item(["id": "cursor", "agent": "cursor", "sourceURL": "https://cursor.com/news"])

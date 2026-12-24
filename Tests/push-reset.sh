@@ -8,9 +8,9 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_AUTHOR_NAME=Fixture GIT_COMMITTER_NAME=Fixture
 export GIT_AUTHOR_EMAIL=fixture@users.noreply.github.com
 export GIT_COMMITTER_EMAIL=fixture@users.noreply.github.com
-git init -q -b feed "$tmp/remote"
+git init -q -b main "$tmp/remote"
 git init -q "$tmp/local"
-git -C "$tmp/local" remote add origin "$tmp/remote"
+git -C "$tmp/local" remote add origin "file://$tmp/remote"
 mkdir -p "$tmp/local/scripts" "$tmp/local/.build/debug" "$tmp/bin"
 cp "$root/scripts/push-reset.sh" "$tmp/local/scripts/"
 ln -s "$root/.build/debug/YUsage" "$tmp/local/.build/debug/YUsage"
@@ -19,7 +19,10 @@ cat > "$tmp/bin/git" <<'GIT'
 #!/bin/bash
 if [[ $1 == push ]]; then
     if [[ -n ${CAPTURE_FEED_TREE:-} ]]; then
-        exec "$FIXTURE_GIT" ls-tree --name-only HEAD > "$CAPTURE_FEED_TREE"
+        [[ "$*" == "push origin HEAD:refs/heads/main" ]] || exit 2
+        "$FIXTURE_GIT" diff --name-only HEAD^ HEAD > "$CAPTURE_FEED_TREE"
+        "$FIXTURE_GIT" show HEAD:resets.json | grep -Fq '"id": "fixture"' || exit 2
+        exit 0
     fi
     touch "$FIXTURE_PUSH"
     exit 1
@@ -40,31 +43,31 @@ reject() {
     grep -Fq "$expected" "$tmp/output"
     [[ ! -e "$FIXTURE_PUSH" ]]
 }
-run --dry-run >/dev/null
 cd "$tmp/remote"
 echo '# Fixture' > README.md
+git add -- README.md
+git commit -qm 'Main without snapshot'
+reject 'resets.json 必须是克隆内的普通文件' --dry-run
 echo '{"schemaVersion":1,"items":[]}' > resets.json
-git add -- README.md resets.json
+git add -- resets.json
 git commit -qm fixture
+git branch another
+git switch --quiet another
+git rm -q resets.json
+git commit -qm 'Make another branch the default'
 run --dry-run >/dev/null
-for target in resets.json README.md; do
-    rm "$target"
-    ln -s missing-fixture "$target"
-    git add -- "$target"
-    git commit -qm 'Link fixture'
-    reject "$target 必须是克隆内的普通文件" --dry-run
-    git restore --source HEAD^ --staged --worktree "$target"
-    git commit -qm 'Restore fixture'
-done
-testFeedWithoutReadme() {
-    git rm -q README.md
-    git commit -qm 'Feed with JSON only'
-    run --dry-run >/dev/null
-    CAPTURE_FEED_TREE="$tmp/feed-tree" run >/dev/null
-    [[ "$(cat "$tmp/feed-tree")" == resets.json ]]
-}
-testFeedWithoutReadme
+[[ ! -e "$FIXTURE_PUSH" ]]
+CAPTURE_FEED_TREE="$tmp/feed-tree" run >/dev/null
+[[ "$(cat "$tmp/feed-tree")" == resets.json ]]
+git switch --quiet main
+rm resets.json
+ln -s README.md resets.json
+git add -- resets.json
+git commit -qm 'Link fixture'
+reject 'resets.json 必须是克隆内的普通文件' --dry-run
+git restore --source HEAD^ --staged --worktree resets.json
+git commit -qm 'Restore fixture'
 GIT_AUTHOR_EMAIL=fixture@example.invalid reject 'GIT_AUTHOR_IDENT' --dry-run
 GIT_COMMITTER_EMAIL=fixture@example.invalid reject 'GIT_COMMITTER_IDENT' --dry-run
 CHANGE_COMMITTER=1 reject '拒绝推送'
-echo 'PASS: JSON-only feed, dry runs, both symlinks, both effective identities and pre-push commit verification'
+echo 'PASS: only main/resets.json, dry runs, missing file and symlink, both effective identities and pre-push commit verification'

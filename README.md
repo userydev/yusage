@@ -58,7 +58,7 @@ v0.1.7 使用临时签名（ad hoc），没有 Developer ID 分发签名，也�
 | Codex | [Tibo · Bluesky 镜像](https://bsky.app/profile/thsottiaux-bot.eurosky.social) | [Bluesky 公开订阅](https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=thsottiaux-bot.eurosky.social&limit=50) | 60 分钟 |
 | Claude Code | [ClaudeDevs · X](https://x.com/ClaudeDevs) | [FxTwitter 时间线](https://api.fxtwitter.com/2/profile/ClaudeDevs/statuses?count=20&with_replies=1) | 30 分钟 |
 | Antigravity | [GeminiReset](https://geminireset.com/methodology/) | [RSS](https://geminireset.com/feed.xml) | 30 分钟 |
-| 全部工具 | YUsage 维护者精选 | [GitHub 订阅文件](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json) | 60 分钟 |
+| 全部工具 | YUsage 维护者精选 | [GitHub 订阅文件](https://raw.githubusercontent.com/userydev/yusage/main/resets.json) | 60 分钟 |
 
 ## 隐私与文档
 

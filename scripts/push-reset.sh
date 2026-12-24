@@ -25,19 +25,12 @@ check_identity() {
 check_identity
 email=$(git config user.email || true)
 name=$(git config user.name || true)
-git clone --quiet --no-checkout -- "$(git remote get-url origin)" "$tmp/feed"
+git clone --quiet --depth 1 --single-branch --branch main --no-tags -- "$(git remote get-url origin)" "$tmp/feed"
 cd "$tmp/feed"
 if [[ -n "$email" ]]; then git config user.email "$email"; fi
 if [[ -n "$name" ]]; then git config user.name "$name"; fi
 check_identity
-new_feed=0
-if git show-ref --verify --quiet refs/remotes/origin/feed; then
-    git switch --quiet -C feed origin/feed
-else
-    git switch --quiet --orphan feed
-    new_feed=1
-fi
-NEW_FEED="$new_feed" python3 - "$@" <<'PY'
+python3 - "$@" <<'PY'
 import argparse
 import datetime as dt
 import hashlib
@@ -86,33 +79,15 @@ for arg, field in [("scope", "scope"), ("note", "note"), ("retract", "retracted"
         item[field] = values
 path = Path("resets.json")
 root = Path.cwd().resolve()
-readme = Path("README.md")
-new_feed = os.environ["NEW_FEED"] == "1"
-def verify(path):
-    try:
-        mode = path.lstat().st_mode
-    except FileNotFoundError:
-        if new_feed or path == readme:
-            return
-        p.error(f"{path} 必须是克隆内的普通文件")
-    if not stat.S_ISREG(mode) or path.resolve().parent != root:
-        p.error(f"{path} 必须是克隆内的普通文件")
-
-def replace(path, contents):
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as out:
-        out.write(contents)
-    os.replace(out.name, path)
-
-for target in (path, readme):
-    verify(target)
-if new_feed:
-    replace(readme, "# YUsage 精选重置消息\n")
-    feed = {"schemaVersion": 1, "items": []}
-else:
-    feed = json.loads(path.read_text(encoding="utf-8"))
+if not path.exists() or not stat.S_ISREG(path.lstat().st_mode) or path.resolve().parent != root:
+    p.error(f"{path} 必须是克隆内的普通文件")
+feed = json.loads(path.read_text(encoding="utf-8"))
 feed["items"] = [old for old in feed["items"] if not isinstance(old, dict) or old.get("id") != key] + [item]
 feed["updatedAt"] = iso(dt.datetime.now(dt.timezone.utc))
-replace(path, json.dumps(feed, indent=2, ensure_ascii=False) + "\n")
+with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=root, delete=False) as out:
+    json.dump(feed, out, indent=2, ensure_ascii=False)
+    out.write("\n")
+os.replace(out.name, path)
 Path("../item-id").write_text(key)
 if a.dry_run:
     Path("../dry-run").touch()
@@ -120,15 +95,13 @@ if a.dry_run:
 PY
 "$validator" --validate-feed resets.json
 if [[ ! -e ../dry-run ]]; then
-    git add -- resets.json
-    if [[ -f README.md ]]; then git add -- README.md; fi
     check_identity
-    git commit -m "Feed: $(cat ../item-id)"
+    git commit --only -m "Feed: $(cat ../item-id)" -- resets.json
     identities=$(git log -1 --format='%ae %ce')
     read -r author committer extra <<< "$identities"
     if [[ -n "$extra" ]] || ! anonymous_email "$author" || ! anonymous_email "$committer"; then
         echo '拒绝推送：提交中的作者或提交者未使用 GitHub 匿名邮箱' >&2
         exit 1
     fi
-    git push origin HEAD:refs/heads/feed
+    git push origin HEAD:refs/heads/main
 fi

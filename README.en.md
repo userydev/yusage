@@ -58,7 +58,7 @@ The five feeds below cover public resets and card announcements. Check each feed
 | Codex | [Tibo’s Bluesky mirror](https://bsky.app/profile/thsottiaux-bot.eurosky.social) | [Bluesky author feed](https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=thsottiaux-bot.eurosky.social&limit=50) | 60 min |
 | Claude Code | [ClaudeDevs on X](https://x.com/ClaudeDevs) | [FxTwitter timeline](https://api.fxtwitter.com/2/profile/ClaudeDevs/statuses?count=20&with_replies=1) | 30 min |
 | Antigravity | [GeminiReset](https://geminireset.com/methodology/) | [RSS](https://geminireset.com/feed.xml) | 30 min |
-| All tools | YUsage maintainers | [Curated feed on GitHub](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json) | 60 min |
+| All tools | YUsage maintainers | [Curated feed on GitHub](https://raw.githubusercontent.com/userydev/yusage/main/resets.json) | 60 min |
 
 ## Privacy and documentation
 

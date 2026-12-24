@@ -4,7 +4,9 @@
 
 ## Current source
 
-YUsage reads [the curated GitHub feed](https://raw.githubusercontent.com/userydev/yusage/feed/resets.json) every **60 minutes** after a successful request. The Tibo Bluesky mirror uses the same interval. The two X timelines and GeminiReset RSS use 30 minutes. Polling depends on the relevant monitoring switches and public subscription. Retries are independent. See the [source configuration](../Sources/YUsageCore/PublicResetPost.swift).
+**Upgrade to v0.1.8 or later** to keep receiving curated notices. Maintainers should use the latest publishing script on `main`.
+
+YUsage reads [the curated feed on `main`](https://raw.githubusercontent.com/userydev/yusage/main/resets.json) every **60 minutes** after a successful request. The Tibo Bluesky mirror uses the same interval. The two X timelines and GeminiReset RSS use 30 minutes. Polling depends on the relevant monitoring switches and public subscription. Retries are independent. See the [source configuration](../Sources/YUsageCore/PublicResetPost.swift).
 
 This protocol covers curated announcements. The app checks [personal card inventory and periodic resets](product.en.md) separately.
 
@@ -80,12 +82,12 @@ Run the installed app’s validator. Expect zero skipped records. An unsupported
   set -eu
   sample="$(mktemp)"
   trap 'rm -f "$sample"' EXIT
-  curl --fail --silent --show-error https://raw.githubusercontent.com/userydev/yusage/feed/resets.json -o "$sample"
+  curl --fail --silent --show-error https://raw.githubusercontent.com/userydev/yusage/main/resets.json -o "$sample"
   /Applications/YUsage.app/Contents/MacOS/YUsage --validate-feed "$sample"
 )
 ~~~
 
-## Maintaining the feed branch
+## Maintaining the curated feed
 
 Run `swift build` in a checkout, then preview an entry with the following command. X post IDs provide the publication time. For other sources specify `--published`.
 
@@ -98,8 +100,10 @@ scripts/push-reset.sh https://x.com/thsottiaux/status/2127647342405054646 \
   --quote "Global reset tomorrow around 4pm PST. We're so back" --dry-run
 ~~~
 
-Use repeated `--alias` options for mirrors and `--note-zh` or `--note-en` for notes. Reuse the ID when editing and supply all fields to keep. Use `--retract-zh` or `--retract-en` for withdrawals. Without `--dry-run` the script validates the snapshot in a temporary clone and pushes to the `feed` branch of `origin`.
+Use repeated `--alias` options for mirrors and `--note-zh` or `--note-en` for notes. Reuse the ID when editing and supply all fields to keep. Use `--retract-zh` or `--retract-en` for withdrawals.
+
+Without `--dry-run`, the script clones `origin/main` in a temporary folder and validates the complete snapshot using `.build/debug/YUsage --validate-feed resets.json`. It commits and pushes only [`resets.json`](../resets.json) at the repository root. Feed updates do not require an app release. If another commit lands first, review it and rerun the command.
 
 ## Planned integration
 
-YNews provides a compatible `/api/v1/resets` endpoint. Validate the complete snapshot, aliases, retractions and retries before switching. Version 0.1.7 uses the GitHub endpoint above.
+YNews provides a compatible `/api/v1/resets` endpoint. Validate the complete snapshot, aliases, retractions and retries before switching.

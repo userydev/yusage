@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "items": [
+    {
+      "id": "2026-12-01-codex-global-reset",
+      "agent": "codex",
+      "category": "quotaReset",
+      "stage": "announced",
+      "publishedAt": "2026-12-01T06:13:50.862Z",
+      "sourceURL": "https://x.com/thsottiaux/status/2127647342405054646",
+      "effectiveAt": "2026-12-02T00:00:00Z",
+      "timeZone": "America/Los_Angeles",
+      "quote": "Global reset tomorrow around 4pm PST. We're so back",
+      "aliases": [
+        "https://bsky.app/profile/thsottiaux-bot.eurosky.social/post/3n3lltmonqx2b"
+      ],
+      "approximate": true,
+      "scope": {
+        "zh-Hans": "全部用户",
+        "en": "All users"
+      }
+    },
+    {
+      "id": "2026-12-01-antigravity-global-reset",
+      "agent": "antigravity",
+      "category": "quotaReset",
+      "stage": "rollout",
+      "publishedAt": "2026-12-01T06:19:52.405Z",
+      "sourceURL": "https://x.com/_mohansolo/status/2127648858826223888",
+      "quote": "Resetting Gemini quota on AGY for all users 🚀",
+      "scope": {
+        "zh-Hans": "全部用户 · Gemini 模型",
+        "en": "All users · Gemini models"
+      }
+    }
+  ],
+  "updatedAt": "2026-12-01T16:45:00.858Z"
+}

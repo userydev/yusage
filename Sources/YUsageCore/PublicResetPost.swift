@@ -14,7 +14,7 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
         case .tiboMirror: (.codex, "Tibo · Bluesky 镜像", "https://bsky.app/profile/thsottiaux-bot.eurosky.social", nil)
         case .usageBar: (.codex, "UsageBar", "https://github.com/abdelrahmanmagdii/usage-tracker#tibo-watch", nil)
         case .geminiReset: (.antigravity, "GeminiReset", "https://geminireset.com/methodology/", nil)
-        case .curated: (nil, "YUsage 精选", "https://github.com/userydev/yusage/tree/feed", nil)
+        case .curated: (nil, "YUsage 精选", "https://github.com/userydev/yusage/blob/main/resets.json", nil)
         }
     }
 
@@ -38,7 +38,7 @@ public enum PublicResetSource: String, CaseIterable, Codable, Sendable {
         case .usageBar:
             URL(string: "https://raw.githubusercontent.com/abdelrahmanmagdii/usage-tracker/main/data/resets.json")!
         case .curated:
-            URL(string: "https://raw.githubusercontent.com/userydev/yusage/feed/resets.json")!
+            URL(string: "https://raw.githubusercontent.com/userydev/yusage/main/resets.json")!
         case .geminiReset:
             URL(string: "https://geminireset.com/feed.xml")!
         }
