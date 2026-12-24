@@ -339,7 +339,6 @@
 "确认当前账号" = "Identify the current account";
 "用 whoami 确认当前账号已登录。" = "YUsage uses whoami to confirm the current account is signed in.";
 "两个客户端共用同一份额度，执行一次 usage 即可。" = "The clients share a quota, so YUsage runs usage once for both.";
-"使用本机 Kimi Code 的有效登录凭据，向 Kimi 查询 5 小时和周额度。" = "YUsage uses the local Kimi Code session to request 5-hour and weekly limits from Kimi.";
 "启动 Copilot CLI" = "Start Copilot CLI";
 "以无界面模式运行 Copilot，通过标准输入和输出传递查询。" = "YUsage starts Copilot in headless mode and communicates over standard input and output.";
 "查询月额度 · RPC" = "Read monthly quota · RPC";
@@ -412,7 +411,7 @@
 "额外消费" = "Extra usage";
 "本地缓存" = "Local cache";
 "订阅套餐" = "Plan";
-"与 ChatGPT 共享额度" = "Shared with ChatGPT";
+"可能与 ChatGPT 共享额度" = "May share usage with ChatGPT";
 "可用" = "Available";
 "消费限额" = "Spending limit";
 "未达上限" = "Not reached";
@@ -425,3 +424,27 @@
 "读取套餐、订阅可用状态、各周期额度、重置卡和积分。" = "Reads the plan, availability, quota windows, reset cards and credits.";
 "一次读取共享订阅额度及按量付费状态和金额。" = "Reads shared usage, pay-as-you-go mode and spend in one request.";
 "订阅额度暂不可用" = "Included usage unavailable";
+
+/* Agent usage and official account pages */
+"用量与权益" = "Usage and benefits";
+"打开官网查看%@" = "Open %@ on the provider’s site";
+"使用本机 Kimi Code 的有效登录，只读取标明周期的额度。滚动 5 小时限额与会员月度积分分开，月度积分请到官网查看。" = "YUsage uses the local Kimi Code sign-in to read limits with an explicit period. The rolling 5-hour limit is separate from monthly membership credits. Check those credits on the website.";
+"本机读数" = "Local reading";
+"官网查看" = "Online only";
+"套餐说明" = "Plan guide";
+"暂无读数" = "No reading";
+"官方来源" = "Official source";
+"官方来源 %lld" = "Official source %lld";
+"展开全部" = "Expand all";
+"收起全部" = "Collapse all";
+"资料核对 %@ · 权益因账号和地区而异，余额与费用请以官网为准。" = "Reviewed %@ · Benefits vary by account and region. Check balances and charges on the provider’s site.";
+"搜索套餐、功能或权益" = "Search benefits";
+"没有匹配的项目" = "No matching items";
+"清除搜索" = "Clear search";
+"另有 %lld 项读数" = "%lld more readings";
+"手动导入" = "Manual import";
+"计算单元" = "compute units";
+"点数" = "credits";
+"%@ 生效 · %@" = "Available %@ · %@";
+"全部分类" = "All categories";
+"按分类筛选" = "Filter by category";

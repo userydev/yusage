@@ -17,6 +17,7 @@ struct QuotaDetailsView: View {
     let reading: QuotaReading
     let locale: AppLocale
     let now: Date
+    var showsGroups = true
 
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
@@ -29,7 +30,7 @@ struct QuotaDetailsView: View {
             if let info = reading.grokDetails {
                 payment(info)
             }
-            if reading.agent == .antigravity || (reading.agent == .codex && reading.groups.count > 1) {
+            if showsGroups, reading.agent == .antigravity || (reading.agent == .codex && reading.groups.count > 1) {
                 ForEach(reading.groups) { group in
                     row(locale.group(group.name), QuotaPeriod.allCases.compactMap { period in
                         guard let window = group.windows[period] else { return nil }
@@ -78,18 +79,15 @@ struct QuotaDetailsView: View {
             row(locale.text("使用进度"), [name, estimate].compactMap { $0 }.joined(separator: "  ·  "), warning: warning || estimate != nil)
         }
         if let enabled = info.extraEnabled {
-            let limit = enabled && info.limitReached == true
-            let status = locale.text(limit ? "已达消费上限" : enabled ? "已开启" : "未开启")
-            let used = info.extraUsed.map { locale.text("已用 %@", money($0, info.currency)) }
-            let cap = info.extraLimit.map { locale.text("月上限 %@", money($0, info.currency)) }
-            row(locale.text("额外消费"), [status, used, cap].compactMap { $0 }.joined(separator: "  ·  "), warning: limit)
+            row(locale.text("额外消费"), info.extraUsage(in: locale).joined(separator: "  ·  "),
+                warning: enabled && info.limitReached == true)
         }
         row(locale.text("本地缓存"), "Claude Desktop  ·  " + PanelDate.dateAndTime(info.capturedAt))
     }
 
     @ViewBuilder private func codex(_ info: CodexDetails) -> some View {
         if let plan = info.plan {
-            row(locale.text("订阅套餐"), plan.capitalized + (info.sharesChatGPTAllowance ? "  ·  " + locale.text("与 ChatGPT 共享额度") : ""))
+            row(locale.text("订阅套餐"), plan.capitalized + (info.sharesChatGPTAllowance ? "  ·  " + locale.text("可能与 ChatGPT 共享额度") : ""))
         }
         if let allowed = info.ordinaryUsageAllowed {
             row(locale.text("订阅额度"), locale.text(allowed ? "可用" : "暂不可用"), warning: !allowed)
@@ -102,22 +100,36 @@ struct QuotaDetailsView: View {
         }
     }
 
-    private func money(_ amount: Double, _ currency: String?) -> String {
-        amount.formatted(.currency(code: currency ?? "USD").locale(locale.foundation))
-    }
-
     @ViewBuilder private func payment(_ info: GrokDetails) -> some View {
         row(locale.text("订阅额度"), locale.text("Cursor 与 Grok 共用"))
-        if let mode = info.mode {
-            let status = switch mode.lowercased() {
-            case "enabled", "on": locale.text("已开启")
-            case "disabled", "off": locale.text("未开启")
-            default: mode
-            }
-            row(locale.text("按量付费"), status)
+        if let status = info.paymentStatus(in: locale) { row(locale.text("按量付费"), status) }
+        if let used = info.spend(in: locale) { row(locale.text("额外消费已用"), used) }
+    }
+}
+
+extension GrokDetails {
+    func paymentStatus(in locale: AppLocale) -> String? {
+        guard let mode else { return nil }
+        switch mode.lowercased() {
+        case "enabled", "on": return locale.text("已开启")
+        case "disabled", "off": return locale.text("未开启")
+        default: return mode
         }
-        if let cents = info.usedCents {
-            row(locale.text("额外消费已用"), money(Double(cents) / 100, "USD"))
+    }
+
+    func spend(in locale: AppLocale) -> String? {
+        usedCents.map { (Double($0) / 100).formatted(.currency(code: "USD").locale(locale.foundation)) }
+    }
+}
+
+extension ClaudeDetails {
+    func extraUsage(in locale: AppLocale) -> [String] {
+        let status = extraEnabled.map { enabled in
+            locale.text(enabled && limitReached == true ? "已达消费上限" : enabled ? "已开启" : "未开启")
         }
+        let format = FloatingPointFormatStyle<Double>.Currency(code: currency ?? "USD").locale(locale.foundation)
+        let used = extraUsed.map { locale.text("已用 %@", $0.formatted(format)) }
+        let cap = extraLimit.map { locale.text("月上限 %@", $0.formatted(format)) }
+        return [status, used, cap].compactMap { $0 }
     }
 }

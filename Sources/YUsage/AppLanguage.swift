@@ -65,7 +65,7 @@ enum AppLocale {
     func group(_ name: String) -> String {
         switch name {
         case "共用额度": text("共用额度")
-        case "订阅额度": text("订阅额度")
+        case "订阅额度", "AI 积分", "高级请求", "聊天额度", "补全额度": text(name)
         default: name
         }
     }

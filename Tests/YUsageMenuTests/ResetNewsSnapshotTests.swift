@@ -31,6 +31,42 @@ final class ResetNewsSnapshotTests: XCTestCase {
         try renderStates(["msgs-codex-mirror", "msgs-codex-mirror-sources"])
     }
 
+    func testUsageGuides() throws {
+        guard let path = ProcessInfo.processInfo.environment["YUSAGE_SNAPSHOT_DIR"], !path.isEmpty else {
+            throw XCTSkip("Set YUSAGE_SNAPSHOT_DIR to render the Agent Management pages.")
+        }
+        let output = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let files = NewsFixture.files()
+        defer { try? FileManager.default.removeItem(at: files.directory) }
+        let now = NewsFixture.now
+        try seedQuota(files, now: now, conditions: true)
+        var ledger = CreditLedger()
+        _ = ledger.record(CreditReading(agent: .codex, source: "fixture", account: "fixture", capturedAt: now,
+            value: .inventory(count: 2, grants: nil), inventoryExpiry: now.addingTimeInterval(86_400)))
+        try files.write(ledger, to: "credits.json")
+        for language: AppLanguage in [.simplifiedChinese, .english] {
+            var settings = UsageSettings()
+            settings.language = language
+            try files.write(settings, to: "settings.json")
+            let english = language == .english
+            let store = UsageStore(files: files, offline: true) { _ in
+                XCTFail("Displaying a guide must not start a probe")
+                return ProbeReport()
+            }
+            for agent in Agent.displayedAgents {
+                try autoreleasepool {
+                    let navigation = WorkspaceNavigation()
+                    navigation.select(.account(agent))
+                    let page = WorkspacePanel(store: store, navigation: navigation, fixedNow: now)
+                        .frame(width: english ? 540 : 920, height: 790)
+                    let name = "guide-\(agent.rawValue)-\(language.rawValue).png"
+                    try render(page, store: store, dark: english, file: output.appendingPathComponent(name))
+                }
+            }
+        }
+    }
+
     private func renderStates(_ states: [String]) throws {
         guard let path = ProcessInfo.processInfo.environment["YUSAGE_SNAPSHOT_DIR"], !path.isEmpty else {
             throw XCTSkip("Set YUSAGE_SNAPSHOT_DIR to render reset messages.")

@@ -31,8 +31,10 @@ public enum Agent: String, CaseIterable, Codable, Identifiable, Sendable {
 
     public func periods(in group: QuotaGroup?) -> [QuotaPeriod] {
         switch self {
-        case .codex, .claude, .gemini, .antigravity, .kimi:
+        case .codex, .claude, .gemini, .antigravity:
             return [.fiveHours, .week]
+        case .kimi:
+            return group?.windows[.week] == nil ? [.fiveHours] : [.fiveHours, .week]
         case .cursor, .grok, .copilot:
             return QuotaPeriod.allCases.filter { group?.windows[$0] != nil }
         case .opencode, .deepseek:

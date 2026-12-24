@@ -282,7 +282,9 @@ final class UsageStore: ObservableObject {
             }
             return await providers.read(agent)
         }
-        quota = files.read(QuotaLedger.self, from: "quota.json") ?? QuotaLedger()
+        var cachedQuota = files.read(QuotaLedger.self, from: "quota.json") ?? QuotaLedger()
+        cachedQuota.discardUnverifiedKimiWeek()
+        quota = cachedQuota
         credit = files.read(CreditLedger.self, from: "credits.json") ?? CreditLedger()
         settings = files.read(UsageSettings.self, from: "settings.json") ?? UsageSettings()
         if settings.migratedPublicNotifications { saveSettings() }

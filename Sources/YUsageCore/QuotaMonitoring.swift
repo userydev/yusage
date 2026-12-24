@@ -84,6 +84,21 @@ public struct QuotaLedger: Codable, Sendable {
 
     public init() {}
 
+    // Older Kimi snapshots assigned a week to a counter with no duration. Keep
+    // valid short windows and history, without triggering a reset from that guess.
+    public mutating func discardUnverifiedKimiWeek() {
+        guard let old = readings[.kimi], old.source == .kimiCode, old.confirmedSubscriptionPeriod != .week,
+              old.groups.contains(where: { $0.windows[.week] != nil }) else { return }
+        let groups = old.groups.compactMap { group -> QuotaGroup? in
+            let baseline = key(old, group: group.id, period: .week)
+            datedResetBaselines?[.kimi]?[baseline] = nil
+            let windows = group.windows.filter { $0.key != .week }
+            return windows.isEmpty ? nil : QuotaGroup(id: group.id, name: group.name, windows: windows)
+        }
+        readings[.kimi] = groups.isEmpty ? nil : QuotaReading(agent: .kimi, account: old.account, source: old.source,
+                                                               capturedAt: old.capturedAt, groups: groups)
+    }
+
     // Invalidate only the current display and reset baseline. Keep historical usage intact.
     public mutating func reconcileClaudeSnapshot(_ snapshot: QuotaReading?) -> Bool {
         guard let old = readings[.claude] else { return false }

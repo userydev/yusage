@@ -43,7 +43,7 @@ struct WorkspacePanel: View {
                     if !compact && navigation.showsSidebar { sidebar.frame(minWidth: 188, idealWidth: 195, maxWidth: 218) }
                     Group {
                         switch navigation.selection {
-                        case .account(let agent): AgentMethodPanel(agent: agent, store: store).id(agent)
+                        case .account(let agent): AgentMethodPanel(agent: agent, store: store, fixedNow: fixedNow).id(agent)
                         case .overview, nil: QuotaPanel(store: store, openWorkspace: navigation.select, fixedNow: fixedNow)
                         case .messages(let agent):
                             MessagesPanel(store: store, agent: Binding(get: { agent }, set: { navigation.selection = .messages($0) }),
@@ -95,7 +95,9 @@ struct WorkspacePanel: View {
                             .foregroundStyle(Color(nsColor: agent.ink(dark: appearance == .dark)))
                             .frame(width: 18, height: 17)
                             .accessibilityHidden(true)
-                        Text(agent.name).fixedSize(horizontal: true, vertical: false)
+                        Text(agent == .grok ? "Grok / Cursor" : agent.name)
+                            .foregroundStyle(navigation.selection == .account(agent) ? Color.white : .primary)
+                            .fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 2)
                         PixelMark(shape: store.settings.shape, color: status == .missing ? nil : status.tint, size: 8)
                             .frame(width: 12)
@@ -121,14 +123,33 @@ private extension AccountStatus {
     }
 }
 
+private extension Agent {
+    var managementName: String { quotaOwner == .grok ? "Grok Build / Cursor" : name }
+}
+
 private struct AgentMethodPanel: View {
     let agent: Agent
     @ObservedObject var store: UsageStore
     @Environment(\.colorScheme) private var appearance
     private var locale: AppLocale { store.locale }
 
+    let fixedNow: Date?
+    @State private var showSteps = false
+    @State private var query = ""
+    @State private var category: String?
+    @State private var expanded: Set<String>
+
+    init(agent: Agent, store: UsageStore, fixedNow: Date?) {
+        self.agent = agent
+        self.store = store
+        self.fixedNow = fixedNow
+        _expanded = State(initialValue: Set(UsageGuide.sections(for: agent).first?.topics.prefix(1).map(\.id) ?? []))
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
+            let now = fixedNow ?? timeline.date
+            let sections = UsageGuide.sections(for: agent, category: category, matching: query)
             Form {
                 HStack(spacing: 12) {
                     AgentMark(agent: agent)
@@ -138,20 +159,23 @@ private struct AgentMethodPanel: View {
                         .frame(width: 42, height: 42)
                         .background(ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityHidden(true)
-                    Text(agent.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text(agent.managementName).font(.title2.bold())
+                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     Spacer()
                     if agent.monitorsQuota {
-                        Toggle(locale.text("额度监控"), isOn: monitoring)
-                            .toggleStyle(.switch)
-                            .controlSize(.small)
-                            .help(locale.text("显示额度并接收已开启的提醒"))
-                            .fixedSize()
+                        HStack(spacing: 8) {
+                            Text(locale.text("额度监控"))
+                            Toggle(locale.text("额度监控"), isOn: monitoring)
+                                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        }
+                        .help(locale.text("显示额度并接收已开启的提醒"))
+                        .fixedSize()
                     }
                 }
                 .padding(.vertical, 4)
 
-                Section(locale.text("额度获取方式")) {
-                    QuotaMethodRow(agent: agent, store: store, now: timeline.date)
+                Section {
+                    QuotaMethodRow(agent: agent, store: store, now: now)
                     if store.offline && agent.quotaNeedsNetwork {
                         Text(locale.text("本次启动仅显示缓存，已暂停联网查询。")).foregroundStyle(.secondary)
                     }
@@ -159,9 +183,22 @@ private struct AgentMethodPanel: View {
                         Text(locale.text("扩展使用 Chrome 默认账号。退出 YUsage 或离线启动后，扩展仍会查询。关闭 Gemini 监控可暂停扩展。"))
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    let steps = agent.quotaSteps(paths: store.claudeQuotaPaths)
-                    ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                        methodStep(step, number: steps.count > 1 ? index + 1 : nil)
+                    DisclosureGroup(locale.text("额度获取方式"), isExpanded: $showSteps) {
+                        let steps = agent.quotaSteps(paths: store.claudeQuotaPaths)
+                        ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                            methodStep(step, number: steps.count > 1 ? index + 1 : nil)
+                        }
+                    }
+                }
+
+                UsageGuideControls(locale: locale, sections: UsageGuide.sections(for: agent),
+                                   topics: sections.flatMap(\.topics), category: $category,
+                                   query: $query, expanded: $expanded)
+                ForEach(sections) { section in
+                    Section(section.title(locale)) {
+                        ForEach(section.topics) { topic in
+                            UsageGuideRow(topic: topic, agent: agent, store: store, now: now, expanded: $expanded)
+                        }
                     }
                 }
             }

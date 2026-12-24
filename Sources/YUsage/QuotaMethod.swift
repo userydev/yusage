@@ -100,7 +100,7 @@ extension Agent {
         case .kimi:
             [
                 QuotaStep("额度请求 · HTTPS",
-                          "使用本机 Kimi Code 的有效登录凭据，向 Kimi 查询 5 小时和周额度。",
+                          "使用本机 Kimi Code 的有效登录，只读取标明周期的额度。滚动 5 小时限额与会员月度积分分开，月度积分请到官网查看。",
                           quotaMethod)
             ]
         case .copilot:

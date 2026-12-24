@@ -35,7 +35,7 @@ v0.1.8 使用临时签名（ad hoc），没有 Developer ID 分发签名，也�
 | Gemini | [Chrome 扩展 v1.1.2](docs/chrome.md)、已授权的面板或手动导入 | 5 小时和周额度、Google AI 和 Flow 点数、Colab 计算单元。无周期提醒 |
 | Antigravity | `agy` 1.1.11 及以上 | 模型组额度、重置时间、独立的 Google AI 点数 |
 | Grok Build / Cursor | Grok Build CLI | 共享额度和提醒设置，按量费用单列 |
-| Kimi Code | Kimi CLI | 5 小时和周额度 |
+| Kimi Code | Kimi CLI | 滚动 5 小时限额。会员月度积分请到官网查看 |
 | GitHub Copilot | Copilot CLI | 月度额度 |
 | OpenCode | 本机鉴权配置 | 仅检测配置，无额度读数 |
 

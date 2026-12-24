@@ -497,12 +497,30 @@ final class YUsageCoreTests: XCTestCase {
         }
     }
 
-    func testKimiUsageReadsBothPeriodsAndTheirResetTimes() throws {
+    func testKimiUnlabelledUsageIsNotAWeeklyWindowOrMonthlyCredits() throws {
+        let fixture = Data(#"""
+            {"usage":{"limit":"100","used":30,"resetTime":"2026-12-15T12:00:00Z"},
+             "limits":[{"window":{"duration":5,"timeUnit":"HOUR"},"detail":{"limit":50,"remaining":"35"}},
+                       {"window":{"duration":604800,"timeUnit":"UNKNOWN"},"detail":{"limit":5,"used":1}}]}
+            """#.utf8)
+        let report = try KimiCodeQuota.read(fixture, account: "fixture", at: start)
+        let group = try XCTUnwrap(report.reading?.groups.first)
+        XCTAssertEqual(Set(group.windows.keys), [.fiveHours])
+        XCTAssertEqual(Agent.kimi.periods(in: group), [.fiveHours])
+        let unknown = try KimiCodeQuota.read(Data(#"{"usage":{"limit":10,"used":1}}"#.utf8),
+                                            account: "fixture", at: start)
+        XCTAssertNil(unknown.reading)
+        XCTAssertEqual(unknown.issue, .noWindows)
+    }
+
+    func testKimiUsageReadsBothExplicitPeriodsAndTheirResetTimes() throws {
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-11T22:00:00Z"))
         let fixture = Data(#"""
             {"usage":{"limit":"100","used":30,"resetTime":"2026-12-15T12:00:00Z"},
              "limits":[{"window":{"duration":"300","timeUnit":"TIME_UNIT_MINUTE"},
                         "detail":{"limit":50,"remaining":"35","resetIn":1200}},
+                       {"window":{"duration":7,"timeUnit":"DAY"},
+                        "detail":{"limit":"100","used":30,"resetTime":"2026-12-15T12:00:00Z"}},
                        {"window":{"duration":2,"timeUnit":"HOUR"},"detail":{"limit":1,"used":1}}]}
             """#.utf8)
         let report = try KimiCodeQuota.read(fixture, account: "fixture", at: now)
@@ -515,6 +533,11 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(windows[.fiveHours]?.resetAt, now.addingTimeInterval(1_200))
         XCTAssertEqual(windows[.week]?.remaining, 70)
         XCTAssertEqual(windows[.week]?.resetAt, ISO8601DateFormatter().date(from: "2026-12-15T12:00:00Z"))
+        var ledger = QuotaLedger()
+        _ = ledger.record(reading, now: now)
+        var reloaded = try JSONDecoder().decode(QuotaLedger.self, from: JSONEncoder().encode(ledger))
+        reloaded.discardUnverifiedKimiWeek()
+        XCTAssertEqual(reloaded.readings[.kimi]?.groups.first?.windows, windows)
     }
 
     func testRotationUsesTwelveSecondsAndResumesAfterFrontmostOverride() {

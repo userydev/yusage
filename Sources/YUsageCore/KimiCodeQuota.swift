@@ -20,19 +20,20 @@ enum KimiCodeQuota {
     static func read(_ data: Data, account: String, at date: Date) throws -> ProbeReport {
         let usage = try JSONDecoder().decode(Usage.self, from: data)
         var windows: [QuotaPeriod: QuotaWindow] = [:]
-        windows[.week] = usage.usage?.window(at: date)
+        // The top-level usage counter has no period. It cannot identify a weekly
+        // window or the separate monthly membership credit pool.
         for limit in usage.limits ?? [] {
             guard let period = limit.window?.period, windows[period] == nil else { continue }
             windows[period] = limit.detail?.window(at: date)
         }
         guard !windows.isEmpty else { return ProbeReport(issue: .noWindows, login: .authenticated) }
         let group = QuotaGroup(id: "kimi-code", name: "订阅额度", windows: windows)
-        return ProbeReport(reading: QuotaReading(agent: .kimi, account: account, source: .kimiCode,
-                                                 capturedAt: date, groups: [group]), login: .authenticated)
+        var reading = QuotaReading(agent: .kimi, account: account, source: .kimiCode, capturedAt: date, groups: [group])
+        if windows[.week] != nil { reading.confirmedSubscriptionPeriod = .week }
+        return ProbeReport(reading: reading, login: .authenticated)
     }
 
     private struct Usage: Decodable {
-        let usage: Counter?
         let limits: [Limit]?
     }
 
@@ -52,7 +53,8 @@ enum KimiCodeQuota {
             case let unit where unit.contains("MINUTE"): seconds = duration * 60
             case let unit where unit.contains("HOUR"): seconds = duration * 3_600
             case let unit where unit.contains("DAY"): seconds = duration * 86_400
-            default: seconds = duration
+            case "", "SECOND", "SECONDS", "TIME_UNIT_SECOND": seconds = duration
+            default: return nil
             }
             switch seconds {
             case 18_000: return .fiveHours

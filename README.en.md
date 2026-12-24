@@ -35,7 +35,7 @@ v0.1.8 is signed ad hoc. It lacks a Developer ID distribution signature and Appl
 | Gemini | [Chrome extension v1.1.2](docs/chrome.en.md), authorized panel or manual import | 5-hour and weekly quotas, Google AI and Flow credits, Colab compute units. No periodic alerts |
 | Antigravity | `agy` 1.1.11 or later | Model group quotas, reset times and separate Google AI credits |
 | Grok Build / Cursor | Grok Build CLI | Shared quota and alert settings, with pay-as-you-go charges listed separately |
-| Kimi Code | Kimi CLI | 5-hour and weekly quotas |
+| Kimi Code | Kimi CLI | Rolling 5-hour limit. Check monthly membership credits on Kimi’s site |
 | GitHub Copilot | Copilot CLI | Monthly quota |
 | OpenCode | Local authentication settings | Configuration detection only. No quota readings |
 

@@ -4,6 +4,17 @@
 
 Click the menu bar icon for remaining quotas and recent messages. Right-click to open the main window at Quota Overview. See [supported clients](../README.en.md#supported-clients) for setup requirements.
 
+## Usage and benefits in Agent Management
+
+Choose an agent and filter by category or search in English or Chinese. Expand a title for eligibility, units, reset rules, activation steps, overage terms and sources. The arrow on the right opens the provider’s page directly. Expand **How quota is checked** above the guide to view or copy commands and paths.
+
+- **Local reading** uses an existing snapshot and its original timestamp. **No reading** means there is no usable value on this Mac. Check the timestamp if monitoring is off.
+- **Plan guide** describes published terms. It does not identify your plan. **Online only** means the provider confirms balances, activation or eligibility. Some links require sign-in or admin access.
+- **Gemini** and **Antigravity** keep browser and CLI readings separate. Google One, Flow and CLI balances can overlap. Colab compute units, developer credits and AI credits have different uses.
+- **Grok / Cursor** separates unified subscriptions and legacy plans on one page. **Kimi Code** distinguishes the rolling 5-hour limit from monthly membership credits. Only an explicit 7-day window is shown. Unlabelled counters in older snapshots no longer appear as weekly allowances.
+
+The [bilingual guides](../Sources/YUsage/Guides) ship with the app. Each page shows the review date. Searching and expanding work offline. Only following a link opens the browser, even when YUsage starts offline. YUsage cannot claim perks, change plans or pay on your behalf.
+
 ## Details and polling
 
 In **Quota Overview**, click an agent name with a chevron to expand details without sending a request. Claude shows model limits, usage mix, pace and extra usage. Codex shows plan and availability. Grok and Cursor show metered spend. Antigravity lists all model groups. Matching Google AI credit values appear once with separate timestamps. The app does not assume the accounts match.
