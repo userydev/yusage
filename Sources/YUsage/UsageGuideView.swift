@@ -90,12 +90,28 @@ struct UsageTopicDetails: View {
         let reading = UsageGuideReading.make(topic.source, for: agent, store: store, now: now)
         VStack(alignment: .leading, spacing: 11) {
             if let reading {
-                ForEach(Array(reading.values.enumerated()), id: \.offset) { _, value in
-                    Text(verbatim: value).font(.system(size: 14, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(reading.stale ? Color.secondary : Color.primary)
-                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 12) {
+                    if !reading.windows.isEmpty {
+                        meters(reading)
+                    } else {
+                        HStack(spacing: 12) {
+                            GuideSymbol(icon: topic.icon, size: 37)
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(Array(reading.values.enumerated()), id: \.offset) { index, value in
+                                    Text(verbatim: value)
+                                        .font(.system(size: index == 0 ? 18 : 13, weight: index == 0 ? .semibold : .regular))
+                                        .monospacedDigit().fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                                }
+                            }
+                            .foregroundStyle(reading.stale ? Color.secondary : Color.primary)
+                        }
+                    }
+                    Label(reading.origin(relativeTo: now, locale: locale), systemImage: "clock")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
-                Text(reading.origin(relativeTo: now, locale: locale)).font(.callout).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             if topic.source == .windows, let quota = store.menuReading(for: agent),
                quota.claudeDetails != nil || quota.codexDetails != nil {
@@ -112,6 +128,19 @@ struct UsageTopicDetails: View {
                 .font(.callout)
             } else if reading == nil {
                 Text(locale.text("暂无读数")).font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func meters(_ reading: UsageGuideReading) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 20, verticalSpacing: 14) {
+            ForEach(Array(stride(from: 0, to: reading.windows.count, by: 2)), id: \.self) { start in
+                GridRow {
+                    ForEach(start..<min(start + 2, reading.windows.count), id: \.self) { index in
+                        GuideMeter(window: reading.windows[index], locale: locale,
+                                   stale: reading.stale, secondary: !index.isMultiple(of: 2), compact: true)
+                    }
+                }
             }
         }
     }

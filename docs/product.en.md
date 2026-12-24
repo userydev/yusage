@@ -8,7 +8,7 @@ Click the menu bar icon for remaining quotas and recent messages. Right-click to
 
 Choose an agent to see remaining quotas, reset times and balances first. Bars show the percentage remaining. Credits, charges and cards keep their own units and timestamps. OpenCode only checks local configuration, so its page starts with the directory.
 
-Click a quota or balance to see its source, timestamp and official link. Under **Benefits**, open a card once to read the entire category. Three highlights lead into eligibility, activation, resets and overages. Charts compare published allowances or costs in the same unit. Check the overview for your actual balance.
+Click a quota or balance to see its source, timestamp and official link. Under **Benefits**, open a card once to read the entire category. Each guide starts with three highlights. Tables compare plans, periods and eligibility, and bar charts compare values in the same unit. Follow the icons for redemption, activation or top-up steps. Charts describe published terms. Check the overview or reading details for your balance.
 
 Click a topic heading to visit the provider. Right-click the heading for additional sources. A book marks plan terms and a diagonal arrow marks online checks. Use the top-left arrow to return. Search covers all benefits and local readings for the current agent in both English and Chinese. Clearing the search returns to the previous category or directory.
 

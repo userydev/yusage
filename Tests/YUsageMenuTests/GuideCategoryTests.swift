@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import YUsage
 @testable import YUsageCore
@@ -24,6 +25,64 @@ final class GuideCategoryTests: XCTestCase {
             }
         }
         XCTAssertTrue(GuideCategory.categories(for: .deepseek).isEmpty)
+    }
+
+    @MainActor
+    func testVisualCoverageAndSymbols() {
+        for icon in GuideIcon.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: icon.rawValue, accessibilityDescription: nil), icon.rawValue)
+        }
+        for agent in Agent.displayedAgents {
+            for card in GuideCategory.categories(for: agent) {
+                let topics = card.sections.flatMap(\.topics)
+                XCTAssertTrue(topics.contains { $0.visual != nil }, card.id)
+                for topic in topics {
+                    guard let visual = topic.visual else { continue }
+                    XCTAssertNil(topic.chart, topic.id)
+                    switch visual {
+                    case .table(_, let rows, _):
+                        XCTAssertTrue((2...5).contains(rows.count), topic.id)
+                    case .steps(let steps, _):
+                        XCTAssertTrue((2...3).contains(steps.count), topic.id)
+                    }
+                    for field in visual.text {
+                        XCTAssertFalse(field.zh.isEmpty, topic.id)
+                        XCTAssertFalse(field.en.isEmpty, topic.id)
+                        XCTAssertNil(field.en.range(of: "[一-鿿]", options: .regularExpression), field.en)
+                    }
+                }
+            }
+        }
+    }
+
+    func testArticleLayoutKeepsEachDestinationOnceAtAllWidths() {
+        for agent in Agent.displayedAgents {
+            for section in UsageGuide.sections(for: agent) {
+                for width: CGFloat in [472, 634, 1442] {
+                    let rows = GuideArticleRow.rows(for: section, width: width)
+                    let placed = rows.flatMap { [$0.leading, $0.trailing].compactMap { $0 } }
+                    XCTAssertEqual(placed.map(\.id).sorted(), section.topics.map(\.id).sorted())
+                    for row in rows {
+                        if let trailing = row.trailing {
+                            XCTAssertGreaterThanOrEqual(width, 550)
+                            for topic in [row.leading, trailing] {
+                                if width < 1060 {
+                                    XCTAssertNil(topic.visual)
+                                    XCTAssertNil(topic.chart)
+                                }
+                                XCTAssertFalse(topic.source.isLocal)
+                            }
+                        }
+                    }
+                }
+                for topic in section.topics {
+                    guard let item = topic.visual?.text.last else { continue }
+                    for term in [item.zh, item.en] {
+                        XCTAssertTrue(section.matching(term)?.topics.contains(where: { $0.id == topic.id }) == true)
+                    }
+                }
+            }
+        }
     }
 
     func testComparisonsHaveBilingualLabelsAndOneValidScale() {

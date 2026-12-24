@@ -11,6 +11,8 @@ struct UsageGuideArticle: View {
     let width: CGFloat
     private var locale: AppLocale { store.locale }
     private var inset: CGFloat { width < 590 ? 18 : 24 }
+    private var innerWidth: CGFloat { width - 2 * inset }
+    private var gap: CGFloat { innerWidth >= 1060 ? 38 : 28 }
 
     var body: some View {
         if results.sections.isEmpty {
@@ -38,9 +40,7 @@ struct UsageGuideArticle: View {
     }
 
     private func chapter(_ section: GuideSection) -> some View {
-        let columns = width >= 600 ? 2 : 1
-        let topics = section.topics.filter { $0.chart == nil && !$0.source.isLocal }
-        return VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 23) {
             if results.searching || results.sections.count > 1 {
                 HStack(spacing: 12) {
                     Text(verbatim: section.title(locale))
@@ -50,48 +50,88 @@ struct UsageGuideArticle: View {
                     Rectangle().fill(.quaternary).frame(height: 1)
                 }
             }
-            ForEach(section.topics.filter { $0.source.isLocal || $0.chart != nil }) { topic in
-                if let chart = topic.chart {
-                    let layout = columns == 1 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 15))
-                        : AnyLayout(HStackLayout(alignment: .center, spacing: 30))
-                    layout {
-                        paragraph(topic)
-                        GuideFigure(chart: chart, locale: locale, tint: results.searching ? .blue : category?.articleTint ?? .blue)
+            ForEach(GuideArticleRow.rows(for: section, width: innerWidth)) { row in
+                if let trailing = row.trailing {
+                    let column = (innerWidth - gap) / 2
+                    HStack(alignment: .top, spacing: gap) {
+                        feature(row.leading, width: column)
+                        feature(trailing, width: column)
                     }
-                    .padding(.bottom, 6)
+                } else if let chart = row.leading.chart, innerWidth >= 550 {
+                    HStack(alignment: .center, spacing: gap) {
+                        feature(row.leading, width: (innerWidth - gap) / 2, inlineChart: false)
+                        figure(chart)
+                    }
                 } else {
-                    paragraph(topic)
-                }
-            }
-            Grid(alignment: .topLeading, horizontalSpacing: 30, verticalSpacing: 24) {
-                ForEach(Array(stride(from: 0, to: topics.count, by: columns)), id: \.self) { index in
-                    GridRow(alignment: .top) {
-                        ForEach(topics[index...].prefix(columns)) { topic in
-                            paragraph(topic)
-                                .gridCellColumns(index == topics.count - 1 ? columns : 1)
-                        }
-                    }
+                    feature(row.leading, width: innerWidth)
                 }
             }
         }
         .padding(.horizontal, inset)
-        .padding(.top, 26).padding(.bottom, 6)
+        .padding(.top, 24).padding(.bottom, 6)
     }
 
-    private func paragraph(_ topic: UsageTopic) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+    private func figure(_ chart: GuideComparison) -> some View {
+        GuideFigure(chart: chart, locale: locale, tint: results.searching ? .blue : category?.articleTint ?? .blue)
+    }
+
+    private func feature(_ topic: UsageTopic, width: CGFloat, inlineChart: Bool = true) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
             GuideArticleLink(topic: topic, locale: locale)
             if topic.source.isLocal {
                 UsageTopicDetails(topic: topic, agent: agent, store: store, now: now, showsSources: false)
+            } else if let visual = topic.visual {
+                GuideVisualView(visual: visual, locale: locale, width: width)
             } else {
                 Text(verbatim: topic.detail(locale))
-                    .font(.system(size: 13)).foregroundStyle(.primary.opacity(0.76))
-                    .lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 13)).foregroundStyle(.primary.opacity(0.78))
+                    .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
+                if inlineChart, let chart = topic.chart {
+                    figure(chart).padding(.top, 3)
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(width: max(0, width), alignment: .topLeading)
     }
+}
+
+/// Keep related visuals together when two complete tables fit. Never squeeze a reading sheet into a narrow column.
+struct GuideArticleRow: Identifiable {
+    let leading: UsageTopic
+    var trailing: UsageTopic?
+    var id: String { leading.id }
+
+    static func rows(for section: GuideSection, width: CGFloat) -> [Self] {
+        var topics = section.topics
+        if !topics.contains(where: { $0.source.isLocal }),
+           let first = topics.firstIndex(where: { if case .table = $0.visual { true } else { false } })
+                ?? topics.firstIndex(where: { $0.chart != nil || $0.visual != nil }) {
+            topics.insert(topics.remove(at: first), at: 0)
+        }
+        let wide = width >= 1060
+        if wide, !topics.contains(where: { $0.source.isLocal }) {
+            let figures = topics.filter { $0.chart != nil }
+            let visuals = topics.filter { $0.visual != nil }
+            let notes = topics.filter { !$0.requiresFullWidth }
+            topics = Array(visuals.prefix(1)) + figures + visuals.dropFirst() + notes
+        }
+        var rows = [Self]()
+        for topic in topics {
+            if let previous = rows.last, previous.trailing == nil,
+               !topic.source.isLocal, !previous.leading.source.isLocal,
+               wide || (width >= 550 && !topic.requiresFullWidth && !previous.leading.requiresFullWidth) {
+                rows[rows.count - 1].trailing = topic
+            } else {
+                rows.append(Self(leading: topic))
+            }
+        }
+        return rows
+    }
+}
+
+private extension UsageTopic {
+    var requiresFullWidth: Bool { source.isLocal || visual != nil || chart != nil }
 }
 
 private extension GuideCategory {
@@ -112,11 +152,11 @@ private struct GuideArticleHeader: View {
     let inset: CGFloat
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 21) {
+        VStack(alignment: .leading, spacing: 17) {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(verbatim: category.title(locale))
-                        .font(.system(size: 24, weight: .bold)).accessibilityAddTraits(.isHeader)
+                        .font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
                     Text(verbatim: category.subtitle(locale))
                         .font(.system(size: 13)).foregroundStyle(.secondary)
                 }
@@ -124,7 +164,7 @@ private struct GuideArticleHeader: View {
                 Spacer()
                 if let image = GuideArtwork.image(named: category.icon) {
                     Image(nsImage: image).resizable().scaledToFit()
-                        .frame(width: 56, height: 56).accessibilityHidden(true)
+                        .frame(width: 48, height: 48).accessibilityHidden(true)
                 }
             }
             HStack(alignment: .top, spacing: width >= 600 ? 18 : 10) {
@@ -142,7 +182,7 @@ private struct GuideArticleHeader: View {
                 }
             }
         }
-        .padding(inset)
+        .padding(.horizontal, inset).padding(.vertical, 18)
         .background(LinearGradient(colors: [category.articleTint.opacity(0.045), category.articleTint.opacity(0.15)],
                                    startPoint: .bottomLeading, endPoint: .topTrailing),
                     in: UnevenRoundedRectangle(topLeadingRadius: 15, topTrailingRadius: 15))
@@ -159,11 +199,14 @@ private struct GuideArticleLink: View {
         let kind = locale.text(topic.source == .plan ? "套餐说明" : topic.source == .web ? "官网查看" : "本机读数")
         let symbol = topic.source == .plan ? "book.closed" : "arrow.up.right"
         Link(destination: topic.url) {
-            (Text(verbatim: topic.title(locale)) + Text(" ") +
-             Text(Image(systemName: symbol)).font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary))
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(hovered ? Color.accentColor : .primary)
-                .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+            HStack(spacing: 9) {
+                GuideSymbol(icon: topic.icon)
+                (Text(verbatim: topic.title(locale)) + Text(" ") +
+                 Text(Image(systemName: symbol)).font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(hovered ? Color.accentColor : .primary)
+                    .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
+            }
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }

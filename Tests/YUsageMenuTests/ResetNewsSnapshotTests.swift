@@ -67,12 +67,26 @@ final class ResetNewsSnapshotTests: XCTestCase {
                             .frame(width: 540, height: 440)
                         try render(compact, store: store, dark: !english, file: output.appendingPathComponent("compact-" + name))
                     }
+                    if [.gemini, .copilot, .codex].contains(agent) {
+                        let readings = UsageGuide.sections(for: agent).flatMap(\.topics).filter { $0.source.isLocal }
+                        for (index, topic) in readings.enumerated() {
+                            let detail = UsageTopicDetails(topic: topic, agent: agent, store: store, now: now)
+                                .frame(width: 432).padding()
+                            try render(detail, store: store, dark: english, file: output.appendingPathComponent("reading-\(index)-" + name))
+                        }
+                    }
                     let width: CGFloat = english ? 508 : 682
                     for (index, category) in GuideCategory.categories(for: agent).enumerated() {
                         let article = UsageGuideArticle(results: UsageGuideResults(agent: agent, category: category, query: ""),
                                                         category: category, agent: agent, store: store, now: now, width: width)
                             .frame(width: width).padding(16)
                         try render(article, store: store, dark: english, file: output.appendingPathComponent("article-\(index)-" + name))
+                        if agent == .gemini && index == 0 {
+                            let wide = UsageGuideArticle(results: UsageGuideResults(agent: agent, category: category, query: ""),
+                                                         category: category, agent: agent, store: store, now: now, width: 1490)
+                                .frame(width: 1490, height: 810, alignment: .top).clipped().padding(16)
+                            try render(wide, store: store, dark: english, file: output.appendingPathComponent("wide-" + name))
+                        }
                     }
                 }
             }

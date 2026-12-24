@@ -57,11 +57,14 @@ struct UsageTopic: Identifiable, Sendable {
     let url: URL
     let references: [URL]
     let chart: GuideComparison?
+    let icon: GuideIcon
+    let visual: GuideVisual?
     var id: String { title.zh }
 
     init(_ source: Source, _ title: String, _ englishTitle: String,
          _ detail: String, _ englishDetail: String, _ action: String, _ englishAction: String,
-         _ url: String, _ references: String..., chart: GuideComparison? = nil) {
+         _ url: String, _ references: String..., chart: GuideComparison? = nil,
+         icon: GuideIcon, visual: GuideVisual? = nil) {
         self.source = source
         self.title = GuideText(title, englishTitle)
         self.detail = GuideText(detail, englishDetail)
@@ -70,6 +73,8 @@ struct UsageTopic: Identifiable, Sendable {
         self.url = URL(string: url)!
         self.references = references.map { URL(string: $0)! }
         self.chart = chart
+        self.icon = icon
+        self.visual = visual
     }
 }
 
@@ -90,6 +95,7 @@ struct GuideSection: Identifiable, Sendable {
         return keeping {
             topicIDs.contains($0.id) || $0.title.contains(query) || $0.detail.contains(query)
                 || $0.action.contains(query) || $0.chart?.contains(query) == true
+                || $0.visual?.text.contains(where: { $0.contains(query) }) == true
         }
     }
 

@@ -252,11 +252,12 @@ private extension UsageTopic.Source {
     }
 }
 
-private struct GuideMeter: View {
+struct GuideMeter: View {
     let window: UsageGuideReading.Window
     let locale: AppLocale
     let stale: Bool
     let secondary: Bool
+    var compact = false
     @Environment(\.colorScheme) private var appearance
 
     private var tint: Color {
@@ -269,8 +270,8 @@ private struct GuideMeter: View {
         let reset = window.reset ?? locale.text("重置时间未知")
         let number = window.remaining.formatted(.number.locale(locale.foundation).precision(.fractionLength(0...1)))
         let amount = HStack(alignment: .firstTextBaseline, spacing: 1) {
-            Text(number).font(.system(size: 35, weight: .semibold)).monospacedDigit()
-            Text("%").font(.system(size: 24, weight: .semibold))
+            Text(number).font(.system(size: compact ? 23 : 35, weight: .semibold)).monospacedDigit()
+            Text("%").font(.system(size: compact ? 16 : 24, weight: .semibold))
         }
         .foregroundStyle(stale ? Color.secondary : Color.primary)
         let time = Text(reset).font(.system(size: 12)).foregroundStyle(.secondary)
