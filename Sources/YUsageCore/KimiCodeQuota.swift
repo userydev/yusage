@@ -45,15 +45,20 @@ enum KimiCodeQuota {
     private struct Interval: Decodable {
         let duration: Number?
         let timeUnit: String?
+        let time_unit: String?
 
         var period: QuotaPeriod? {
-            guard let duration = duration?.value else { return nil }
+            guard let duration = duration?.value, let rawUnit = timeUnit ?? time_unit else { return nil }
+            let unit = rawUnit.uppercased()
+            let prefix = "TIME_UNIT_"
+            let name = unit.hasPrefix(prefix) ? String(unit.dropFirst(prefix.count)) : unit
             let seconds: Double
-            switch (timeUnit ?? "").uppercased() {
-            case let unit where unit.contains("MINUTE"): seconds = duration * 60
-            case let unit where unit.contains("HOUR"): seconds = duration * 3_600
-            case let unit where unit.contains("DAY"): seconds = duration * 86_400
-            case "", "SECOND", "SECONDS", "TIME_UNIT_SECOND": seconds = duration
+            switch name {
+            case "SECOND", "SECONDS": seconds = duration
+            case "MINUTE", "MINUTES": seconds = duration * 60
+            case "HOUR", "HOURS": seconds = duration * 3_600
+            case "DAY", "DAYS": seconds = duration * 86_400
+            case "WEEK", "WEEKS": seconds = duration * 604_800
             default: return nil
             }
             switch seconds {

@@ -324,7 +324,7 @@ private struct AgentMethodPanel: View {
                 Text(locale.text("仅检查登录配置"))
             } else if let reading = store.menuReading(for: agent) {
                 let stamp = PanelDate.stamp(reading.capturedAt, relativeTo: now)
-                let stale = reading.isStale(at: now) || store.issues[agent] != nil
+                let stale = reading.isStale(at: now) || store.issues[agent.quotaOwner] != nil
                 let label = locale.text(reading.source == .geminiImport ? "导入快照 · %@" :
                                         (stale ? "上次读数 %@" : "本机读数 · %@"), stamp)
                 Text(label).fixedSize()

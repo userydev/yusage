@@ -117,6 +117,21 @@ final class RefreshQueueTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("quota.json").path))
     }
 
+    func testManualRefreshAfterSkippedProbeGetsItsOwnTurn() throws {
+        var queue = RefreshQueue()
+        XCTAssertTrue(queue.begin(agents: [.codex], forceCredits: false))
+        XCTAssertFalse(queue.startProbe(.codex, monitoring: false))
+        // The task group has not yet collected the skipped result.
+        XCTAssertFalse(queue.begin(agents: [.codex], forceCredits: false, manual: true))
+        queue.finishProbe(.codex)
+        queue.advance()
+        XCTAssertTrue(queue.startProbe(.codex, monitoring: false))
+        XCTAssertEqual(queue.active?.manualAgents, [.codex])
+        queue.finishProbe(.codex)
+        queue.advance()
+        XCTAssertNil(queue.active)
+    }
+
     func testManualRecheckSurvivesMergingWithMonitoringRequest() throws {
         var queue = RefreshQueue()
         XCTAssertTrue(queue.begin(agents: [.codex], forceCredits: false))

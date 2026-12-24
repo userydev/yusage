@@ -169,6 +169,16 @@ struct RefreshQueue {
         return false
     }
 
+    // Remove a skipped background probe before yielding. A manual request arriving
+    // before the task group consumes its nil result must start a fresh probe.
+    mutating func startProbe(_ agent: Agent, monitoring: Bool) -> Bool {
+        guard active?.shouldProbe(agent, monitoring: monitoring) == true else {
+            finishProbe(agent)
+            return false
+        }
+        return true
+    }
+
     mutating func finishProbe(_ agent: Agent) {
         active?.agents.remove(agent)
         active?.manualAgents.remove(agent)
@@ -338,8 +348,6 @@ final class UsageStore: ObservableObject {
         guard owner.monitorsQuota, !(offline && (owner.quotaNeedsNetwork || owner == .gemini)),
               retryAt(owner, now: .now) == nil else { return }
         if case .checking = manualChecks[owner] { return }
-        manualChecks[owner] = .checking
-        // An existing refresh may drain this request. Finish feedback with the actual report.
         await refresh(agent: owner)
     }
 
@@ -353,8 +361,10 @@ final class UsageStore: ObservableObject {
             refreshPolicy.shouldRead($0, reading: quota.readings[$0], activity: activity,
                                      manual: manual || forceCredits, now: .now)
         }
-        guard !selected.isEmpty || forceCredits,
-              quotaQueue.begin(agents: Set(selected), forceCredits: forceCredits, manual: manual) else { return }
+        guard !selected.isEmpty || forceCredits else { return }
+        // Mark only admitted requests. An existing refresh may drain this request.
+        if manual, let owner = selected.first { manualChecks[owner] = .checking }
+        guard quotaQueue.begin(agents: Set(selected), forceCredits: forceCredits, manual: manual) else { return }
         refreshing = true
         defer { refreshing = false }
         while let request = quotaQueue.active {
@@ -366,7 +376,7 @@ final class UsageStore: ObservableObject {
 
     private func readQuota(_ agent: Agent) async -> ProbeReport? {
         guard !offline || agent == .claude || agent == .opencode else { return nil }
-        guard quotaQueue.active?.shouldProbe(agent, monitoring: isMonitoring(agent)) == true else { return nil }
+        guard quotaQueue.startProbe(agent, monitoring: isMonitoring(agent)) else { return nil }
         return await quotaProbe(agent, quotaQueue.active?.manualAgents.contains(agent) == true)
     }
 
@@ -377,7 +387,10 @@ final class UsageStore: ObservableObject {
             for await (agent, report) in group {
                 let manual = quotaQueue.active?.manualAgents.contains(agent) == true
                 quotaQueue.finishProbe(agent)
-                guard let report else { continue }
+                guard let report else {
+                    if manual { manualChecks[agent] = .finished(at: .now, updated: false, issue: .unavailable) }
+                    continue
+                }
                 let updated = agent == .gemini ? acceptGoogleUsage(report) : await apply(report, for: agent)
                 if manual, case .checking = manualChecks[agent] {
                     flushQuota()

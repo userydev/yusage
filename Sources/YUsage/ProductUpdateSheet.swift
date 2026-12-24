@@ -10,7 +10,19 @@ struct ProductUpdateSheet: View {
 
     enum Phase: Equatable {
         case checking, current, available(ProductUpdate.Release), downloading(ProductUpdate.Release)
-        case ready(ProductUpdate.Download), opened, failed(ProductUpdate.Failure)
+        case ready(ProductUpdate.Download), opened, revealed, failed(ProductUpdate.Failure)
+
+        func discardUnclaimedDownload() {
+            if case .ready(let download) = self { download.discard() }
+        }
+
+        @MainActor
+        func handOff(open: (URL) -> Bool, reveal: ([URL]) -> Void) -> Phase {
+            guard case .ready(let download) = self else { return self }
+            if open(download.file) { return .opened }
+            reveal([download.file])
+            return .revealed
+        }
     }
 
     var body: some View {
@@ -38,9 +50,7 @@ struct ProductUpdateSheet: View {
         .frame(width: 395, alignment: .leading)
         .padding(23)
         .task(id: phase) { await perform(phase) }
-        .onDisappear {
-            if case .ready(let download) = phase { download.discard() }
-        }
+        .onDisappear { phase.discardUnclaimedDownload() }
     }
 
     private var busy: Bool {
@@ -83,6 +93,8 @@ struct ProductUpdateSheet: View {
                   systemImage: "checkmark.circle")
         case .opened:
             Text(locale.text("请先退出 YUsage，再将新版拖入「应用程序」并选择替换。"))
+        case .revealed:
+            Text(locale.text("未能自动打开安装包。请在访达中手动打开已选中的 DMG 文件。"))
         case .failed(let failure):
             Label(locale.text(failure.message), systemImage: failure == .offline ? "wifi.slash" : "exclamationmark.circle")
         }
@@ -93,13 +105,10 @@ struct ProductUpdateSheet: View {
         case .available(let release):
             Button(locale.text("下载更新")) { phase = .downloading(release) }
                 .buttonStyle(.borderedProminent)
-        case .ready(let download):
+        case .ready:
             Button(locale.text("打开安装包")) {
-                if NSWorkspace.shared.open(download.file) {
-                    phase = .opened
-                } else {
-                    NSWorkspace.shared.activateFileViewerSelecting([download.file])
-                }
+                phase = phase.handOff(open: { NSWorkspace.shared.open($0) },
+                                      reveal: { NSWorkspace.shared.activateFileViewerSelecting($0) })
             }
             .buttonStyle(.borderedProminent)
         case .opened:

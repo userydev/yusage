@@ -513,6 +513,19 @@ final class YUsageCoreTests: XCTestCase {
         XCTAssertEqual(unknown.issue, .noWindows)
     }
 
+    func testKimiRecognizesExplicitWindowUnitsWithoutGuessing() throws {
+        let fixture = Data(#"""
+            {"limits":[{"window":{"duration":604800},"detail":{"limit":20,"used":19}},
+                       {"window":{"duration":7,"timeUnit":"WORKDAY"},"detail":{"limit":20,"used":18}},
+                       {"window":{"duration":300,"time_unit":"TIME_UNIT_MINUTE"},"detail":{"limit":20,"used":2}},
+                       {"window":{"duration":1,"time_unit":"TIME_UNIT_WEEK"},"detail":{"limit":20,"used":5}}]}
+            """#.utf8)
+        let report = try KimiCodeQuota.read(fixture, account: "fixture", at: start)
+        let windows = try XCTUnwrap(report.reading?.groups.first?.windows)
+        XCTAssertEqual(windows[.fiveHours]?.remaining, 90)
+        XCTAssertEqual(windows[.week]?.remaining, 75)
+    }
+
     func testKimiUsageReadsBothExplicitPeriodsAndTheirResetTimes() throws {
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-11T22:00:00Z"))
         let fixture = Data(#"""

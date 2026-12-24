@@ -52,6 +52,27 @@ final class ProductUpdateTests: XCTestCase {
         }
     }
 
+    func testFinderHandoffKeepsVerifiedFileAfterClosingSheet() async throws {
+        let update = service(metadata())
+        let result = try await update.check()
+        let release = try XCTUnwrap(result)
+        let download = try await update.download(release)
+        defer { download.discard() }
+        let ready = ProductUpdateSheet.Phase.ready(download)
+        var selected: [URL] = []
+        let fallback = ready.handOff(open: { _ in false }, reveal: { selected = $0 })
+        XCTAssertEqual(fallback, .revealed)
+        XCTAssertEqual(selected, [download.file])
+        fallback.discardUnclaimedDownload()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: download.file.path))
+        let opened = ready.handOff(open: { _ in true }, reveal: { _ in XCTFail("Unexpected Finder handoff") })
+        XCTAssertEqual(opened, .opened)
+        opened.discardUnclaimedDownload()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: download.file.path))
+        ready.discardUnclaimedDownload()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: download.file.path))
+    }
+
     func testRejectsUnexpectedMetadataAndDownloads() async throws {
         let original = metadata()
         let malformed = [

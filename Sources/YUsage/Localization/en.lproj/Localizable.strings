@@ -492,6 +492,7 @@
 "请先退出 YUsage，再将新版拖入「应用程序」并选择替换。" = "Quit YUsage, then drag the new app to Applications and choose Replace.";
 "下载更新" = "Download Update";
 "打开安装包" = "Open Disk Image";
+"未能自动打开安装包。请在访达中手动打开已选中的 DMG 文件。" = "YUsage couldn’t open the disk image. Open the selected DMG file in Finder.";
 "当前以离线模式运行。请正常启动 YUsage 后再检查更新。" = "YUsage is running offline. Relaunch normally to check for updates.";
 "此构建没有版本信息，请到 GitHub 发布页查看最新版本。" = "This build has no version number. Visit GitHub Releases for the latest version.";
 "暂时无法连接 GitHub，请稍后重试。" = "Could not reach GitHub. Try again later.";
