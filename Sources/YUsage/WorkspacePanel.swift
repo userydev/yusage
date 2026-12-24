@@ -10,12 +10,20 @@ enum WorkspaceRoute: Hashable {
 
 @MainActor
 final class WorkspaceNavigation: ObservableObject {
-    @Published var selection: WorkspaceRoute? = .overview { didSet { compactSidebar = false } }
+    @Published var selection: WorkspaceRoute? = .overview {
+        didSet { compactSidebar = false; focusMethods = false }
+    }
+    private(set) var focusMethods = false
     @Published var unreadOnly = false
     @Published var showsSources = false
     @Published var showsSidebar = true
     @Published var compactSidebar = false
     static let compactWidth: CGFloat = 760
+
+    func showMethods(for agent: Agent) {
+        select(.account(agent))
+        focusMethods = true
+    }
 
     func select(_ route: WorkspaceRoute) {
         unreadOnly = false
@@ -32,6 +40,7 @@ struct WorkspacePanel: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var navigation: WorkspaceNavigation
     var fixedNow: Date? = nil
+    @State private var showingUpdate = false
     @Environment(\.colorScheme) private var appearance
     private var locale: AppLocale { store.locale }
 
@@ -43,8 +52,12 @@ struct WorkspacePanel: View {
                     if !compact && navigation.showsSidebar { sidebar.frame(minWidth: 188, idealWidth: 195, maxWidth: 218) }
                     Group {
                         switch navigation.selection {
-                        case .account(let agent): AgentMethodPanel(agent: agent, store: store, fixedNow: fixedNow).id(agent)
-                        case .overview, nil: QuotaPanel(store: store, openWorkspace: navigation.select, fixedNow: fixedNow)
+                        case .account(let agent):
+                            AgentMethodPanel(agent: agent, store: store, fixedNow: fixedNow,
+                                             focusMethods: navigation.focusMethods).id(agent)
+                        case .overview, nil:
+                            QuotaPanel(store: store, openWorkspace: navigation.select,
+                                       showMethods: navigation.showMethods, fixedNow: fixedNow)
                         case .messages(let agent):
                             MessagesPanel(store: store, agent: Binding(get: { agent }, set: { navigation.selection = .messages($0) }),
                                           unreadOnly: $navigation.unreadOnly, showsSources: $navigation.showsSources, fixedNow: fixedNow)
@@ -58,6 +71,9 @@ struct WorkspacePanel: View {
                     sidebar.frame(width: 195).background(.regularMaterial).onExitCommand { navigation.compactSidebar = false }
                 }
             }
+        }
+        .sheet(isPresented: $showingUpdate) {
+            ProductUpdateSheet(locale: locale, offline: store.offline)
         }
         .environment(\.locale, locale.foundation)
     }
@@ -110,6 +126,24 @@ struct WorkspacePanel: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button { showingUpdate = true } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.down.circle").foregroundStyle(Color.accentColor)
+                    Text(locale.text("检查更新")).fontWeight(.medium)
+                    Spacer(minLength: 2)
+                    if let version = ProductUpdate.installedVersion {
+                        Text(verbatim: "v" + version).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                }
+                .font(.callout)
+                .padding(.horizontal, 15).frame(height: 42).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(locale.text("检查 YUsage 的新版本"))
+            .background(.bar)
+            .overlay(alignment: .top) { Divider() }
+        }
     }
 }
 
@@ -134,18 +168,17 @@ private struct AgentMethodPanel: View {
     private var locale: AppLocale { store.locale }
 
     let fixedNow: Date?
+    let focusMethods: Bool
     @State private var query = ""
     @State private var category: GuideCategory?
     @State private var dialog: Dialog?
 
     private enum Dialog: Identifiable {
-        case topic(UsageTopic), method, googleImport, about
+        case topic(UsageTopic), googleImport
         var id: String {
             switch self {
             case .topic(let topic): topic.id
-            case .method: "method"
             case .googleImport: "import"
-            case .about: "about"
             }
         }
     }
@@ -161,11 +194,14 @@ private struct AgentMethodPanel: View {
             TimelineView(.periodic(from: .now, by: 30)) { timeline in
                 let now = fixedNow ?? timeline.date
                 let results = UsageGuideResults(agent: agent, category: category, query: query)
+                let home = category == nil && !results.searching
+                let split = home && width >= 1030
+                let directoryWidth = split ? (width - 24) * 0.56 : width
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: home ? [] : [.sectionHeaders]) {
                             Color.clear.frame(height: 0).id("management")
-                            if category == nil && !results.searching {
+                            if home {
                                 managementHeader(now)
                                 if let overview = results.overview {
                                     GuideQuotaCard(section: overview, agent: agent, store: store, now: now, width: width) {
@@ -173,26 +209,43 @@ private struct AgentMethodPanel: View {
                                     }
                                     .padding(.bottom, 10)
                                 }
+                                if !split {
+                                    methodShortcut { proxy.scrollTo("methods", anchor: .top) }
+                                }
                             }
                             Section {
-                                if category == nil && !results.searching {
-                                    GuideCategoryCards(categories: GuideCategory.categories(for: agent), locale: locale, width: width) {
-                                        category = $0
+                                if home {
+                                    if split {
+                                        HStack(alignment: .top, spacing: 24) {
+                                            directory(width: directoryWidth)
+                                            methodSteps
+                                        }
+                                    } else {
+                                        directory(width: width)
+                                        methodTitle.id("methods")
+                                        methodSteps
                                     }
                                 } else {
                                     UsageGuideArticle(results: results, category: category, agent: agent, store: store,
                                                       now: now, width: width)
                                 }
                             } header: {
-                                UsageGuideControls(locale: locale, agentName: agent.managementName, results: results,
-                                                   category: $category, query: $query)
-                                    .background(paper)
+                                HStack(alignment: .center, spacing: 24) {
+                                    UsageGuideControls(locale: locale, agentName: agent.managementName, results: results,
+                                                       category: $category, query: $query)
+                                        .frame(width: directoryWidth)
+                                    if split { methodTitle }
+                                }
+                                .background(paper)
                             }
                         }
                         .padding(.horizontal, inset).padding(.bottom, 24)
                     }
                     .onChange(of: category?.id) { resetScroll(proxy) }
                     .onChange(of: query) { resetScroll(proxy) }
+                    .onAppear {
+                        if focusMethods && !split { proxy.scrollTo("methods", anchor: .top) }
+                    }
                 }
             }
         }
@@ -201,13 +254,6 @@ private struct AgentMethodPanel: View {
             switch selection {
             case .googleImport:
                 GoogleImportSheet(store: store)
-            case .method:
-                guideSheet(locale.text("额度获取方式")) { methodSteps }
-            case .about:
-                guideSheet(locale.text("关于用量与权益")) {
-                    Text(locale.text("资料核对 %@ · 权益因账号和地区而异，余额与费用请以官网为准。", UsageGuide.reviewed))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             case .topic(let topic):
                 guideSheet(topic.title(locale)) {
                     TimelineView(.periodic(from: .now, by: 30)) { timeline in
@@ -253,7 +299,12 @@ private struct AgentMethodPanel: View {
                         .fixedSize().padding(.trailing, 5)
                     refresh.fixedSize()
                 }
-                moreActions
+                if agent == .gemini {
+                    Button { dialog = .googleImport } label: {
+                        Image(systemName: "square.and.arrow.down").frame(width: 15, height: 19)
+                    }
+                    .help(locale.text("导入读数")).accessibilityLabel(locale.text("导入读数"))
+                }
             }
             .frame(height: 75)
             if agent.monitorsQuota, let message = refresh.feedback {
@@ -282,25 +333,34 @@ private struct AgentMethodPanel: View {
         .font(.callout).monospacedDigit().foregroundStyle(.secondary)
     }
 
-    private var moreActions: some View {
-        Menu {
-            Button { dialog = .method } label: {
-                Label(locale.text("额度获取方式"), systemImage: "internaldrive")
+    private func directory(width: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            GuideCategoryCards(categories: GuideCategory.categories(for: agent), locale: locale, width: width) {
+                category = $0
             }
-            if agent == .gemini {
-                Button { dialog = .googleImport } label: {
-                    Label(locale.text("导入读数"), systemImage: "square.and.arrow.down")
-                }
-            }
-            Divider()
-            Button { dialog = .about } label: {
-                Label(locale.text("关于用量与权益"), systemImage: "info.circle")
-            }
-        } label: {
-            Image(systemName: "ellipsis").frame(width: 15, height: 19)
+            Label(locale.text("内置权益资料 · %@ 核对 · 随应用版本更新", UsageGuide.reviewed), systemImage: "book.closed")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .menuIndicator(.hidden).fixedSize()
-        .help(locale.text("更多操作")).accessibilityLabel(locale.text("更多操作"))
+        .frame(width: width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func methodShortcut(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Label(locale.text("额度获取方式"), systemImage: "terminal")
+                    .fontWeight(.medium).fixedSize()
+                Text(locale.text(agent.quotaMethod)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.down").foregroundStyle(.secondary)
+            }
+            .font(.callout).padding(.horizontal, 5).padding(.vertical, 5)
+            .multilineTextAlignment(.leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(agent.refreshHelp(paths: store.claudeQuotaPaths, locale: locale))
     }
 
     private func guideSheet(_ title: String, @ViewBuilder content: () -> some View) -> some View {
@@ -325,47 +385,32 @@ private struct AgentMethodPanel: View {
         .padding(22)
     }
 
-    private var methodSteps: some View {
-        let steps = agent.quotaSteps(paths: store.claudeQuotaPaths)
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(locale.text(agent == .claude ? "只读本地文件，不执行命令，不联网" : agent.quotaAccess))
+    private var methodTitle: some View {
+        HStack {
+            Text(locale.text("额度获取方式")).font(.system(size: 17, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Label(locale.text(agent.quotaAccess), systemImage: agent.quotaNeedsNetwork || agent == .gemini ? "network" : "internaldrive")
                 .font(.callout).foregroundStyle(.secondary)
-            if agent == .gemini {
-                Text(locale.text("扩展使用 Chrome 默认账号。退出 YUsage 或离线启动后，扩展仍会查询。关闭 Gemini 监控可暂停扩展。"))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                methodStep(step, number: steps.count > 1 ? index + 1 : nil)
-            }
         }
+        .frame(height: 59)
     }
 
-    private func methodStep(_ step: QuotaStep, number: Int?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            if let number {
-                Text(String(number))
-                    .font(.system(.caption, design: .rounded, weight: .semibold))
-                    .foregroundStyle(ink)
-                    .frame(width: 20, height: 20)
-                    .background(ink.opacity(0.10), in: Circle())
-                    .accessibilityHidden(true)
+    private var methodSteps: some View {
+        let steps = agent.quotaSteps(paths: store.claudeQuotaPaths)
+        return VStack(alignment: .leading, spacing: 18) {
+            ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                QuotaStepView(step: step, number: index + 1, locale: locale)
             }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(locale.text(step.title)).fontWeight(.semibold)
-                Text(locale.text(step.explanation))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if agent == .gemini, let url = URL(string: step.value), GooglePanels.allows(url) != nil {
-                    Link(step.value, destination: url)
-                } else {
-                    Text(verbatim: step.value)
-                        .font(.system(.callout, design: .monospaced))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
+            if agent == .gemini {
+                Label(locale.text("扩展使用 Chrome 默认账号。退出 YUsage 或离线启动后，扩展仍会查询。关闭 Gemini 监控可暂停扩展。"),
+                      systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 5)
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(GuideSurface())
     }
 
     private var monitoring: Binding<Bool> {
@@ -379,4 +424,52 @@ private struct AgentMethodPanel: View {
     }
 
     private var ink: Color { Color(nsColor: agent.ink(dark: appearance == .dark)) }
+}
+
+private struct QuotaStepView: View {
+    let step: QuotaStep
+    let number: Int
+    let locale: AppLocale
+    @State private var copied = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 11) {
+            Text(String(number))
+                .font(.system(.callout, design: .rounded, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 23, height: 23)
+                .background(Color.accentColor.opacity(0.1), in: Circle())
+            VStack(alignment: .leading, spacing: 6) {
+                Text(locale.text(step.title)).font(.system(size: 14, weight: .semibold))
+                    .padding(.top, 2)
+                Text(locale.text(step.explanation)).font(.callout).lineSpacing(2)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text(verbatim: step.value)
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        copied = NSPasteboard.general.setString(step.value, forType: .string)
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .foregroundStyle(copied ? Color.green : Color.secondary)
+                            .frame(width: 21, height: 21).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(locale.text(copied ? "已复制" : "复制内容"))
+                    .accessibilityLabel(locale.text(copied ? "已复制" : "复制内容") + " · " + locale.text(step.title))
+                    .task(id: copied) {
+                        guard copied else { return }
+                        try? await Task.sleep(for: .seconds(1.5))
+                        if !Task.isCancelled { copied = false }
+                    }
+                }
+                .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
+                .background(.secondary.opacity(0.085), in: RoundedRectangle(cornerRadius: 8))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
 }

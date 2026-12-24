@@ -6,6 +6,8 @@
 
 公开版从 `main` 发布。只挑选符合[产品范围](product.md)的改动。核对工作树、远端和发布账号。更新 `scripts/Info.plist` 的短版本号和递增的构建号。扩展有改动时同步更新 `ChromeExtension/manifest.json`、两种语言的指南和下载文件名。保留扩展 ID 及现有数据路径。
 
+定期按官方来源手动核对 [Guides](../Sources/YUsage/Guides) 中的中英文正文、卡片摘要、图表和链接。完成全量核对后，在 [AgentUsageGuide.swift](../Sources/YUsage/AgentUsageGuide.swift) 更新 `UsageGuide.reviewed`。资料随应用打包，无需单独部署。
+
 ## 测试与打包
 
 使用 macOS、Swift 6、Xcode 命令行工具、Node.js 和 Python 3。在待发布提交的干净工作树中运行下列命令。设置截图目录可以执行界面截图测试。
@@ -27,9 +29,11 @@ sh scripts/package-release.sh
 
 ## 发布清单
 
+- [ ] 离线检查各 Agent 的额度获取步骤、命令复制和中英文权益目录。确认浏览资料和离线检查更新均不发请求。
 - [ ] 用浏览器在干净环境下载，保留下载属性，检查系统提示和首次打开入口。分别记录 Apple 芯片、Intel 和最低支持系统的实测范围。
 - [ ] 用旧版模拟设置覆盖升级，核对语言、固定项、静音选择、额度历史、消息与旧索引。确认无日历、会话或 Token 分析入口。
 - [ ] 检查五种额度状态、深浅色和中英文。核对周期、公开和到账三类开关，覆盖拒绝授权、重新授权和测试通知。
 - [ ] 在隔离浏览器配置中加载扩展，检查暂停、恢复、限流退避。用 `swift run YUsage --probe-public-feeds` 检查五个公开源，回放单源失败测试并验证[精选示例](feed.md)。
 - [ ] 检查双语 README、本地链接、图片和版本号。发布提交和注解标签使用发布账号的 GitHub noreply 地址。标签 `vX.Y.Z` 必须与短版本一致。
 - [ ] 从同一提交打包并复核。在发布页上传 DMG、ZIP 和校验文件，写明签名及公证状态、升级保留项和扩展重载步骤。发布后重新下载并核验文件、标签与远端 `main`。
+- [ ] 确认 GitHub 最新正式版包含 `YUsage-vX.Y.Z-macOS.dmg`，附件元数据中的 `size` 和 `digest` 与本地文件大小和 SHA-256 一致。验证「检查更新」只提供更高版本，校验失败时不能打开安装包。

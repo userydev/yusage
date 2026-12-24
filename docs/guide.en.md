@@ -73,7 +73,7 @@ Filter by agent or unread status, check scheduled times in your time zone, and o
 
 - The [feed configuration](../Sources/YUsageCore/PublicResetPost.swift) defines the [five public sources and polling intervals](../README.en.md#reset-data-sources). Both X accounts are read through FxTwitter. The GeminiReset RSS feed covers one-off resets from `@_mohansolo`, `@_anshulr` and `@antigravity`. YUsage merges matching original posts, mirrors and [curated entries](feed.en.md).
 - [Codex reset cards](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex) are separate from ordinary credits. Only the Claude Desktop cache supplies Claude cards. Paused, expired or unavailable cards are excluded. Missing inventory stays unknown. The first reading after switching accounts establishes a new baseline. [Response parsers](../Sources/YUsageCore/ProviderDecoders.swift) · [Arrival detection](../Sources/YUsageCore/CreditMonitoring.swift)
-- Antigravity supplies model quotas through `agy /quota` and Google AI credits through `/credits`. Google AI and Flow balances can overlap, so avoid adding them together. [Quota sources and refresh rules](product.en.md)
+- YUsage calls Antigravity’s `agy` 1.1.11 or later with `-p /quota` for model quotas and `-p /credits` for Google AI credits. Google AI and Flow balances can overlap, so avoid adding them together. [Quota sources and refresh rules](product.en.md)
 
 ## FAQ
 

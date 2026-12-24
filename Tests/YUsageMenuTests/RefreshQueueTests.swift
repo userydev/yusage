@@ -349,11 +349,13 @@ extension RefreshQueueTests {
         XCTAssertEqual(steps(.claude), [
             "/test/user/Library/Application Support/Claude/Cache.noindex/Cache_Data",
             "/test/user/custom data/claude-statusline.json",
-            "/test/user/Library/Application Support/Claude/plan-usage-history.json"
+            "/test/user/Library/Application Support/Claude/plan-usage-history.json",
+            "/Applications/YUsage.app/Contents/MacOS/YUsage --capture-claude-statusline"
         ])
         let help = Agent.claude.refreshHelp(paths: paths, locale: .simplifiedChinese)
         let claude = Agent.claude.quotaSteps(paths: paths)
-        XCTAssertEqual(claude.map(\.title), ["Claude Desktop 缓存", "Claude Code Status Line（状态栏）", "Claude Desktop 用量历史"])
+        XCTAssertEqual(claude.map(\.title), ["Claude Desktop 缓存", "Claude Code Status Line（状态栏）",
+                                            "Claude Desktop 用量历史", "可选接入 · 状态栏命令"])
         XCTAssertTrue(claude[1].explanation.contains("Claude Code CLI"))
         XCTAssertTrue(claude[1].explanation.contains("快照"))
         for agent in [Agent.codex, .claude] {
@@ -362,12 +364,13 @@ extension RefreshQueueTests {
         XCTAssertTrue(help.contains("不执行命令，不联网"))
         XCTAssertFalse(help.contains("https://"))
         XCTAssertEqual(steps(.codex), ["codex app-server --listen stdio://", "account/rateLimits/read"])
-        XCTAssertEqual(steps(.antigravity), ["agy --version", "agy -p /quota --output-format json --print-timeout 12s"])
+        XCTAssertEqual(steps(.antigravity), ["agy --version", "agy -p /quota --output-format json --print-timeout 12s",
+                                             "agy -p /credits --output-format json --print-timeout 12s"])
         XCTAssertEqual(steps(.grok), ["grok --help", "grok whoami --format json", "grok usage --json"])
         XCTAssertEqual(steps(.cursor), steps(.grok))
         XCTAssertEqual(steps(.kimi), ["GET https://api.kimi.com/coding/v1/usages"])
         XCTAssertTrue(steps(.copilot).first?.hasPrefix("copilot --headless --stdio ") == true)
-        XCTAssertEqual(steps(.copilot).last, "auth.getStatus → account.getQuota")
+        XCTAssertEqual(Array(steps(.copilot).suffix(2)), ["auth.getStatus", "account.getQuota"])
         XCTAssertTrue(steps(.opencode).first?.hasSuffix("/opencode/auth.json") == true)
     }
 }

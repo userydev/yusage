@@ -49,4 +49,16 @@ final class WorkspaceNavigationTests: XCTestCase {
         navigation.select(.overview)
         XCTAssertEqual(navigation.selection, .overview)
     }
+
+    func testMethodsShortcutFocusesOnlyTheSelectedAgent() {
+        let navigation = WorkspaceNavigation()
+        navigation.showMethods(for: .cursor)
+        XCTAssertEqual(navigation.selection, .account(.grok))
+        XCTAssertTrue(navigation.focusMethods)
+        navigation.selection = .account(.codex)
+        XCTAssertFalse(navigation.focusMethods)
+        navigation.showMethods(for: .claude)
+        navigation.select(.overview)
+        XCTAssertFalse(navigation.focusMethods)
+    }
 }

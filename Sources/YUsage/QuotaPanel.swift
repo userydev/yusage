@@ -5,6 +5,7 @@ import YUsageCore
 struct QuotaPanel: View {
     @ObservedObject var store: UsageStore
     let openWorkspace: (WorkspaceRoute) -> Void
+    let showMethods: (Agent) -> Void
     var fixedNow: Date? = nil
     @State private var expanded: Set<Agent> = []
     @Environment(\.colorScheme) private var appearance
@@ -292,7 +293,7 @@ private extension QuotaPanel {
             }
             if agent == .gemini { GoogleBalancesRow(store: store, now: now) }
             QuotaMethodRow(agent: agent, store: store, now: now) {
-                openWorkspace(.account(agent))
+                showMethods(agent)
             }
             .padding(.top, 3)
             agentUpdates(agent, activity: activity, now: now, ink: ink)

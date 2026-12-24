@@ -62,6 +62,11 @@ final class ResetNewsSnapshotTests: XCTestCase {
                         .frame(width: english ? 540 : 920, height: 715)
                     let name = "guide-\(agent.rawValue)-\(language.rawValue).png"
                     try render(page, store: store, dark: english, file: output.appendingPathComponent(name))
+                    if [.gemini, .claude, .codex, .copilot, .antigravity].contains(agent) {
+                        let wide = WorkspacePanel(store: store, navigation: navigation, fixedNow: now)
+                            .frame(width: 1320, height: 855)
+                        try render(wide, store: store, dark: english, file: output.appendingPathComponent("methods-" + name))
+                    }
                     if agent == .gemini {
                         let compact = WorkspacePanel(store: store, navigation: navigation, fixedNow: now)
                             .frame(width: 540, height: 440)

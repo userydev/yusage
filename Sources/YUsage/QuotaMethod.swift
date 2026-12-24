@@ -40,37 +40,46 @@ extension Agent {
         case .gemini:
             [
                 QuotaStep("Gemini · Chrome 扩展",
-                          "每 10 分钟查询 5 小时、周额度和重置时间。立即联网查询请点扩展里的「刷新全部」。",
-                          "GET gemini.google.com · UsagePageQuery"),
+                          "每 10 分钟查询 5 小时和周额度、重置时间及网页返回的 AI 点数。立即查询请点扩展里的「刷新全部」。",
+                          "GET gemini.google.com · GraphQL UsagePageQuery"),
                 QuotaStep("Google AI 点数",
-                          "读取 Google One 点数页的余额。未返回时保留上次读数和时间。",
-                          "GET one.google.com/ai/activity"),
+                          "扩展读取 Google One 的余额。与 Gemini 都返回 AI 点数时，使用较新的读数。",
+                          "GET https://one.google.com/ai/activity?hl=en"),
                 QuotaStep("Flow 可用点数",
                           "查询 Flow 可用总额和重置时间。总额可能包含 Google AI 点数，两项不能相加。",
-                          "GET flow.google.com → POST nzlxg"),
+                          "GET https://flow.google.com/ → POST batchexecute · nzlxg"),
                 QuotaStep("Colab 计算单元",
                           "读取账号可用的计算单元，不打开笔记本或连接运行时。",
-                          "GET colab.research.google.com/tun/m/ccu-info"),
-                QuotaStep("本地快照与备用面板",
-                          "「读取本地」重读扩展快照。已有辅助功能权限时也会读取打开的用量面板。未授权仍可使用扩展或导入读数。",
-                          "~/Library/Application Support/YUsage/chrome-*.json")
+                          "GET https://colab.research.google.com/tun/m/ccu-info?authuser=0"),
+                QuotaStep("扩展快照",
+                          "「读取本地」重读扩展按来源保存的快照，不向 Google 发起请求。",
+                          file: paths.statusLine.deletingLastPathComponent().appending(path: "chrome-*.json")),
+                QuotaStep("已打开的用量面板",
+                          "已有辅助功能权限时，「读取本地」也会检查 Gemini 用量限额、Flow 账号和 Colab 资源面板。请确认账号一致。",
+                          "Gemini.app · Flow · Colab"),
+                QuotaStep("手动导入",
+                          "点「导入读数」，粘贴带原文标签的 Gemini 用量、Flow 点数或 Colab 计算单元。确认后点「保存快照」，不保存原文。",
+                          file: paths.statusLine.deletingLastPathComponent().appending(path: "quota.json"))
             ]
         case .claude:
             [
                 QuotaStep("Claude Desktop 缓存",
-                          "按组织读取额度、模型限制、用量构成及消费设置。重置卡单独读取。",
+                          "优先读取 15 分钟内的当前组织额度、模型限制、用量构成及消费设置。重置卡单独读取。",
                           file: paths.cache),
                 QuotaStep("Claude Code Status Line（状态栏）",
                           "接入后，Claude Code CLI 通过状态栏传入额度，YUsage 保存快照。Desktop 缓存过期或缺失时，使用 30 分钟内的快照。",
                           file: paths.statusLine),
                 QuotaStep("Claude Desktop 用量历史",
                           "只补充额度比例。同一周期内保留缓存中有效的重置时间。",
-                          file: paths.history)
+                          file: paths.history),
+                QuotaStep("可选接入 · 状态栏命令",
+                          "安装到「应用程序」后，可在 Claude Code 现有状态栏管道开头添加此命令。由 Claude Code 传入数据，原始输入继续传给后续命令。",
+                          "/Applications/YUsage.app/Contents/MacOS/YUsage --capture-claude-statusline")
             ]
         case .codex:
             [
                 QuotaStep("启动 Codex App Server",
-                          "YUsage 在本机启动 Codex，通过标准输入和输出传递查询。",
+                          "YUsage 通过标准输入输出与 Codex 通信，依次发送 initialize 和 initialized 完成握手。",
                           "codex " + QuotaQuery.codex.joined(separator: " ")),
                 QuotaStep("查询额度 · RPC",
                           "读取套餐、订阅可用状态、各周期额度、重置卡和积分。",
@@ -79,11 +88,14 @@ extension Agent {
         case .antigravity:
             [
                 QuotaStep("首次检查版本",
-                          "确认 agy 版本为 1.1.11 或更高，支持直接执行 /quota。",
+                          "仅使用 agy 1.1.11 或更高版本。旧版可能把斜杠命令当作模型提示词。",
                           "agy " + QuotaQuery.agyVersion.joined(separator: " ")),
                 QuotaStep("查询模型额度",
-                          "从 /quota 的 JSON 结果读取各模型额度和重置时间。积分由 /credits 单独更新。",
-                          "agy " + QuotaQuery.agy(QuotaQuery.agyQuota).joined(separator: " "))
+                          "从 /quota 的 JSON 结果读取各模型组的额度和重置时间。",
+                          "agy " + QuotaQuery.agy(QuotaQuery.agyQuota).joined(separator: " ")),
+                QuotaStep("查询 Google AI 点数",
+                          "积分单独查询。「刷新额度」只读模型额度，不会同时刷新积分。",
+                          "agy " + QuotaQuery.agy("/credits").joined(separator: " "))
             ]
         case .cursor, .grok:
             [
@@ -108,9 +120,12 @@ extension Agent {
                 QuotaStep("启动 Copilot CLI",
                           "以无界面模式运行 Copilot，通过标准输入和输出传递查询。",
                           "copilot " + QuotaQuery.copilot.joined(separator: " ")),
+                QuotaStep("确认登录 · RPC",
+                          "通过 Copilot CLI 检查当前账号的登录状态。",
+                          QuotaQuery.copilotAuth),
                 QuotaStep("查询月额度 · RPC",
-                          "先确认当前账号，再向 Copilot 请求本月额度。",
-                          QuotaQuery.copilotAuth + " → " + QuotaQuery.copilotMethod)
+                          "读取有明确上限的 AI 积分、高级请求、聊天及补全额度，显示剩余比例和重置时间。",
+                          QuotaQuery.copilotMethod)
             ]
         case .opencode:
             [

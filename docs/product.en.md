@@ -12,14 +12,20 @@ Click a quota or balance to see its source, timestamp and official link. Under *
 
 Click a topic heading to visit the provider. Right-click the heading for additional sources. A book marks plan terms and a diagonal arrow marks online checks. Use the top-left arrow to return. Search covers all benefits and local readings for the current agent in both English and Chinese. Clearing the search returns to the previous category or directory.
 
-In the **…** menu at the top right of the directory, choose **How quota is checked** to view or copy commands and paths or **About usage and benefits** to see the review date. Gemini’s **Import readings** is in the same menu.
+Each agent page shows **How quota is checked** next to **Benefits** in wide windows. In smaller windows it appears below the directory. Click the summary under the quota card to jump there. You can select and copy the commands, RPC methods, network requests and local paths for each step. Viewing or copying them runs no commands. Gemini also offers **Import readings** directly on its page.
 
 - **Local reading** uses an existing snapshot and its original timestamp. **No reading** means there is no usable value on this Mac. Check the timestamp if monitoring is off.
 - **Plan guide** describes published terms. It does not identify your plan. **Online only** means the provider confirms balances, activation or eligibility. Some links require sign-in or admin access.
 - **Gemini** and **Antigravity** keep browser and CLI readings separate. Google One, Flow and CLI balances can overlap. Colab compute units, developer credits and AI credits have different uses.
 - **Grok / Cursor** separates unified subscriptions and legacy plans on one page. **Kimi Code** distinguishes the rolling 5-hour limit from monthly membership credits. Only an explicit 7-day window is shown. Unlabelled counters in older snapshots no longer appear as weekly allowances.
 
-The [bilingual guides](../Sources/YUsage/Guides) ship with the app. Each page shows the review date. Browsing and searching work offline. Only following a link opens the browser, even when YUsage starts offline. YUsage cannot claim perks, change plans or pay on your behalf.
+Maintainers periodically review the [bilingual guides](../Sources/YUsage/Guides) by hand and ship revisions with app updates. The review date appears below the directory. Browsing and searching work offline. Refreshing personal quotas leaves the guide unchanged. Only following a link opens the browser, even when YUsage starts offline. YUsage cannot claim perks, change plans or pay on your behalf.
+
+## Update YUsage
+
+Click **Check for Updates** at the bottom of the main window’s sidebar to query [the latest stable release on GitHub](https://github.com/userydev/yusage/releases/latest) anonymously. YUsage checks only on request and skips update requests entirely when launched with `--offline`.
+
+If a newer version is available, you can download the DMG. YUsage checks the file size and SHA-256 digest against GitHub’s release metadata. These checks confirm file integrity but cannot verify the publisher’s identity. Open the disk image when ready, quit the old app, drag YUsage to Applications and choose Replace. YUsage never replaces itself automatically. Update the [Chrome extension](chrome.en.md) separately.
 
 ## Details and polling
 

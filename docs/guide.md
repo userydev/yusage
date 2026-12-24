@@ -72,7 +72,7 @@ Orca、T3 Code、cmux 或 YDouble 在前台时，菜单栏显示自选常驻的�
 
 - [五个公开源及读取间隔](../README.md#重置消息数据源)由[订阅配置](../Sources/YUsageCore/PublicResetPost.swift)决定。两个 X 账号经第三方 FxTwitter 读取。GeminiReset 的 RSS 收录 `@_mohansolo`、`@_anshulr` 和 `@antigravity` 的一次性重置。同一活动的原帖、镜像和[精选消息](feed.md)会合并。
 - [Codex 重置卡](https://help.openai.com/en/articles/20001498-how-resets-work-in-codex)与普通积分分开计算。Claude 只从 Desktop 缓存获取卡片，不计入已暂停、过期或不可用的卡。缺少库存信息时保持未知。首次读取或切换账户时建立基准。[账户数据解析](../Sources/YUsageCore/ProviderDecoders.swift) · [到账判断](../Sources/YUsageCore/CreditMonitoring.swift)
-- Antigravity 的模型额度来自 `agy /quota`，Google AI 积分另从 `/credits` 读取。Google AI 和 Flow 的余额可能重叠，不能直接相加。[各客户端的读取与刷新规则](product.md)
+- Antigravity 使用 `agy` 1.1.11 及以上版本，分别通过 `-p /quota` 和 `-p /credits` 读取模型额度和 Google AI 点数。Google AI 和 Flow 的余额可能重叠，不能直接相加。[各客户端的读取与刷新规则](product.md)
 
 ## 常见问题
 
