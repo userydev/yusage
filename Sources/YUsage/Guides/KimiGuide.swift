@@ -15,7 +15,7 @@ private enum KimiPage {
 
 extension UsageGuide {
     static let kimi: [GuideSection] = [
-        .init("编程限额与共享积分", "Coding limits and shared credits", [
+        .init("编程限额与共享积分", "Coding limits and shared credits", symbol: "gauge.with.dots.needle.67percent", [
             .init(.windows, "Kimi Code 编程限额", "Kimi Code rate limits",
                   "CLI、桌面端、VS Code 和第三方工具使用同一会员或其 Kimi Code 密钥时共用限额。新旧套餐均为滚动 5 小时限额，无会员周限额。若接口另报 7 天窗口，在此单列。短时用尽后看控制台的恢复时间，月度积分用尽也会暂停套餐内编程。",
                   "CLI, desktop, VS Code and third-party tools share the limit across devices and Kimi Code keys on the account. Both current and legacy plans have a rolling 5-hour limit and no weekly membership cap. A separate 7-day window appears only if explicitly reported. Check the console for recovery time. Running out of monthly credits also pauses included coding.",
@@ -41,7 +41,7 @@ extension UsageGuide {
                   "Check devices and keys in the console or run /usage in the CLI. Inactive devices unlink after 30 days. Run /login to reconnect. Use your regional console. Membership and Open Platform keys follow different billing rules.",
                   "海外控制台", "Global console", "https://www.kimi.ai/code/console", KimiPage.globalCode, KimiPage.code, "https://www.kimi.com/en/help/kimi-code/faq")
         ]),
-        .init("中国区个人套餐", "Personal plans in China", [
+        .init("中国区个人套餐", "Personal plans in China", symbol: "person.crop.rectangle", [
             .init(.plan, "Free 与 Go · 文档和研究", "Free and Go · documents and research",
                   "Free 可建 2 个项目，共 500 MB。Go 含 Office 文件处理、深度研究和网站部署，支持 1 个 Agent 任务，定时和小组件任务各 6 个，20 个项目、20 GB。两档均不含 Kimi Code。",
                   "Free allows 2 projects and 500 MB. Go includes Office file processing, Deep Research and website deployment, with one active Agent task, 6 scheduled and 6 widget tasks, 20 projects and 20 GB. Neither tier includes Kimi Code.",
@@ -63,7 +63,7 @@ extension UsageGuide {
                   "Existing memberships can renew on their original terms. Code starts at Andante, K3.1 Pro and K3 at Moderato. Allegretto and Allegro add 1M-token context for both, select high-speed models and one-click Claw deployment. Check your original credit allowance.",
                   "原订阅", "My plan", KimiPage.subscription, KimiPage.code, "https://www.kimi.com/en/help/kimi-claw/overview")
         ]),
-        .init("海外个人套餐", "International personal plans", [
+        .init("海外个人套餐", "International personal plans", symbol: "globe", [
             .init(.plan, "海外 Plus 与 Pro · 2 个并行任务", "Global Plus and Pro · 2 parallel tasks",
                   "两档均含 Code、集群、Office 文件处理、研究与网站部署，可建 20 个项目、共 20 GB。Plus 有定时和小组件任务各 10 个。Pro 有 2 倍 Agent 积分、两类任务各 15 个，增加目标模式、专属 Claw、长上下文与高速编程模型。",
                   "Both include Code, Swarm, Office files, research, website deployment, 20 projects and 20 GB. Plus has 10 scheduled and 10 widget slots. Pro offers 2× Agent credits and 15 slots each, adding Goal Mode, dedicated Claw, longer context and high-speed coding models.",
@@ -81,7 +81,7 @@ extension UsageGuide {
                   "Subscribers manage the USD wallet on the web. Each top-up is at least $10, with up to 10 a day totaling up to $1,000 and a $2,000 balance cap. Web, extension, desktop, mobile and Code share it. Monthly caps default off. Funds never expire and can be spent, but not replenished, after a lapse.",
                   "海外加量包", "Global wallet", KimiPage.globalUsage, "https://www.kimi.ai/help/membership/membership-extra-usage", KimiPage.globalCode)
         ]),
-        .init("项目、云端与企业席位", "Projects, hosting and business seats", [
+        .init("项目、云端与企业席位", "Projects, hosting and business seats", symbol: "person.2", [
             .init(.web, "项目文件与空间", "Project files and storage",
                   "在项目右侧「文件」底部看容量条。项目最多上传 50 个参考文件，每个不超过 100 MB，同时受套餐总空间限制。空间满后需先腾出容量，月度积分刷新不会增加存储空间。",
                   "Check the capacity bar below Files in the project sidebar. Upload up to 50 reference files per project, up to 100 MB each, within your storage allowance. A monthly credit refill does not free disk space.",
@@ -99,7 +99,7 @@ extension UsageGuide {
                   "Annual plans start at 2 seats. Accept the invite and switch workspaces on web or desktop for Code, Work, Swarm, dashboards, plugins and up to 1M-token chats. New seats get the full period allowance, refreshed monthly on the company cycle. Personal packs stay separate. Removal ends access and expiry freezes benefits.",
                   "企业套餐", "Business plans", "https://www.kimi.com/membership/pricing?tab=business", "https://www.kimi.com/en/help/kimi-business/kimi-business", "https://www.kimi.ai/help/kimi-business/kimi-business", KimiPage.extra)
         ]),
-        .init("赠送额度与额外消费", "Rewards and extra usage", [
+        .init("赠送额度与额外消费", "Rewards and extra usage", symbol: "gift", [
             .init(.web, "邀请活动与奖品有效期", "Referral rewards and expiry",
                   "活动开放时，个人好友确认邀请并在 24 小时内首次完成订阅任务，双方可各抽 1 次。奖品按 Go 的 3、7、15 天或 1 个月、1 年折算积分。非会员在 Kimi Work 桌面端使用。本期标注 2026-12-31 到期，以「我的奖品」为准。",
                   "While available, invite a personal user who confirms and completes their first subscription task within 24 hours. Both get one draw for Go credits equivalent to 3, 7 or 15 days, one month or one year. Non-members use Kimi Work desktop. Check My Prizes for expiry, listed as Dec 31, 2026 for this campaign.",
@@ -117,7 +117,7 @@ extension UsageGuide {
                   "In China, top-ups start at ¥25 with up to 10 per day totaling up to ¥3,000. The balance cap is ¥10,000. Funds stack and do not expire. A lapsed member can spend the balance but must renew to top up. Cost depends on input, output and cache hits.",
                   "充值规则", "Top-up rules", KimiPage.extra, KimiPage.code)
         ]),
-        .init("Kimi API 开放平台", "Kimi Open Platform API", [
+        .init("Kimi API 开放平台", "Kimi Open Platform API", symbol: "chevron.left.forwardslash.chevron.right", [
             .init(.web, "中国区 API 余额与首充券", "China API balance and first top-up voucher",
                   "开放平台密钥按量扣 API 余额。中国区认证后首次充值可领取 ¥15 代金券，适用 K3.1 Pro、K3，不含 K3.1 Pro Highspeed。有效期看券面，代金券不计入累计充值等级。",
                   "Open Platform keys draw from a metered API balance. Verified users in China can claim a ¥15 voucher after their first top-up for K3.1 Pro and K3, excluding K3.1 Pro Highspeed. Check voucher expiry in the console. Vouchers do not increase your top-up tier.",

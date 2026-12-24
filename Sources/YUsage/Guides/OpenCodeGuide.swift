@@ -9,7 +9,7 @@ private enum OpenCodePage {
 
 extension UsageGuide {
     static let opencode: [GuideSection] = [
-        .init("使用明细与模型", "Usage and models", [
+        .init("使用明细与模型", "Usage and models", symbol: "gauge.with.dots.needle.67percent", [
             .init(.web, "工作区与个人用量", "Workspace and personal usage",
                   "YUsage 只检查本机登录配置。用 /connect 确认提供商和工作区，/models 查看模型。进入相同工作区，打开 Usage → My usage 查看个人支出和限制，管理员在 Billing → Balance 查看共享余额。",
                   "YUsage only detects local sign-in configuration. Check the provider and workspace with /connect and the model with /models. In that workspace, Usage → My usage shows personal spend and limits. Admins can check Billing → Balance for shared funds.",
@@ -23,7 +23,7 @@ extension UsageGuide {
                   "Check per-million input, output and cached token rates and long-context tiers by model. Metered workspace models draw from prepaid credit. A session can trigger many calls. List prices do not indicate your remaining balance.",
                   "模型费率", "Model rates", OpenCodePage.models, OpenCodePage.billing)
         ]),
-        .init("Go 订阅、超额与赠礼", "Go plans, overage and gifts", [
+        .init("Go 订阅、超额与赠礼", "Go plans, overage and gifts", symbol: "person.crop.rectangle", [
             .init(.web, "5 小时、每周与每月用量", "Five-hour, weekly and monthly usage",
                   "在工作区的 Go subscription 查已用比例和恢复时间。首次消耗起 5 小时内最多用月额度的 20%，每周最多 50%，周一 UTC 00:00 重置。月额度按订阅账期恢复，长约也按月发放。",
                   "Open Go subscription for usage and reset times. The five hours from first use allow 20% of the monthly pool. The weekly limit is 50% and resets Monday at 00:00 UTC. Monthly usage resets by subscription month even on longer terms.",
@@ -49,7 +49,7 @@ extension UsageGuide {
                   "Eligible accounts can gift 1, 3, 6 or 12 months. Follow the email link with that verified address within 30 days or the gift refunds. Claim as workspace owner or admin. Up to 12 months queue after existing Go. Plus, Teams and invoiced workspaces are excluded.",
                   "Billing → Gifts", "Billing → Gifts", OpenCodePage.console, OpenCodePage.goHelp, OpenCodePage.billing)
         ]),
-        .init("工作区余额与其他费用", "Workspace balance and other charges", [
+        .init("工作区余额与其他费用", "Workspace balance and other charges", symbol: "creditcard", [
             .init(.web, "预付、自动充值与月结", "Prepayment, auto top-up and invoices",
                   "Console 本身不收席位费。充值另加 4.6% 和 0.31 美元手续费，自动充值按所设余额阈值触发。余额用尽会拒绝付费请求。签有月结协议的工作区改看信用额度和到期账单。",
                   "Console has no seat fee. Top-ups add a 4.6% plus USD 0.31 processing fee. Auto top-up charges at the configured threshold. Paid requests stop at zero. Invoiced workspaces use a credit limit and must keep invoices current.",
@@ -63,7 +63,7 @@ extension UsageGuide {
                   "Each successful workspace search costs USD 0.01 and counts against all-spend budgets. Members and keys share five searches per second. A retry is a new search.",
                   "搜索规则", "Search limits", "https://opencode.ai/docs/console/websearch/")
         ]),
-        .init("外部订阅与密钥", "External plans and keys", [
+        .init("外部订阅与密钥", "External plans and keys", symbol: "key", [
             .init(.web, "自带密钥与供应商账单", "Bring your own key",
                   "本机直连的密钥请到对应供应商查额度和账单。通过 Console 的 API → BYOK 接入时，同样由供应商收费。Console 会按配置价格统计成本和预算，不重复扣 Token 费用。",
                   "Check the selected provider’s usage and billing for local keys. API → BYOK in Console also bills through that provider. Console records configured costs for reporting and budgets without charging tokens a second time.",

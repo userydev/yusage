@@ -448,3 +448,6 @@
 "%@ 生效 · %@" = "Available %@ · %@";
 "全部分类" = "All categories";
 "按分类筛选" = "Filter by category";
+"清除筛选" = "Clear filters";
+"资料核对 %@" = "Reviewed %@";
+"关于用量与权益" = "About usage and benefits";

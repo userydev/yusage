@@ -1,6 +1,6 @@
 extension UsageGuide {
     static let claude: [GuideSection] = [
-        .init("账户用量与重置", "Account usage and resets", [
+        .init("账户用量与重置", "Account usage and resets", symbol: "gauge.with.dots.needle.67percent", [
             .init(.windows, "会话、周额度与模型上限", "Session, weekly and model limits",
                   "有短周期的账号从首条消息起 5 小时后恢复。周额度按账户固定时间重置，覆盖全部模型。部分模型还有自己的周上限。Claude 和 Claude Code 共用额度，长对话、附件和高强度推理会加快消耗。",
                   "Where applicable, the five-hour window starts with the first message. All models count toward a weekly limit that resets at a fixed account time. Some also have a weekly cap. Claude and Claude Code share usage. Long chats, files and higher effort consume more.",
@@ -22,7 +22,7 @@ extension UsageGuide {
                   "命令说明", "CLI guide", "https://code.claude.com/docs/en/costs",
                   "https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan")
         ]),
-        .init("个人套餐与模型权益", "Personal plans and model access", [
+        .init("个人套餐与模型权益", "Personal plans and model access", symbol: "person.crop.rectangle", [
             .init(.plan, "Free 与 Pro", "Free and Pro",
                   "Free 有 5 小时及周上限，可用 Sonnet、Haiku、搜索、文件、记忆和 Artifacts。Pro 提高两项上限，增加 Claude Code、Opus、项目、计划任务、Chrome 和 Microsoft 365 集成。两档都不含每月 API 赠金。",
                   "Free has five-hour and weekly caps with Sonnet, Haiku, search, files, memory and Artifacts. Pro raises both caps and adds Claude Code, Opus, projects, scheduled tasks, Chrome and Microsoft 365 integration. Neither includes monthly API credits.",
@@ -47,7 +47,7 @@ extension UsageGuide {
                   "https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans",
                   "https://support.claude.com/en/articles/14246112-buy-usage-bundles")
         ]),
-        .init("API 赠金与开发者用量", "API grants and developer usage", [
+        .init("API 赠金与开发者用量", "API grants and developer usage", symbol: "chevron.left.forwardslash.chevron.right", [
             .init(.web, "领取 Max 或 Ultra 的 API 赠金", "Claim Max or Ultra API credits",
                   "符合条件的套餐生效满 7 天后在网页版账单页绑定一个 Console 组织。Max 每月 100 美元，Ultra 每月 200 美元。需该组织的所有者、管理员或账单权限。每个组织只可接收一份套餐赠金，绑定后无法自行更换。",
                   "After seven days on an eligible plan, link one Console organization in web Billing. Max includes $100 monthly and Ultra $200. You need Owner, Admin or Billing access. Each organization can receive grants from only one plan. Changing it requires support.",
@@ -85,7 +85,7 @@ extension UsageGuide {
                   "Eligible asynchronous Batch API input and output tokens are half price. Cache reads vary by model, for example 5% of base input on Opus 5.6 and Sonnet 5.6. Cache writes cost extra. Long prompts, faster modes, regional inference and tools can add charges.",
                   "API 费率", "API prices", "https://platform.claude.com/docs/en/about-claude/pricing")
         ]),
-        .init("跨产品与自动化", "Connected products and automation", [
+        .init("跨产品与自动化", "Connected products and automation", symbol: "square.grid.2x2", [
             .init(.plan, "Cowork、Design、Duet 与 IDE", "Cowork, Design, Duet and IDEs",
                   "同账号的网页、桌面、IDE 和 Cowork 共用套餐。Design 已并入共享额度，多轮设计和代码任务通常比短问答消耗多。Duet 的早间摘要和主动跟进计入周额度，不计入 5 小时窗口。Duet 可用地区取决于账单国家。",
                   "Web, desktop, IDE and Cowork share the plan. Design now draws from the same pool. Iterative designs and coding often cost more than short chats. Proactive Duet briefs and check-ins count against the week only. Duet availability depends on billing country.",
@@ -108,7 +108,7 @@ extension UsageGuide {
                   "Each chat allows up to 20 files, generally 500 MB each. Enterprise policies may lower this. Projects allow 30 MB per file, 2,000 originals and 10 GB total including generated copies. Converted text and synced files do not count toward the 2,000 originals.",
                   "上传规则", "Upload limits", "https://support.claude.com/en/articles/8241126-upload-files-to-claude")
         ]),
-        .init("团队与企业", "Teams and enterprises", [
+        .init("团队与企业", "Teams and enterprises", symbol: "person.2", [
             .init(.plan, "Team 标准与高级席位", "Team Standard and Premium",
                   "Team 支持 2–150 个席位，两档都含 Claude Code。Standard 单次会话额度高于 Pro，Premium 约为 Standard 的 5 倍。部分团队另有共用日限额和周限额，团队达限时个人剩余或重置卡都无法解除团队限制。",
                   "Teams support 2–150 seats. Both include Claude Code. Standard has more session usage than Pro and Premium offers five times Standard usage. Some teams also have shared daily and weekly caps. Personal allowance and resets cannot override those caps.",
@@ -127,7 +127,7 @@ extension UsageGuide {
                   "https://support.claude.com/en/articles/11526368-how-am-i-billed-for-my-enterprise-plan",
                   "https://support.claude.com/en/articles/11845131-use-claude-code-with-your-team-or-enterprise-plan")
         ]),
-        .init("限时活动与专项福利", "Promotions and special programs", [
+        .init("限时活动与专项福利", "Promotions and special programs", symbol: "gift", [
             .init(.web, "2026 节日双倍与重置", "2026 holiday boost and reset",
                   "太平洋时间 2026 年 12 月 21 日 11 时至 2027 年 1 月 3 日 16 时，符合条件的 Pro、Max、Ultra、Team 和按席位计费的 Enterprise 套餐自动减半计量，不含 API 或积分。账号或组织须在 12 月 21 日 10 时前建立，另有排除条件。此前已生效的合格订阅或席位可获 1 次重置，须在 12 月 24 日 23:59 前使用。",
                   "Dec 21, 2026 at 11 am to Jan 3, 2027 at 4 pm PT, eligible Pro, Max, Ultra, Team and seat-based Enterprise usage counts half automatically. API and credits are excluded. Accounts or organizations must predate Dec 21 at 10 am PT. Eligible plans or seats active by that cutoff get one reset through Dec 24 at 11:59 pm PT. Exclusions apply.",
@@ -153,7 +153,7 @@ extension UsageGuide {
                   "兑换入口", "Gift redemption", "https://claude.ai/gift/redeem",
                   "https://support.claude.com/en/articles/12938695-how-to-redeem-a-claude-gift-subscription")
         ]),
-        .init("开源、科研与机构优惠", "Open source, research and organizations", [
+        .init("开源、科研与机构优惠", "Open source, research and organizations", symbol: "graduationcap", [
             .init(.web, "初创公司会员福利", "Claude Startups offers",
                   "现有会员可查看合作公司提供的工具折扣和抵扣金，合计价值最高 45,000 美元。每项须单独核对领取条件和期限，不能视为 Claude API 余额。本轮名额已满，下一轮以计划页为准。",
                   "Members can review partner tool discounts and credits worth up to $45,000 combined. Check each offer for activation and expiry. These offers do not represent Claude API funds. The current cohort is full. Check the program page for new openings.",

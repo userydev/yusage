@@ -3,10 +3,20 @@ import YUsageCore
 
 /// A read-only projection of one snapshot. Never fall back to a check time or another product's balance.
 struct UsageGuideReading {
+    struct Window {
+        let label: String
+        let remaining: Double
+        let amount: String
+        let reset: String?
+
+        var description: String { [label, amount, reset].compactMap { $0 }.joined(separator: "  ·  ") }
+    }
+
     let values: [String]
     let source: String
     let capturedAt: Date
     let stale: Bool
+    let windows: [Window]
 
     @MainActor
     static func make(_ kind: UsageTopic.Source, for agent: Agent, store: UsageStore, now: Date) -> Self? {
@@ -23,16 +33,17 @@ struct UsageGuideReading {
             return time > now ? locale.text("%@ 重置", PanelDate.reset(time, relativeTo: now, locale: locale))
                 : locale.text("到点待确认")
         }
-        func snapshot(_ values: [String], _ source: String, _ captured: Date, stale: Bool? = nil) -> Self? {
+        func snapshot(_ values: [String], _ source: String, _ captured: Date, stale: Bool? = nil,
+                      windows: [Window] = []) -> Self? {
             guard !values.isEmpty else { return nil }
             return Self(values: values, source: source, capturedAt: captured,
-                        stale: stale ?? (now.timeIntervalSince(captured) > 1800))
+                        stale: stale ?? (now.timeIntervalSince(captured) > 1800), windows: windows)
         }
         switch kind {
         case .plan, .web: return nil
         case .windows:
             guard let quota else { return nil }
-            var lines: [String] = []
+            var windows: [Window] = []
             for group in quota.groups {
                 let showGroup = quota.groups.count > 1 || owner == .copilot || owner == .antigravity
                 let name = showGroup ? locale.group(group.name) : nil
@@ -40,10 +51,11 @@ struct UsageGuideReading {
                     guard let window = group.windows[period] else { continue }
                     let label = [name, locale.period(period, short: true)].compactMap { $0 }.joined(separator: " ")
                     let amount = locale.text("剩余 %@", formatQuotaPercent(window.remaining, locale: locale))
-                    lines.append([label, amount, reset(window.resetAt)].compactMap { $0 }.joined(separator: "  ·  "))
+                    windows.append(Window(label: label, remaining: window.remaining, amount: amount, reset: reset(window.resetAt)))
                 }
             }
-            return snapshot(lines, locale.text(quota.source.label), quota.capturedAt, stale: quota.isStale(at: now))
+            return snapshot(windows.map(\.description), locale.text(quota.source.label), quota.capturedAt,
+                            stale: quota.isStale(at: now), windows: windows)
         case .inventory:
             guard let credit, let count = credit.availableCount(at: now) else { return nil }
             if let quota, quota.source == .codexAppServer || quota.source == .claudeDesktopCache,

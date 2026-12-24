@@ -140,6 +140,7 @@ struct QuotaMethodRow: View {
     @ObservedObject var store: UsageStore
     let now: Date
     var showDetails: (() -> Void)? = nil
+    var expandedSteps: Binding<Bool>? = nil
 
     private var locale: AppLocale { store.locale }
     private var owner: Agent { agent.quotaOwner }
@@ -167,7 +168,22 @@ struct QuotaMethodRow: View {
     @ViewBuilder private var method: some View {
         let description = locale.text(agent.quotaAccess) + " · " + locale.text(agent.quotaMethod)
         let icon = agent.quotaNeedsNetwork ? "network" : "internaldrive"
-        if let showDetails {
+        if let expandedSteps {
+            let access = locale.text(agent == .claude ? "只读本地文件，不执行命令，不联网" : agent.quotaAccess)
+            Button {
+                expandedSteps.wrappedValue.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: expandedSteps.wrappedValue ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold)).frame(width: 10)
+                    Text(locale.text("额度获取方式")).fontWeight(.medium)
+                    Text(access).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).font(.callout).help(refreshHelp)
+            .accessibilityValue(locale.text(expandedSteps.wrappedValue ? "已展开" : "已收起"))
+        } else if let showDetails {
             Button(action: showDetails) {
                 HStack(spacing: 5) {
                     Image(systemName: icon)

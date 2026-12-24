@@ -363,7 +363,7 @@ private final class UsageApplication: NSObject, NSApplicationDelegate, NSPopover
                 contentRect: NSRect(origin: .zero, size: initialSize),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
             )
-            window.title = "YUsage"
+            window.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "YUsage"
             window.isReleasedWhenClosed = false
             window.delegate = self
             let sidebarButton = NSButton(image: NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: nil)!,

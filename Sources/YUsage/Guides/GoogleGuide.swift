@@ -28,7 +28,7 @@ private enum GooglePages {
 
 extension UsageGuide {
     static let gemini: [GuideSection] = [
-        .init("Gemini 与 Google One 读数", "Gemini and Google One readings", [
+        .init("Gemini 与 Google One 读数", "Gemini and Google One readings", symbol: "gauge.with.dots.needle.67percent", [
             .init(.windows, "Gemini 对话与工具", "Gemini chats and tools",
                   "个人版每 5 小时恢复，达到周上限后需等周额度恢复。模型、历史对话长度和工具都会影响消耗。在「设置 → 用量限制」看两个时间。Pro 和 Ultra 若开启额外用量，超限后会自动扣 AI 点数。",
                   "Personal usage refreshes every 5 hours until you hit the weekly cap. Models, chat length and tools affect cost. Check both timers in Settings → Usage limits. On Pro or Ultra, enabling extra usage automatically spends AI credits after a limit.",
@@ -60,7 +60,7 @@ extension UsageGuide {
     ]
 
     static let antigravity: [GuideSection] = [
-        .init("Antigravity 读数", "Antigravity readings", [
+        .init("Antigravity 读数", "Antigravity readings", symbol: "gauge.with.dots.needle.67percent", [
             .init(.windows, "模型组额度", "Model group quotas",
                   "同一组的模型合用额度，换组内模型不会重置。网页或桌面端选「设置 → 用量」，CLI 输入 /usage 查看各组余量和倒计时。会话上下文占用与账户剩余额度分开计算。",
                   "Models in one group draw from the same quota. Switching within the group does not reset it. Open Settings → Usage on web or desktop, or run /usage in the CLI for remaining quota and reset timers. Context usage is separate.",
@@ -72,7 +72,7 @@ extension UsageGuide {
         ]),
         googleCoding,
         aiCredits,
-        .init("团队与组织额度", "Team and organization quotas", [
+        .init("团队与组织额度", "Team and organization quotas", symbol: "person.2", [
             .init(.plan, "Gemini Team Standard 与 Premium", "Gemini Team Standard and Premium",
                   "每席与 Gemini Agent 共用该席的 5 小时和周额度，首次发出请求开始计时。Premium 每席用量为 Standard 的 5 倍。管理员若允许超额，触顶后会自动用团队预付余额，否则等重置。",
                   "Each seat shares its own 5-hour and weekly quotas with Gemini agent. Both start at the first prompt. Premium gives 5× Standard usage per seat. At a limit, enabled overages use prepaid team funds automatically. Otherwise wait for reset.",
@@ -94,7 +94,7 @@ extension UsageGuide {
         googleExtras
     ]
 
-    private static let googleOne = GuideSection("Google One 套餐与领取", "Google One plans and claims", [
+    private static let googleOne = GuideSection("Google One 套餐与领取", "Google One plans and claims", symbol: "gift", [
         .init(.web, "可领取权益与试用", "Benefits and trials to claim",
               "用订阅账号打开「权益」，逐张查看领取条件、截止日和已兑换记录。部分福利全家只能领取一次。试用、设备赠送和第三方代付可能少一些权益，领取前核对账单地区及到期续费价格。",
               "Sign in with the subscriber account. Check each benefit’s terms, deadline and redemption history. Some offers are once per family. Trials, device bundles and third-party billing can limit benefits. Check billing region and renewal price first.",
@@ -121,7 +121,7 @@ extension UsageGuide {
               "查看资格", "Check eligibility", "https://one.google.com/ai-student", "https://support.google.com/googleone/answer/17422238")
     ])
 
-    private static let geminiFeatures = GuideSection("Gemini 功能限额", "Gemini feature limits", [
+    private static let geminiFeatures = GuideSection("Gemini 功能限额", "Gemini feature limits", symbol: "square.grid.2x2", [
         .init(.plan, "模型与上下文窗口", "Models and context size",
               "免费、Plus、Pro 和 Ultra 单次可处理的上下文分别为 32K、128K、100 万和 100 万 Token。Plus 有 Helium，Pro 增加 Neon，Ultra 提高 Carbon 等模型的可用量。长对话会重复读取历史，换主题时可另开对话。",
               "Free, Plus, Pro and Ultra context windows are 32K, 128K, 1M and 1M tokens. Plus includes Helium, Pro adds Neon, and Ultra expands access to models such as Carbon. Start a new chat for new topics to avoid reprocessing long histories.",
@@ -144,7 +144,7 @@ extension UsageGuide {
               "打开 Gemini", "Open Gemini", GooglePages.gemini, GooglePages.limits, GooglePages.plans)
     ])
 
-    private static let aiCredits = GuideSection("AI 点数与额外消费", "AI credits and extra spending", [
+    private static let aiCredits = GuideSection("AI 点数与额外消费", "AI credits and extra spending", symbol: "creditcard", [
         .init(.web, "扣减、到期与降级", "Deductions, expiry and downgrades",
               "Gemini 或 Antigravity 超额使用时，按模型价格与请求复杂度扣点。工具失败后点数回补可能延迟。每笔有效期以获得时条款为准，降至不支持购买的方案仍可在支持的产品用完有效余额。",
               "Gemini and Antigravity overages depend on model pricing and request complexity. Failed jobs can take time to credit back. Check expiry for each grant. If you downgrade, unexpired purchased credits remain usable in supported products.",
@@ -159,7 +159,7 @@ extension UsageGuide {
               "充值设置", "Credit settings", "https://one.google.com/ai/credits", GooglePages.reload, GooglePages.credits)
     ])
 
-    private static let googleMedia = GuideSection("Flow、音乐与影像", "Flow, music and media", [
+    private static let googleMedia = GuideSection("Flow、音乐与影像", "Flow, music and media", symbol: "film", [
         .init(.web, "Flow 每日与每月额度", "Flow daily and monthly grants",
               "所有用户从首次生成起每天有 50 点。Plus、Pro、Ultra 5x、Ultra 20x 每月另有 200、1,000、10,000、25,000 点。日额度次日恢复，月额度按账期开始日恢复，两者均不结转。家庭共享时留意全组消耗。",
               "The first generation starts a daily allowance of 50. Plus, Pro, Ultra 5x and Ultra 20x add 200, 1,000, 10,000 and 25,000 Flow credits monthly. Daily grants refresh the next day and monthly grants at the billing cycle start. Neither rolls over. Family usage is shared.",
@@ -182,7 +182,7 @@ extension UsageGuide {
               "Google 相册", "Photos", "https://photos.google.com/", GooglePages.pro, GooglePages.plans)
     ])
 
-    private static let googleNotebook = GuideSection("Gemini Notebook（NotebookLM）", "Gemini Notebook (NotebookLM)", [
+    private static let googleNotebook = GuideSection("Gemini Notebook（NotebookLM）", "Gemini Notebook (NotebookLM)", symbol: "book.closed", [
         .init(.web, "笔记本问答、音频与报告", "Notebook chat, audio and reports",
               "在「设置 → 用量」查 5 小时和周额度。Plus 和 Pro 为标准用量的 2 倍和 4 倍，Ultra 为 Pro 的 5 或 20 倍。Studio 会预估音频概览等生成消耗。用尽后网页版可选稍后生成。首次加来源时系统自动生成的内容不扣限额。",
               "Check Settings → Usage for 5-hour and weekly limits. Plus and Pro offer 2× and 4× standard compute. Ultra offers 5× or 20× Pro. Studio previews costs for audio and other outputs. On web, choose Generate later when capped. Automatic first-source outputs do not count.",
@@ -197,7 +197,7 @@ extension UsageGuide {
               "许可说明", "Compare licenses", "https://support.google.com/gemininotebook/answer/16213268", "https://support.google.com/gemininotebook/answer/16337734")
     ])
 
-    private static let googleDevelopment = GuideSection("Colab 与开发者权益", "Colab and developer benefits", [
+    private static let googleDevelopment = GuideSection("Colab 与开发者权益", "Colab and developer benefits", symbol: "terminal", [
         .init(.web, "Colab 每月发放与叠加", "Colab grants and stacking",
               "支持地区的成年付费管理员自动获得每月计算单元。Plus 50、Pro 200、Ultra 5x 1,000、Ultra 20x 2,000。试用、仅存储套餐和共享成员不含。按权益生效日每月发放，与同账号 Colab Pro 或 Pro+ 合并余额，发放日可不同。",
               "Eligible adult paid plan managers automatically get monthly units. Plus gets 50, Pro 200, Ultra 5x 1,000 and Ultra 20x 2,000. Trials, storage-only plans and shared members are excluded. Grants follow the entitlement date and stack with Colab Pro or Pro+ on independent schedules.",
@@ -232,7 +232,7 @@ extension UsageGuide {
               "迁移说明", "Migration guide", "https://firebase.google.com/docs/studio/migrating-project", "https://firebase.google.com/support/release-notes/firebase-studio", GooglePages.pro)
     ])
 
-    private static let googleAPI = GuideSection("AI Studio、Gemini API 与 Cloud", "AI Studio, Gemini API and Cloud", [
+    private static let googleAPI = GuideSection("AI Studio、Gemini API 与 Cloud", "AI Studio, Gemini API and Cloud", symbol: "cloud", [
         .init(.web, "AI Studio 网页额度", "AI Studio web allowance",
               "用个人账号在 Playground 和 Build 试用模型，每天恢复。付费 Pro 提高每日限额，可用 Neon，Ultra 进一步提高并开放 Carbon。试用和赠送方案可能只有基础模型。调用托管 Agent 或选用付费密钥会进入 API 计费。",
               "Personal Playground and Build allowances reset daily. Paid Pro raises the daily quota and adds Neon. Ultra adds Carbon and higher limits. Trials and bundles may offer only basic models. Managed agents require paid API access, and selecting a paid key enables API billing.",
@@ -259,7 +259,7 @@ extension UsageGuide {
               "云账单", "Cloud Billing", "https://console.cloud.google.com/billing", "https://docs.cloud.google.com/free/docs/free-cloud-features", GooglePages.billing)
     ])
 
-    private static let googleCoding = GuideSection("Antigravity 与编程工具", "Antigravity and coding tools", [
+    private static let googleCoding = GuideSection("Antigravity 与编程工具", "Antigravity and coding tools", symbol: "chevron.left.forwardslash.chevron.right", [
         .init(.plan, "免费、Plus 与 Pro 试用", "Free, Plus and Pro trials",
               "免费和 Plus 使用 Helium、Hydrogen，按周恢复。个人套餐含不限次 Tab 补全，Agent 另按实际工作量消耗。普通 Pro 试用或促销的额度和模型可能较少，部分高端设备附赠试用有更高权限，以账号为准。",
               "Free and Plus offer Helium and Hydrogen with weekly resets. Personal plans include unlimited Tab completions. Agent usage varies by work performed. Standard Pro trials and promotions can have fewer models and lower limits. Some premium device trials qualify for more.",
@@ -290,7 +290,7 @@ extension UsageGuide {
               "试点规则", "Pilot details", "https://aistudio.google.com/docs/google-ai-plan-in-other-apps", GooglePages.ultra)
     ])
 
-    private static let googleOrganizations = GuideSection("公司与学校的 Gemini", "Gemini for work and school", [
+    private static let googleOrganizations = GuideSection("公司与学校的 Gemini", "Gemini for work and school", symbol: "graduationcap", [
         .init(.web, "Workspace 标准访问与 Pro", "Workspace standard and Pro access",
               "登录工作账号看 Gemini 顶部徽章。Business Starter 等标准访问的模型上限动态变化，每 4 小时可做 1 份深度研究。Business 或 Enterprise 的 Standard、Plus 席位有 Pro 访问，每 4 小时最多 25 条 Pro、80 条 Thinking 和 5 份深度研究。网页、手机与 Chrome 共用。",
               "Check the badge on your work account. Standard access such as Business Starter has variable model limits and 1 research report per 4 hours. Business or Enterprise Standard and Plus get Pro access with up to 25 Pro prompts, 80 Thinking prompts and 5 reports per 4 hours across web, mobile and Chrome.",
@@ -305,7 +305,7 @@ extension UsageGuide {
               "教育许可", "School limits", "https://support.google.com/gemini/answer/14620100?co=DASHER._Family%3DEducation&hl=en")
     ])
 
-    private static let googleWorkspace = GuideSection("办公、搜索与浏览器", "Productivity, Search and Chrome", [
+    private static let googleWorkspace = GuideSection("办公、搜索与浏览器", "Productivity, Search and Chrome", symbol: "macwindow", [
         .init(.web, "Gmail、Docs、Drive 与 Meet", "Gmail, Docs, Drive and Meet",
               "Plus 可在 Gmail 写信、总结和润色。Pro 与 Ultra 还可搜索邮件摘要，在 Docs、Sheets、Slides、Drive 和 Forms 中整理内容，在 Meet 生成会议记录。部分功能需开启 Workspace 智能功能。工作或学校账号由管理员分配许可。",
               "Plus offers drafting, summaries and proofreading in Gmail. Pro and Ultra add email search summaries, assistance in Docs, Sheets, Slides, Drive and Forms, and Meet notes. Some features need Workspace smart features enabled. Work and school access depends on assigned licenses.",
@@ -328,7 +328,7 @@ extension UsageGuide {
               "搜索模式", "AI Mode", "https://www.google.com/aimode", GooglePages.plans, GooglePages.plus, GooglePages.pro)
     ])
 
-    private static let googleExtras = GuideSection("附带订阅与其他福利", "Bundled subscriptions and perks", [
+    private static let googleExtras = GuideSection("附带订阅与其他福利", "Bundled subscriptions and perks", symbol: "gift", [
         .init(.web, "YouTube Premium Lite 与家庭版", "YouTube Premium Lite and Family",
               "支持地区的付费 Pro 管理员自动获个人 Lite，部分视频可离线、后台播放，音乐和 Shorts 仍可能有广告，不含 Music Premium。Ultra 家庭管理员可与最多 5 名同住成员共享完整 Premium 和 Music。试用不含，另购附加包会收费。",
               "Eligible paid Pro managers automatically get individual Lite with offline and background playback on select videos. Music and Shorts may show ads. Music Premium is excluded. Ultra family managers can share full Premium and Music with up to 5 household members. Trials exclude this benefit. Add-ons cost extra.",

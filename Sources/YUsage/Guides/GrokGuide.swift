@@ -18,7 +18,7 @@ private enum GrokPage {
 
 extension UsageGuide {
     static let grok: [GuideSection] = [
-        .init("Grok Build 与 Cursor 的用量", "Grok Build and Cursor usage", [
+        .init("Grok Build 与 Cursor 的用量", "Grok Build and Cursor usage", symbol: "gauge.with.dots.needle.67percent", [
             .init(.windows, "当前订阅与重置时间", "Current plan usage and reset",
                   "YUsage 只展示 Grok CLI 当前账号返回的周期。统一订阅在 Grok 的 Usage 下核对周额度，终端和桌面端编程用量都记在 Cursor 名下。仍用旧套餐时，去 Cursor 查看月度明细。",
                   "YUsage shows the period reported for the current Grok CLI account. For a unified plan, check Usage in Grok for the weekly allowance. Both terminal and desktop coding appear under Cursor. Legacy customers can check monthly details in Cursor.",
@@ -32,7 +32,7 @@ extension UsageGuide {
                   "For a legacy Cursor account, review requests by date and model under Usage. Spending shows remaining first-party and third-party allowances. Both reset on the monthly billing cycle with no carryover. Keep these separate from the unified weekly allowance.",
                   "Cursor 用量", "Cursor usage", GrokPage.cursorUsage, GrokPage.cursorSpend, GrokPage.limits)
         ]),
-        .init("Grok · The X Subscription", "Grok · The X Subscription", [
+        .init("Grok · The X Subscription", "Grok · The X Subscription", symbol: "person.crop.rectangle", [
             .init(.plan, "Free 与 Plus · 基础额度", "Free and Plus · base allowance",
                   "Free 可限量使用聊天、图片、Agent 与 Tab 补全。Plus 有每周基础额度，含聊天、语音、图片和编程。编程使用 Grok 或 Composer，固定中等推理、标准速度。两档都不含视频、Bot、云端 Agent 或第三方模型。",
                   "Free includes limited chat, images, Agent and Tab. Plus adds the base weekly pool for chat, voice, images and coding, with Grok or Composer at medium effort and standard speed in Build. Neither tier includes video, Bot, Cloud Agents or third-party models.",
@@ -54,7 +54,7 @@ extension UsageGuide {
                   "Teams can mix Premium, Super and Ultra seats. Each gets its own matching weekly allowance. Extra usage draws from team prepaid funds. Free seats use personal or free allowances. Admins can cap team and individual spending. Enterprise pooling depends on the contract.",
                   "团队用量", "Team usage", GrokPage.usage, GrokPage.team, GrokPage.weekly)
         ]),
-        .init("Grok · 额外消费与赠送", "Grok · extra usage and grants", [
+        .init("Grok · 额外消费与赠送", "Grok · extra usage and grants", symbol: "gift", [
             .init(.web, "预付余额、自动充值与月上限", "Prepaid balance, auto top-up and cap",
                   "每笔充值有效 365 天，周重置不清空。自动充值默认关闭，开启后低于阈值会扣款。月上限按额外用量消费计算，充值金额不计入。即使有余额，达到上限后也要等下月或调整限额。",
                   "Each top-up lasts 365 days across weekly resets. Optional Auto Top-up charges the saved payment method below a threshold. The monthly cap tracks extra usage, excluding purchases of credit. At the cap, paid usage pauses until next month or a cap change, even with credit left.",
@@ -88,7 +88,7 @@ extension UsageGuide {
                   "Approved Grok for Startups applicants receive a shared grant across Grok, Build, Bot and the Grok API. Further credits depend on program eligibility. Check the award for the amount and expiry.",
                   "项目申请", "Startup program", "https://grok.com/startups")
         ]),
-        .init("Cursor · 旧订阅与账单", "Cursor · legacy subscriptions and billing", [
+        .init("Cursor · 旧订阅与账单", "Cursor · legacy subscriptions and billing", symbol: "creditcard", [
             .init(.plan, "Hobby 与印度 Start", "Hobby and India Start",
                   "Hobby 限量提供 Agent、Chat 和 Tab。印度 Start 含自有模型月额度、云端 Agent、插件、MCP 与技能，使用标准速度。两者均无第三方模型额度。Start 不支持按量追加、Bugbot、Auto 或自动化。",
                   "Hobby offers limited Agent, Chat and Tab. India’s Start adds monthly first-party usage at standard speed, Cloud Agents, plugins, MCP and skills. Neither includes third-party usage. Start excludes on-demand spend, Bugbot, Auto and Automations.",
@@ -114,7 +114,7 @@ extension UsageGuide {
                   "The former Grok Build referral program has closed. Old links no longer grant rewards. Existing credits still apply to eligible charges. Review billing history in Cursor. The newer Grok Bot referral offer is separate.",
                   "账单记录", "Billing history", GrokPage.cursorBilling, GrokPage.referral)
         ]),
-        .init("云端工具与旧版 Grok 权益", "Cloud tools and legacy Grok benefits", [
+        .init("云端工具与旧版 Grok 权益", "Cloud tools and legacy Grok benefits", symbol: "cloud", [
             .init(.web, "Cloud Agents 与应用托管", "Cloud Agents and app hosting",
                   "在支持的套餐中连接代码仓库并配置云环境。云端 Agent 与编辑器、CLI 按所选模型共用额度，较大上下文可能增加费用。网页版附件每份文档或图片上限 4 MB，视频 15 MB。应用托管可在 Apps 中查发布状态和访问权限。",
                   "On eligible plans, connect a repository and configure a cloud environment. Cloud Agents draw on editor and CLI usage at model rates. Larger contexts can cost more. Web uploads allow 4 MB per document or image and 15 MB per video. Check hosted apps and access under Apps.",
@@ -144,7 +144,7 @@ extension UsageGuide {
                   "Legacy Pro, Pro+ and Ultra match SuperGrok, SuperGrok Plus and Heavy for Bot weekly usage. X Premium+ matches Pro. Linking applies the higher tier while both subscriptions continue billing. You cannot transfer a link yourself. Check Bot settings for usage and possible on-demand charges.",
                   "关联说明", "Linking rules", GrokPage.bot, "https://docs.grok.com/x-subscription/grok-bot")
         ]),
-        .init("Grok API · xAI 控制台", "Grok API · xAI Console", [
+        .init("Grok API · xAI 控制台", "Grok API · xAI Console", symbol: "chevron.left.forwardslash.chevron.right", [
             .init(.web, "API 用量与团队账单", "API usage and team billing",
                   "Plus 起含 Grok API 访问权。使用 API 密钥时在控制台选择对应团队，查看 Usage 中的实际费用。请求先扣该团队 API 预付额度，余额用尽且未开放后付费时请求停止。编程周额度无法推算 API 余额。",
                   "Plus and above include Grok API access. For API keys, select the correct team in the console and check Usage. Requests use team API credits first and stop at zero if invoicing is disabled. Weekly coding usage cannot tell you the API balance.",

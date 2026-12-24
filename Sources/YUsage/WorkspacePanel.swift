@@ -137,73 +137,93 @@ private struct AgentMethodPanel: View {
     @State private var showSteps = false
     @State private var query = ""
     @State private var category: String?
-    @State private var expanded: Set<String>
-
-    init(agent: Agent, store: UsageStore, fixedNow: Date?) {
-        self.agent = agent
-        self.store = store
-        self.fixedNow = fixedNow
-        _expanded = State(initialValue: Set(UsageGuide.sections(for: agent).first?.topics.prefix(1).map(\.id) ?? []))
-    }
+    @State private var expanded: Set<String> = []
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             let now = fixedNow ?? timeline.date
-            let sections = UsageGuide.sections(for: agent, category: category, matching: query)
-            Form {
-                HStack(spacing: 12) {
-                    AgentMark(agent: agent)
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(ink)
-                        .frame(width: 25, height: 25)
-                        .frame(width: 42, height: 42)
-                        .background(ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                        .accessibilityHidden(true)
-                    Text(agent.managementName).font(.title2.bold())
-                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    if agent.monitorsQuota {
-                        HStack(spacing: 8) {
-                            Text(locale.text("额度监控"))
-                            Toggle(locale.text("额度监控"), isOn: monitoring)
-                                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            let results = UsageGuideResults(agent: agent, category: category, query: query)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        managementHeader(now).id("management")
+                        if let overview = results.overview {
+                            UsageGuideGroup(section: overview, agent: agent, store: store, now: now,
+                                            ink: ink, expanded: $expanded, overview: true)
+                                .padding(.bottom, 16)
                         }
+                        Section {
+                            if results.sections.isEmpty {
+                                ContentUnavailableView {
+                                    Label(locale.text("没有匹配的项目"), systemImage: "magnifyingglass")
+                                } actions: {
+                                    Button(locale.text("清除筛选")) {
+                                        query = ""
+                                        category = nil
+                                    }
+                                }
+                                .padding(.vertical, 28)
+                            }
+                            ForEach(results.sections) { section in
+                                UsageGuideGroup(section: section, agent: agent, store: store, now: now,
+                                                ink: ink, expanded: $expanded)
+                            }
+                            Text(locale.text("资料核对 %@ · 权益因账号和地区而异，余额与费用请以官网为准。", UsageGuide.reviewed))
+                                .font(.callout).foregroundStyle(.secondary)
+                                .padding(20)
+                        } header: {
+                            UsageGuideControls(locale: locale, sections: UsageGuide.sections(for: agent),
+                                               topics: (results.overview?.topics ?? []) + results.sections.flatMap(\.topics), category: $category,
+                                               query: $query, expanded: $expanded)
+                        }
+                    }
+                }
+                .onChange(of: category) { proxy.scrollTo("management", anchor: .top) }
+                .onChange(of: query) { proxy.scrollTo("management", anchor: .top) }
+            }
+            .background(Color(nsColor: .controlBackgroundColor))
+        }
+    }
+
+    private func managementHeader(_ now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                AgentMark(agent: agent)
+                    .font(.title2.weight(.semibold)).foregroundStyle(ink)
+                    .frame(width: 26, height: 26).accessibilityHidden(true)
+                Text(agent.managementName).font(.system(size: 21, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                if agent.monitorsQuota {
+                    Toggle(locale.text("额度监控"), isOn: monitoring)
+                        .toggleStyle(.switch).controlSize(.small)
                         .help(locale.text("显示额度并接收已开启的提醒"))
                         .fixedSize()
-                    }
-                }
-                .padding(.vertical, 4)
-
-                Section {
-                    QuotaMethodRow(agent: agent, store: store, now: now)
-                    if store.offline && agent.quotaNeedsNetwork {
-                        Text(locale.text("本次启动仅显示缓存，已暂停联网查询。")).foregroundStyle(.secondary)
-                    }
-                    if agent == .gemini {
-                        Text(locale.text("扩展使用 Chrome 默认账号。退出 YUsage 或离线启动后，扩展仍会查询。关闭 Gemini 监控可暂停扩展。"))
-                            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    DisclosureGroup(locale.text("额度获取方式"), isExpanded: $showSteps) {
-                        let steps = agent.quotaSteps(paths: store.claudeQuotaPaths)
-                        ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                            methodStep(step, number: steps.count > 1 ? index + 1 : nil)
-                        }
-                    }
-                }
-
-                UsageGuideControls(locale: locale, sections: UsageGuide.sections(for: agent),
-                                   topics: sections.flatMap(\.topics), category: $category,
-                                   query: $query, expanded: $expanded)
-                ForEach(sections) { section in
-                    Section(section.title(locale)) {
-                        ForEach(section.topics) { topic in
-                            UsageGuideRow(topic: topic, agent: agent, store: store, now: now, expanded: $expanded)
-                        }
-                    }
                 }
             }
-            .formStyle(.grouped)
+            QuotaMethodRow(agent: agent, store: store, now: now, expandedSteps: $showSteps)
+            if store.offline && agent.quotaNeedsNetwork {
+                note("本次启动仅显示缓存，已暂停联网查询。", symbol: "wifi.slash")
+            }
+            if agent == .gemini {
+                note("扩展使用 Chrome 默认账号。退出 YUsage 或离线启动后，扩展仍会查询。关闭 Gemini 监控可暂停扩展。", symbol: "info.circle")
+            }
+            if showSteps {
+                let steps = agent.quotaSteps(paths: store.claudeQuotaPaths)
+                ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
+                    methodStep(step, number: steps.count > 1 ? index + 1 : nil)
+                }
+            }
         }
+        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 13)
+    }
+
+    private func note(_ text: String, symbol: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: symbol).frame(width: 12).accessibilityHidden(true)
+            Text(locale.text(text)).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 11)).foregroundStyle(.secondary)
     }
 
     private func methodStep(_ step: QuotaStep, number: Int?) -> some View {

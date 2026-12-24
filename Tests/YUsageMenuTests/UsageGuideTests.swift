@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import YUsage
 @testable import YUsageCore
@@ -58,6 +59,46 @@ final class UsageGuideTests: XCTestCase {
         XCTAssertTrue(UsageGuide.sections(for: .gemini, category: category, matching: "x-no-match-x").isEmpty)
         let steps = Agent.kimi.quotaSteps(paths: ClaudeQuotaPaths(files: NewsFixture.files()))
         XCTAssertTrue(AppLocale.english.text(steps[0].explanation).contains("monthly membership credits"))
+    }
+
+    @MainActor
+    func testGuideCategoriesPreserveTheirSymbolsAndStartWithAvailableReadings() throws {
+        for agent in Agent.displayedAgents {
+            let sections = UsageGuide.sections(for: agent)
+            let topics = sections.flatMap(\.topics)
+            if agent.monitorsQuota {
+                XCTAssertEqual(topics.first?.source, .windows)
+                XCTAssertEqual(topics.prefix(while: { $0.source.isLocal }).count,
+                               topics.filter { $0.source.isLocal }.count)
+            }
+            for section in sections {
+                XCTAssertNotNil(NSImage(systemSymbolName: section.symbol, accessibilityDescription: nil), section.symbol)
+                let first = try XCTUnwrap(section.topics.first)
+                XCTAssertEqual(section.matching(first.title.en)?.symbol, section.symbol)
+            }
+        }
+    }
+
+    func testSummaryAndDirectoryPartitionTheGuideUntilFiltered() throws {
+        for agent in Agent.displayedAgents {
+            let groups = UsageGuide.sections(for: agent)
+            let results = UsageGuideResults(agent: agent, category: nil, query: " ")
+            let local = results.overview?.topics ?? []
+            let rest = results.sections.flatMap(\.topics)
+            XCTAssertEqual((local + rest).map(\.id), groups.flatMap(\.topics).map(\.id))
+            XCTAssertTrue(local.allSatisfy { $0.source.isLocal })
+            XCTAssertFalse(rest.contains { $0.source.isLocal })
+            for group in groups {
+                let filtered = UsageGuideResults(agent: agent, category: group.id, query: "")
+                XCTAssertNil(filtered.overview)
+                XCTAssertEqual(filtered.sections.flatMap(\.topics).map(\.id), group.topics.map(\.id))
+            }
+            for topic in local {
+                let search = UsageGuideResults(agent: agent, category: nil, query: topic.title.en)
+                XCTAssertNil(search.overview)
+                XCTAssertTrue(search.sections.flatMap(\.topics).contains { $0.id == topic.id })
+            }
+        }
     }
 
     @MainActor
@@ -126,6 +167,8 @@ final class UsageGuideTests: XCTestCase {
         let monthly = try XCTUnwrap(UsageGuideReading.make(.windows, for: .copilot, store: store, now: now))
         XCTAssertTrue(monthly.values[0].contains("AI credits"))
         XCTAssertTrue(monthly.values[0].contains("80%"))
+        XCTAssertEqual(monthly.windows.map(\.remaining), [80])
+        XCTAssertNil(monthly.windows.first?.reset)
         let pay = try XCTUnwrap(UsageGuideReading.make(.grokSpend, for: .cursor, store: store, now: now))
         XCTAssertEqual(pay.values, ["Enabled", "$1.25 used"])
         let extra = try XCTUnwrap(UsageGuideReading.make(.claudeExtra, for: .claude, store: store, now: now))
@@ -156,7 +199,10 @@ final class UsageGuideTests: XCTestCase {
         let windows = try XCTUnwrap(UsageGuideReading.make(.windows, for: .codex, store: store, now: now))
         XCTAssertEqual(windows.values.count, 2)
         XCTAssertTrue(windows.values.allSatisfy { $0.contains("55%") })
+        XCTAssertEqual(windows.windows.map(\.remaining), [55, 55])
+        XCTAssertTrue(windows.windows.allSatisfy { $0.reset == store.locale.text("到点待确认") })
         let cards = try XCTUnwrap(UsageGuideReading.make(.inventory, for: .codex, store: store, now: now))
+        XCTAssertTrue(cards.windows.isEmpty)
         XCTAssertEqual(cards.values, [store.locale.cardCount(1)])
         XCTAssertEqual(cards.capturedAt, old)
         let balance = try XCTUnwrap(UsageGuideReading.make(.codexCredits, for: .codex, store: store, now: now))

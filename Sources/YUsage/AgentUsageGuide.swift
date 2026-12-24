@@ -48,18 +48,43 @@ struct UsageTopic: Identifiable, Sendable {
 
 struct GuideSection: Identifiable, Sendable {
     let title: GuideText
+    let symbol: String
     let topics: [UsageTopic]
     var id: String { title.zh }
 
-    init(_ title: String, _ englishTitle: String, _ topics: [UsageTopic]) {
+    init(_ title: String, _ englishTitle: String, symbol: String, _ topics: [UsageTopic]) {
         self.title = GuideText(title, englishTitle)
+        self.symbol = symbol
         self.topics = topics
     }
 
     func matching(_ query: String) -> Self? {
         guard !query.isEmpty, !title.contains(query) else { return self }
-        let hits = topics.filter { $0.title.contains(query) || $0.detail.contains(query) || $0.action.contains(query) }
-        return hits.isEmpty ? nil : Self(title.zh, title.en, hits)
+        return keeping { $0.title.contains(query) || $0.detail.contains(query) || $0.action.contains(query) }
+    }
+
+    func keeping(_ include: (UsageTopic) -> Bool) -> Self? {
+        let hits = topics.filter(include)
+        return hits.isEmpty ? nil : Self(title.zh, title.en, symbol: symbol, hits)
+    }
+}
+
+/// On arrival show this Mac’s readings above the directory. Filtering brings
+/// matching readings into the results, without repeating them at the top.
+struct UsageGuideResults {
+    let overview: GuideSection?
+    let sections: [GuideSection]
+
+    init(agent: Agent, category: String?, query: String) {
+        let matches = UsageGuide.sections(for: agent, category: category, matching: query)
+        if category == nil, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let first = matches.first, let local = first.keeping({ $0.source.isLocal }) {
+            overview = local
+            sections = matches.compactMap { $0.keeping { !$0.source.isLocal } }
+        } else {
+            overview = nil
+            sections = matches
+        }
     }
 }
 

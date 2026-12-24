@@ -6,7 +6,9 @@ Click the menu bar icon for remaining quotas and recent messages. Right-click to
 
 ## Usage and benefits in Agent Management
 
-Choose an agent and filter by category or search in English or Chinese. Expand a title for eligibility, units, reset rules, activation steps, overage terms and sources. The arrow on the right opens the provider’s page directly. Expand **How quota is checked** above the guide to view or copy commands and paths.
+Choose an agent to see remaining quotas, reset times and balances first. Bars show the percentage remaining. Credits, charges and cards keep their own units and timestamps. OpenCode only checks local configuration, so its page starts with the directory.
+
+Filter by category or search in English or Chinese. Matching local readings move into the results. Expand a title for eligibility, units, reset rules, activation steps, overage terms and sources. The arrow on the right opens the provider’s page directly. Click the info button beside **Usage and benefits** for the review date. Expand **How quota is checked** at the top to view or copy commands and paths.
 
 - **Local reading** uses an existing snapshot and its original timestamp. **No reading** means there is no usable value on this Mac. Check the timestamp if monitoring is off.
 - **Plan guide** describes published terms. It does not identify your plan. **Online only** means the provider confirms balances, activation or eligibility. Some links require sign-in or admin access.
