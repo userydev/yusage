@@ -4,12 +4,12 @@
 
 ## Verify the download
 
-YUsage v0.1.9 is signed ad hoc. It lacks a [Developer ID Application distribution signature](https://developer.apple.com/help/account/certificates/certificates-overview/) and Apple notarization. An Apple Development certificate is for development and testing only. On first launch, macOS may say it cannot verify the developer or Apple cannot check the app for malicious software.
+YUsage v0.1.10 is signed ad hoc. It lacks a [Developer ID Application distribution signature](https://developer.apple.com/help/account/certificates/certificates-overview/) and Apple notarization. An Apple Development certificate is for development and testing only. On first launch, macOS may say it cannot verify the developer or Apple cannot check the app for malicious software.
 
-Download the DMG and `YUsage-v0.1.9-SHA256SUMS.txt` from the [project release page](https://github.com/userydev/yusage/releases/tag/v0.1.9) into the same folder. Run this command there. To check the optional extension, substitute `YUsage-Chrome-v1.1.2.zip` for the DMG name.
+Download the DMG and `YUsage-v0.1.10-SHA256SUMS.txt` from the [project release page](https://github.com/userydev/yusage/releases/latest) into the same folder. Run this command there. To check the optional extension, substitute `YUsage-Chrome-v1.1.2.zip` for the DMG name.
 
 ```sh
-grep 'YUsage-v0.1.9-macOS.dmg$' YUsage-v0.1.9-SHA256SUMS.txt | shasum -a 256 -c -
+grep 'YUsage-v0.1.10-macOS.dmg$' YUsage-v0.1.10-SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
 An `OK` result only confirms that the file matches the checksum list. It cannot verify publisher identity. **Stop if the checksum fails, the source is uncertain, or macOS reports that the app is damaged or will harm your computer.**
@@ -17,6 +17,8 @@ An `OK` result only confirms that the file matches the checksum list. It cannot 
 If the only warning concerns the developer or notarization and you trust the source and integrity of the file, follow [Apple’s instructions](https://support.apple.com/en-us/102445). After trying to open YUsage, go to **System Settings → Privacy & Security → Open Anyway** for YUsage only. Leave system protections enabled.
 
 ### Upgrading
+
+**Upgrade promptly if you use v0.1.0 through v0.1.3.** Those versions could send a Claude token to check quota. Quit the old app, download the [latest release](https://github.com/userydev/yusage/releases/latest) and verify it. Since v0.1.4 Claude quota checks have been local. Keep your data folder in place. YUsage needs no Claude key.
 
 For v0.1.8 and earlier, download the DMG from the release page. Starting with v0.1.9, use [Check for Updates](product.en.md#update-yusage) at the bottom of the sidebar to download and verify a newer version. Open the DMG, quit YUsage, drag the new app into Applications and choose Replace.
 
@@ -33,6 +35,28 @@ Right-click the menu bar icon or click the window button at the bottom of the po
 - Click a name with a chevron for plan details, model limits, reset cards and balances. The available fields [vary by client](../README.en.md#supported-clients).
 - Hover over a name for the source and timestamp. **Refresh quota** checks one tool. For Gemini, **Read locally** checks snapshots and authorized panels. Use **Refresh all** in the [Chrome extension](chrome.en.md) for a network update.
 - The heatmap compares consecutive readings for the same account and quota window. Darker cells mean more quota used. An empty outline marks a period with no readings.
+
+## Choose a Claude quota source
+
+Open **Agent Management → Claude Code** and choose a source beside the local read notice. Upgrades default to **Automatic**. All three modes read local data without calling the Claude API. YUsage waits 10 minutes between rounds. Wake and **Refresh locally** also just reread files.
+
+| Option | Best for | Available data |
+| --- | --- | --- |
+| Automatic | Desktop and CLI together | Checks Desktop cache up to 15 minutes old, then CLI snapshots up to 30 minutes old, then Desktop history. Checks cards separately |
+| Desktop only | Desktop users and anyone tracking reset cards | Cached model details, spending, cards and quota windows. History can supply percentages. No CLI or status line required |
+| CLI Status Line only | Claude Code CLI users | 5-hour and weekly quotas and reset times. Skips Desktop files and personal card tracking |
+
+**Desktop** — Sign in to Claude Desktop and open **Settings → Usage**. Return to YUsage and click **Refresh locally**. YUsage needs recognizable account, organization and usage data on disk. If the cache is missing, YUsage waits for a snapshot or shows the last reading. A dash for cards means the inventory is unknown.
+
+**CLI** — [Status Line](https://code.claude.com/docs/en/statusline) is optional and specific to the Claude Code CLI. If you already have a status line command, keep it and prepend the following text, including the final pipe. Signing in or opening Desktop alone won’t connect the pipeline.
+
+```sh
+/Applications/YUsage.app/Contents/MacOS/YUsage --capture-claude-statusline |
+```
+
+Claude Code supplies JSON on status line updates. YUsage extracts quota fields and passes the original input to your existing command. Use only trusted commands downstream. **Desktop only** keeps passing the input through without saving a status line snapshot.
+
+**Different accounts** — Automatic keeps different accounts and organizations separate. If the profiles disagree, YUsage accepts only the matching CLI snapshot. Choose **Desktop only** to see the Desktop account. Switching sources preserves history, messages and alert preferences. You can still refresh manually while monitoring is paused. [Identity and network details](product.en.md#network-and-credential-use)
 
 ## Menu bar styles
 
@@ -79,7 +103,7 @@ Filter by agent or unread status, check scheduled times in your time zone, and o
 
 ## FAQ
 
-**Why do I see a dash or an old value after signing in?** Check the sign-in source, monitoring switch and last reading in Agent Management. Claude reads local data. Open the usage page in Claude Desktop or configure the Claude Code status line, then refresh locally. Signing in to the CLI alone does not populate Desktop’s card cache. [Claude sign-in guide](https://code.claude.com/docs/en/authentication)
+**Why do I see a dash or an old value after signing in?** Check the sign-in source, monitoring switch and timestamp in Agent Management. For Claude, check the [selected source](#choose-a-claude-quota-source). A missing, incompatible or mismatched snapshot never triggers an online lookup. [Claude sign-in guide](https://code.claude.com/docs/en/authentication)
 
 **Why was a card announced but nothing arrived?** Public posts describe a rollout. Eligibility and inventory depend on your account. The first reading establishes a baseline. Credits and reset cards are tracked separately.
 

@@ -1,22 +1,40 @@
 import Foundation
 
+public enum ClaudeQuotaMode: String, Codable, CaseIterable, Sendable {
+    case automatic, desktop, statusLine
+}
+
 // All Claude quota entry points, including manual checks, stop at local files.
 // Keep this reader synchronous and independent of HTTP, subprocesses and Keychain.
 enum ClaudeLocalQuota {
     static func read(files: UsageFiles, home: URL, at date: Date,
-                     environment: [String: String] = ProcessInfo.processInfo.environment) -> ProbeReport {
-        let identity = ClaudeCacheIdentity.current(home: home, environment: environment)
+                     environment: [String: String] = ProcessInfo.processInfo.environment,
+                     mode: ClaudeQuotaMode = .automatic) -> ProbeReport {
         let paths = ClaudeQuotaPaths(files: files, home: home)
-        let account = identity?.accountKey ?? identity?.organizationKey
-        let snapshot = files.read(QuotaReading.self, from: ClaudeQuotaPaths.snapshotName).flatMap { reading -> QuotaReading? in
+        let cli = mode == .desktop ? nil : ClaudeCacheIdentity.current(home: home, environment: environment)
+        let hasDesktopProfile = mode != .statusLine && FileManager.default.fileExists(atPath: paths.desktopProfile.path)
+        let desktop = hasDesktopProfile ? ClaudeCacheIdentity.desktop(at: paths.desktopProfile) : nil
+        // A scoped CLI login must never silently fall back to another account.
+        if mode == .automatic, cli == nil, ClaudeCacheIdentity.hasSessionOverride(environment) {
+            return ProbeReport(issue: .noLocalSnapshot)
+        }
+        let identity = cli ?? desktop
+        guard let account = identity?.accountKey ?? identity?.organizationKey else {
+            return ProbeReport(issue: .noLocalSnapshot)
+        }
+        let saved = cli == nil ? nil : files.read(QuotaReading.self, from: ClaudeQuotaPaths.snapshotName)
+        let snapshot = saved.flatMap { reading -> QuotaReading? in
             guard reading.agent == .claude, reading.source == .claudeStatusLine,
-                  reading.capturedAt <= date, reading.account == account,
+                  reading.capturedAt <= date, reading.account == account, reading.claudeDetails == nil,
                   reading.groups.contains(where: { !$0.windows.isEmpty }) else { return nil }
             return reading
         }
         var cache = ProbeReport()
         var history: [QuotaReading] = []
-        if let organization = identity?.organizationUuid, !organization.isEmpty, let account {
+        // Older installations may only have a CLI profile. If Desktop supplies a
+        // profile, require an exact match before reading any history or cards.
+        if mode != .statusLine, !hasDesktopProfile || desktop?.accountKey == account,
+           let organization = identity?.organizationUuid, !organization.isEmpty {
             cache = ClaudeDesktopCache.read(directory: paths.cache,
                                             organization: organization, account: account, now: date)
             if let data = boundedData(paths.history) {
@@ -83,6 +101,24 @@ struct ClaudeCacheIdentity: Decodable, Sendable {
     let emailAddress: String?
     var profileFetchedAt: Double?
 
+    static func desktop(at url: URL) -> Self? {
+        struct DesktopProfile: Decodable {
+            let lastKnownAccountUuid: String
+            let lastActiveOrgUuid: String
+        }
+        guard let data = boundedData(url),
+              let profile = try? JSONDecoder().decode(DesktopProfile.self, from: data),
+              UUID(uuidString: profile.lastKnownAccountUuid) != nil,
+              UUID(uuidString: profile.lastActiveOrgUuid) != nil else { return nil }
+        return Self(accountUuid: profile.lastKnownAccountUuid, organizationUuid: profile.lastActiveOrgUuid,
+                    emailAddress: nil)
+    }
+
+    static func hasSessionOverride(_ environment: [String: String]) -> Bool {
+        ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+         "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"].contains { environment[$0] != nil }
+    }
+
     func statusLineKey(durationMS: Double?, at date: Date) -> String? {
         // A running session can keep rendering old limits after another session switches accounts.
         // Only use a disk profile that was already current when this session began.
@@ -113,8 +149,7 @@ struct ClaudeCacheIdentity: Decodable, Sendable {
             return Self(accountUuid: account, organizationUuid: org, emailAddress: environment["CLAUDE_CODE_USER_EMAIL"])
         }
         // A session-specific credential can belong to someone other than the saved login.
-        guard environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil, environment["CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR"] == nil,
-              environment["ANTHROPIC_AUTH_TOKEN"] == nil, environment["ANTHROPIC_API_KEY"] == nil else { return nil }
+        guard !hasSessionOverride(environment) else { return nil }
         let directory: URL
         if let custom = environment["CLAUDE_CONFIG_DIR"], !custom.isEmpty {
             guard custom.hasPrefix("/") else { return nil }

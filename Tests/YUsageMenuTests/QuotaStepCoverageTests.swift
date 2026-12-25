@@ -5,6 +5,25 @@ import XCTest
 final class QuotaStepCoverageTests: XCTestCase {
     private let paths = ClaudeQuotaPaths(files: UsageFiles(directory: URL(fileURLWithPath: "/test/custom data")))
 
+    func testClaudeSourceDescriptionsFollowSelectedMode() {
+        XCTAssertFalse(Agent.claude.quotaNeedsNetwork)
+        for mode in ClaudeQuotaMode.allCases {
+            let steps = Agent.claude.quotaSteps(paths: paths, mode: mode)
+            XCTAssertEqual(steps.count, mode == .automatic ? 4 : 2)
+            for locale: AppLocale in [.simplifiedChinese, .english] {
+                let help = Agent.claude.refreshHelp(paths: paths, locale: locale, mode: mode)
+                XCTAssertEqual(help.contains("Cache_Data"), mode != .statusLine)
+                XCTAssertEqual(help.contains("plan-usage-history.json"), mode != .statusLine)
+                XCTAssertEqual(help.contains("--capture-claude-statusline"), mode != .desktop)
+                XCTAssertEqual(help.contains("claude-statusline.json"), mode != .desktop)
+                XCTAssertFalse(help.contains("https://"))
+            }
+            for key in [mode.title, mode.detail] {
+                XCTAssertNil(AppLocale.english.text(key).range(of: "[一-鿿]", options: .regularExpression))
+            }
+        }
+    }
+
     func testGeminiShowsExtensionSourcesAndLocalAlternatives() {
         let steps = Agent.gemini.quotaSteps(paths: paths)
         let values = steps.map(\.value)
@@ -18,6 +37,7 @@ final class QuotaStepCoverageTests: XCTestCase {
 
     func testAllDisplayedAgentsHaveBilingualInstructionsAndDistinctValues() {
         for agent in Agent.displayedAgents {
+            XCTAssertNil(AppLocale.english.text(agent.quotaPrivacy).range(of: "[一-鿿]", options: .regularExpression))
             let steps = agent.quotaSteps(paths: paths)
             XCTAssertFalse(steps.isEmpty, agent.name)
             XCTAssertEqual(Set(steps.map(\.value)).count, steps.count, agent.name)

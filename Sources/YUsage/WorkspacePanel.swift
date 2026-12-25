@@ -307,11 +307,40 @@ private struct AgentMethodPanel: View {
                 }
             }
             .frame(height: 75)
+            if agent == .claude {
+                claudeSource.padding(.bottom, 14)
+            }
             if agent.monitorsQuota, let message = refresh.feedback {
                 Text(message).font(.callout).foregroundStyle(.secondary)
                     .monospacedDigit().padding(.bottom, 12)
             }
         }
+    }
+
+    private var claudeSource: some View {
+        let mode = store.settings.claudeMode
+        let title = Label(locale.text("Claude 额度仅在本地读取，不主动请求 Claude API"), systemImage: "lock.shield")
+            .font(.callout.weight(.medium))
+        let picker = Picker(locale.text("Claude 额度来源"), selection: Binding(
+            get: { store.settings.claudeMode }, set: store.setClaudeMode
+        )) {
+            ForEach(ClaudeQuotaMode.allCases, id: \.self) { item in
+                Text(locale.text(item.title)).tag(item)
+            }
+        }
+        .labelsHidden().fixedSize().controlSize(.small)
+        return VStack(alignment: .leading, spacing: 5) {
+            ViewThatFits(in: .horizontal) {
+                HStack { title.fixedSize(); Spacer(minLength: 12); picker }
+                VStack(alignment: .leading, spacing: 6) {
+                    title.fixedSize(horizontal: false, vertical: true)
+                    picker
+                }
+            }
+            Text(locale.text(mode.detail)).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func status(_ now: Date) -> some View {
@@ -352,7 +381,7 @@ private struct AgentMethodPanel: View {
             HStack(spacing: 8) {
                 Label(locale.text("额度获取方式"), systemImage: "terminal")
                     .fontWeight(.medium).fixedSize()
-                Text(locale.text(agent.quotaMethod)).foregroundStyle(.secondary)
+                Text(locale.text(agent.methodSummary(store.settings.claudeMode))).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 Image(systemName: "arrow.down").foregroundStyle(.secondary)
@@ -361,7 +390,7 @@ private struct AgentMethodPanel: View {
             .multilineTextAlignment(.leading).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(agent.refreshHelp(paths: store.claudeQuotaPaths, locale: locale))
+        .help(agent.refreshHelp(paths: store.claudeQuotaPaths, locale: locale, mode: store.settings.claudeMode))
     }
 
     private func guideSheet(_ title: String, @ViewBuilder content: () -> some View) -> some View {
@@ -398,15 +427,12 @@ private struct AgentMethodPanel: View {
     }
 
     private var methodSteps: some View {
-        let steps = agent.quotaSteps(paths: store.claudeQuotaPaths)
+        let steps = agent.quotaSteps(paths: store.claudeQuotaPaths, mode: store.settings.claudeMode)
         return VStack(alignment: .leading, spacing: 18) {
+            Label(locale.text(agent.quotaPrivacy), systemImage: "info.circle")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
                 QuotaStepView(step: step, number: index + 1, locale: locale)
-            }
-            if agent == .gemini {
-                Label(locale.text("扩展使用 Chrome 默认账号。退出 YUsage 或离线启动后，扩展仍会查询。关闭 Gemini 监控可暂停扩展。"),
-                      systemImage: "info.circle")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(18)

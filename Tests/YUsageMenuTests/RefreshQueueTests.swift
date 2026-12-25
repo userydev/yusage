@@ -5,6 +5,66 @@ import YUsageCore
 
 final class RefreshQueueTests: XCTestCase {
     @MainActor
+    func testClaudeSwitchIgnoresLateDesktopResult() async {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let store = UsageStore(files: UsageFiles(directory: root), offline: true) { agent in
+            XCTAssertEqual(agent, .claude)
+            started.continuation.finish()
+            for await _ in release.stream {}
+            return ProbeReport(reading: .init(agent: agent, account: "fixture", source: .claudeDesktopCache,
+                                               capturedAt: .now, groups: []),
+                               credits: .init(agent: agent, source: "desktop", account: "fixture",
+                                              capturedAt: .now, value: .inventory(count: 1, grants: nil)))
+        }
+        store.setMonitoring(false, for: .claude)
+        let manual = Task { await store.refreshManually(.claude) }
+        for await _ in started.stream {}
+        store.setClaudeMode(.statusLine)
+        release.continuation.finish()
+        await manual.value
+        XCTAssertNil(store.menuReading(for: .claude))
+        XCTAssertNil(store.credit.readings[.claude])
+        XCTAssertNil(store.manualChecks[.claude])
+    }
+
+    @MainActor
+    func testClaudeModeMigrationAndSwitchWhilePaused() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = UsageFiles(directory: root)
+        let old = Data(#"{"paused":["claude"],"language":"en","pinned":["codex"],"mutedArrivals":["claude"]}"#.utf8)
+        let settings = try JSONDecoder().decode(UsageSettings.self, from: old)
+        XCTAssertEqual(settings.claudeMode, .automatic)
+        try files.write(settings, to: "settings.json")
+        var credit = CreditLedger()
+        _ = credit.record(CreditReading(agent: .claude, source: "desktop", account: "fixture", capturedAt: .now,
+                                        value: .inventory(count: 2, grants: nil)))
+        try files.write(credit, to: "credits.json")
+        var quota = QuotaLedger()
+        _ = quota.record(.init(agent: .claude, account: "test", source: .claudeDesktopCache,
+                                capturedAt: .now, groups: []), now: .now)
+        try files.write(quota, to: "quota.json")
+        let store = UsageStore(files: files, offline: true) { _ in
+            XCTFail("Selecting a source must respect paused monitoring")
+            return ProbeReport()
+        }
+        store.setClaudeMode(.statusLine)
+        XCTAssertNil(store.credit.readings[.claude])
+        XCTAssertNil(store.menuReading(for: .claude))
+        let restored = UsageStore(files: files, offline: true)
+        XCTAssertNil(restored.credit.readings[.claude])
+        XCTAssertNil(restored.menuReading(for: .claude))
+        XCTAssertEqual(restored.settings.claudeMode, .statusLine)
+        XCTAssertEqual(restored.settings.selectedLanguage, .english)
+        XCTAssertEqual(restored.settings.pinned, [.codex])
+        XCTAssertEqual(restored.settings.mutedArrivals, [.claude])
+        XCTAssertFalse(restored.isMonitoring(.claude))
+    }
+
+    @MainActor
     func testBatchedRefreshPersistsAllChangesAndSkipsDuplicateSamples() async throws {
         let files = UsageFiles(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
         defer { try? FileManager.default.removeItem(at: files.directory) }

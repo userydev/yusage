@@ -4,12 +4,12 @@
 
 ## 校验安装包
 
-v0.1.9 使用临时签名（ad hoc），没有使用 [Developer ID Application 分发证书](https://developer.apple.com/help/account/certificates/certificates-overview/)签名，也没有经过 Apple 公证。Apple Development 证书用于开发调试，不能替代分发证书。首次打开时，macOS 可能提示无法验证开发者，或 Apple 无法检查此 App 是否包含恶意软件。
+v0.1.10 使用临时签名（ad hoc），没有使用 [Developer ID Application 分发证书](https://developer.apple.com/help/account/certificates/certificates-overview/)签名，也没有经过 Apple 公证。Apple Development 证书用于开发调试，不能替代分发证书。首次打开时，macOS 可能提示无法验证开发者，或 Apple 无法检查此 App 是否包含恶意软件。
 
-请从[项目发布页](https://github.com/userydev/yusage/releases/tag/v0.1.9)下载 DMG 和 `YUsage-v0.1.9-SHA256SUMS.txt`，放在同一目录，在该目录运行以下命令。检查扩展时，将 DMG 文件名换成 `YUsage-Chrome-v1.1.2.zip`。
+请从[项目发布页](https://github.com/userydev/yusage/releases/latest)下载 DMG 和 `YUsage-v0.1.10-SHA256SUMS.txt`，放在同一目录，在该目录运行以下命令。检查扩展时，将 DMG 文件名换成 `YUsage-Chrome-v1.1.2.zip`。
 
 ```sh
-grep 'YUsage-v0.1.9-macOS.dmg$' YUsage-v0.1.9-SHA256SUMS.txt | shasum -a 256 -c -
+grep 'YUsage-v0.1.10-macOS.dmg$' YUsage-v0.1.10-SHA256SUMS.txt | shasum -a 256 -c -
 ```
 
 输出 `OK` 只说明文件与校验清单一致，无法验证发布者身份。**校验失败、来源不明，或系统提示文件已损坏、会损害电脑时，请停止安装。**
@@ -17,6 +17,8 @@ grep 'YUsage-v0.1.9-macOS.dmg$' YUsage-v0.1.9-SHA256SUMS.txt | shasum -a 256 -c 
 如果只遇到上面的开发者或公证提示，且你确认来源可信、文件未经改动，可在尝试打开后，按 [Apple 的说明](https://support.apple.com/zh-cn/102445)前往「系统设置 → 隐私与安全性」，仅对 YUsage 选择「仍要打开」。无需关闭系统安全保护。
 
 ### 从旧版本升级
+
+**v0.1.0 至 v0.1.3 用户请优先升级。** 旧版可能使用 Claude 登录令牌发起额度查询。退出旧版，下载[最新发布包](https://github.com/userydev/yusage/releases/latest)并校验。v0.1.4 起，Claude 个人额度只在本机读取。升级无需删除数据目录，也无需向 YUsage 提供密钥。
 
 从 v0.1.8 或更早的版本升级时，请从发布页下载安装包。自 v0.1.9 起，可以在主窗口侧栏底部点[检查更新](product.md#更新-yusage)，下载并校验新版。打开安装包后，先退出 YUsage，再将新版拖到「应用程序」并选择替换。
 
@@ -33,6 +35,28 @@ v0.1.8 及以上版本从[主分支](feed.md)读取精选消息。Chrome 扩展�
 - 点带箭头的名称展开套餐、模型额度、重置卡和余额等详情。不同客户端提供的字段见[支持的客户端](../README.md#支持的客户端)。
 - 把指针放在名称上查看来源和时间。点 **刷新额度** 单独查询。Gemini 的 **读取本地** 仅重读快照和已授权的面板，要联网获取新数据，请用 [Chrome 扩展](chrome.md)的 **刷新全部**。
 - 右侧热力图根据同一账户、同一周期相邻两次额度读数的差值计算消耗。颜色越深表示消耗越多，空心格表示该时段没有读数。
+
+## 选择 Claude 额度来源
+
+打开 **Agent 管理 → Claude Code**，在本地读取说明旁选择来源。升级后默认「自动选择」。三种方式都只读本机数据，YUsage 不主动请求 Claude API。每轮检查后等待 10 分钟，唤醒和「刷新本地」也只重读文件。
+
+| 选项 | 适合谁 | 可以看到什么 |
+| --- | --- | --- |
+| 自动选择 | 同时用 Desktop 和 CLI | 先看 15 分钟内的 Desktop 缓存，再看 30 分钟内的状态栏快照，最后看 Desktop 历史。重置卡独立读取 |
+| 仅 Desktop | 使用桌面应用，或需要查看重置卡 | 缓存中的模型详情、消费、卡片和周期额度。历史可补充用量比例。无需安装 CLI 或配置状态栏 |
+| 仅 CLI 状态栏 | 只用 Claude Code CLI | 5 小时和周额度、重置时间。跳过 Desktop 文件，无法监控个人卡片到账 |
+
+**使用 Desktop**　登录 Claude Desktop，打开「设置 → 用量」，再回到 YUsage 点 **刷新本地**。Desktop 需要留下可识别的账号、组织和用量数据。没有缓存时，YUsage 会等待快照或标出上次读数。卡片显示横线表示库存未知。
+
+**使用 CLI**　[Status Line](https://code.claude.com/docs/en/statusline) 是 Claude Code CLI 的可选功能。已有状态栏命令时，保留原命令，在它前面加上下面这段（包括末尾的管道符）。仅登录 CLI 或打开 Desktop 都不会接入这条管道。
+
+```sh
+/Applications/YUsage.app/Contents/MacOS/YUsage --capture-claude-statusline |
+```
+
+Claude Code 更新状态栏时会传入 JSON。YUsage 提取其中的额度字段，原始输入继续传给原命令。请仅连接可信的后续命令。切到「仅 Desktop」后，管道仍原样传递输入，YUsage 停止写入状态栏快照。
+
+**两个客户端的账号不同**　自动模式不会拼接不同账号或组织的数据。此时它只接受与 CLI 匹配的快照。要看桌面端账号，请切到「仅 Desktop」。切换来源保留历史、消息和提醒偏好，暂停监控时可手动刷新。[账号匹配与联网范围](product.md#联网与登录凭据)
 
 ## 菜单栏样式
 
@@ -78,7 +102,7 @@ Orca、T3 Code、cmux 或 YDouble 在前台时，菜单栏显示自选常驻的�
 
 ## 常见问题
 
-**登录了，为什么还是「—」或旧读数？**　到 Agent 管理核对登录来源、监控状态和上次读取时间。Claude 只读本机数据，先在 Claude Desktop 打开用量页，或配置 Claude Code 状态栏后再刷新。登录 CLI 不会自动生成 Desktop 的卡片缓存。[Claude 登录说明](https://code.claude.com/docs/en/authentication)
+**登录了，为什么还是「—」或旧读数？**　到 Agent 管理核对来源、监控状态和上次读取时间。Claude 用户请检查[所选来源](#选择-claude-额度来源)。本地快照缺失、格式改变或账号不匹配时，YUsage 不会改用网络查询。[Claude 登录说明](https://code.claude.com/docs/en/authentication)
 
 **发卡公告出来了，为什么没到账？**　公告表示活动开始，资格和实际库存取决于账户。第一次看到库存只建立基线。余额、积分和重置卡是不同的数据。
 

@@ -21,6 +21,31 @@ macOS 菜单栏显示余量和近期消息。左键打开弹窗，右键打开�
 
 维护者定期手动核对[双语权益资料](../Sources/YUsage/Guides)，修订随新版应用提供。核对日期见权益目录下方。浏览和搜索不联网，刷新个人额度也不会更新权益说明。主动点链接才会交给浏览器，离线启动也能打开链接。YUsage 不会替你领取权益、变更订阅或付款。
 
+## 联网与登录凭据
+
+在 **Agent 管理 → 额度获取方式** 查看当前选项实际涉及的命令和文件。下表只描述个人额度查询。公开订阅、检查更新和主动打开官网是独立操作。
+
+| 客户端 | 查询时谁可能联网 | 使用的登录信息 |
+| --- | --- | --- |
+| Claude Desktop / Claude Code CLI | YUsage 只读本地，不请求 Claude API | 用账号和组织标识匹配快照。不读取钥匙串或 Cookie，不使用或续期登录令牌 |
+| Codex | 本机 Codex App Server | App Server 管理登录，YUsage 通过标准输入输出读取额度 |
+| Gemini、Google One、Flow、Colab | 可选的 Chrome 扩展 | 扩展在 Chrome 默认账号中查询。桌面端也可读本机快照、已授权的面板或手动导入 |
+| Antigravity | 本机 `agy` | CLI 自行管理登录。额度和点数独立查询 |
+| Grok Build / Cursor | 本机 Grok CLI | 用 `whoami` 确认共享登录，再用 `usage` 查询 |
+| Kimi Code | YUsage 直接向 `api.kimi.com` 发送 HTTPS 请求 | 读取 Kimi CLI 保存的有效访问令牌，过期后由用户在 CLI 重新登录 |
+| GitHub Copilot | 本机 Copilot CLI | CLI 确认登录并返回额度 |
+| OpenCode | 仅本地检查 | 解析 `auth.json` 判断是否有配置，不向供应商查询额度 |
+
+### Claude 如何匹配本地快照
+
+[选择来源](guide.md#选择-claude-额度来源)后，YUsage 只检查该来源的文件。自动模式按以下规则匹配。
+
+- **Desktop**　从 `~/Library/Application Support/Claude/config.json` 解析 `lastKnownAccountUuid` 和 `lastActiveOrgUuid`。无需 CLI。只按组织查找指定的用量缓存文件，代码中的用量网址用于计算文件名。`plan-usage-history.json` 只补充同组织的历史比例，不能单独确认重置。
+- **CLI**　从本机环境或 `.claude.json` 的 `oauthAccount` 识别当前账号与组织。可选的状态栏管道保存额度、重置时间、采集时间和经过散列的账号标识。原始输入透传给后续命令，不写入快照。
+- **同时使用**　两个配置不一致时只接受 CLI 匹配的快照，不混入 Desktop 卡片、模型或历史。旧版 Desktop 缺少配置文件时，自动模式可以用 CLI 标识定位同组织缓存。没有可用身份时等待快照，不猜测账号。
+
+YUsage 不会为了更新 Claude 额度而启动 CLI、执行 `/usage`、新建会话或自动打开网页。官方客户端按自己的规则联网。开启公开公告后，另从 [FxTwitter 和 GitHub](../README.md#重置消息数据源)读取 Claude 相关消息，不携带 Claude 登录信息。可在设置中关闭公开订阅。
+
 ## 更新 YUsage
 
 在主窗口侧栏底部点**检查更新**，YUsage 才会匿名查询 [GitHub 上的最新正式版](https://github.com/userydev/yusage/releases/latest)。用 `--offline` 启动时不会发送更新请求。
@@ -31,7 +56,7 @@ macOS 菜单栏显示余量和近期消息。左键打开弹窗，右键打开�
 
 在「额度一览」点击带箭头的 Agent 名称，展开该账号返回的详情。Claude 显示模型周限额、消耗构成、使用进度和额外消费。Codex 显示套餐和订阅可用状态，Cursor 与 Grok 显示按量付费情况，Antigravity 列出各模型组。Google AI 点数并排核对来源，相同数值显示一次，保留独立时间，不推断为同一账号。展开不触发查询。
 
-**Claude 个人额度全程离线。** YUsage 按当前组织定位 Claude Desktop 已缓存的用量响应，校验后在本机解压。额度和卡片分别保留原响应时间。优先使用 15 分钟内的 Desktop 响应，其次使用 30 分钟内的 Claude Code 状态栏快照或近期桌面端历史。新历史样本缺少重置时间时，只沿用同组织、同周期且用量未回退的有效缓存时间。没有新数据时标出旧读数，缓存格式变化或缺失也不会触发联网。公开消息独立订阅。
+**Claude 个人额度全程离线。** 自动模式优先使用 15 分钟内的 Desktop 缓存，其次是 30 分钟内的 CLI 状态栏快照，再看近期 Desktop 历史。选定单一来源时跳过其他来源。额度和卡片分别保留原始时间。若所有可用读数都已过期，显示最近一次并标注时间。缓存格式变化或缺失不会触发联网。
 
 在 **额度一览** 悬停刷新按钮可预览命令、接口或文件路径。点击获取方式可查看各步骤并复制命令或路径。悬停 Agent 名称可查看当次数据来源和读数时间。客户端未启动时也能点 **刷新额度** 单独查一次，仍需有效登录并遵守限流。手动查询不改变自动监控设置。Claude 的 **刷新本地** 只重读 Desktop 缓存、Claude Code Status Line（状态栏）快照和 Desktop 用量历史。显示“无新数据”时，读数时间保持不变。
 

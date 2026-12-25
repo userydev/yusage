@@ -86,6 +86,52 @@ final class ClaudeDesktopCacheTests: XCTestCase {
         XCTAssertNil(changed.credits)
     }
 
+    func testDesktopWithoutCLIAndSeparateAccountSources() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let files = UsageFiles(directory: home)
+        let paths = ClaudeQuotaPaths(files: files, home: home)
+        try FileManager.default.createDirectory(at: paths.cache, withIntermediateDirectories: true)
+        let account = UUID().uuidString, org = UUID().uuidString
+        try Data(#"{"lastKnownAccountUuid":"\#(account)","lastActiveOrgUuid":"\#(org)"}"#.utf8)
+            .write(to: paths.desktopProfile)
+        let key = ClaudeDesktopCache.key(organization: org, query: "")
+        let plan = #"{"five_hour":{"utilization":17},"cedar_ember":{"eligible":true,"grants":[]}}"#
+        try entry(key, plan, at: now).write(to: paths.cache.appending(path: ClaudeDesktopCache.filename(key)))
+        let history = #"{"samples":[{"org":"\#(org)","t":\#(Int(now.timeIntervalSince1970)*1000),"u":{"fh":7}}]}"#
+        try Data(history.utf8).write(to: paths.history)
+        func read(_ mode: ClaudeQuotaMode, _ env: [String: String] = [:]) -> ProbeReport {
+            ClaudeLocalQuota.read(files: files, home: home, at: now, environment: env, mode: mode)
+        }
+        for mode: ClaudeQuotaMode in [.automatic, .desktop] {
+            let report = read(mode)
+            XCTAssertEqual(report.reading?.source, .claudeDesktopCache)
+            XCTAssertEqual(report.reading?.groups.first?.windows[.fiveHours]?.used, 17)
+            XCTAssertNotNil(report.credits)
+            XCTAssertEqual(report.historicalReadings.count, 1)
+        }
+        XCTAssertEqual(read(.statusLine).issue, .noLocalSnapshot)
+        XCTAssertNil(read(.automatic, ["ANTHROPIC_API_KEY": "fixture"]).reading)
+        for id in [account, UUID().uuidString] {
+            let env = ["CLAUDE_CODE_ACCOUNT_UUID": id, "CLAUDE_CODE_ORGANIZATION_UUID": org]
+            let line = Data(#"{"rate_limits":{"five_hour":{"used_percentage":33}}}"#.utf8)
+            try LocalProviders.captureClaudeStatusLine(line, into: files,
+                identity: ClaudeCacheIdentity.current(home: home, environment: env), at: now)
+            let cli = read(.statusLine, env)
+            XCTAssertEqual(cli.reading?.source, .claudeStatusLine)
+            XCTAssertNil(cli.credits)
+            XCTAssertTrue(cli.historicalReadings.isEmpty)
+            XCTAssertEqual(read(.desktop, env).reading?.source, .claudeDesktopCache)
+            let auto = read(.automatic, env)
+            XCTAssertEqual(auto.reading?.source, id == account ? .claudeDesktopCache : .claudeStatusLine)
+            XCTAssertEqual(auto.credits == nil, id != account)
+            XCTAssertEqual(auto.historicalReadings.isEmpty, id != account)
+        }
+        try Data("{}".utf8).write(to: paths.desktopProfile)
+        XCTAssertNil(read(.desktop).reading)
+        XCTAssertNil(read(.automatic, ["CLAUDE_CODE_ORGANIZATION_UUID": org]).reading)
+    }
+
     func testWrongKeyCorruptionTruncationAndOldCacheAreRejected() throws {
         let key = ClaudeDesktopCache.key(organization: org, query: "")
         let good = entry(key, "{}", at: now)

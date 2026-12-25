@@ -28,12 +28,14 @@ public enum QuotaQuery {
 
 public struct ClaudeQuotaPaths: Sendable {
     public static let snapshotName = "claude-statusline.json"
+    let desktopProfile: URL
     public let cache: URL
     public let statusLine: URL
     public let history: URL
 
     public init(files: UsageFiles, home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let desktop = home.appending(path: "Library/Application Support/Claude")
+        desktopProfile = desktop.appending(path: "config.json")
         cache = desktop.appending(path: "Cache.noindex/Cache_Data")
         statusLine = files.directory.appending(path: Self.snapshotName)
         history = desktop.appending(path: "plan-usage-history.json")

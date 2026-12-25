@@ -4,7 +4,9 @@
 
 Compare **remaining quotas and reset times** for Codex, Claude Code, Gemini and other coding tools in your Mac menu bar. Get alerts when reset cards reach your account, even if you mute public announcements.
 
-[**Download v0.1.9**](https://github.com/userydev/yusage/releases/tag/v0.1.9) · macOS 14 or later · Apple silicon and Intel · [First launch](#signing-and-first-launch)
+[**Download v0.1.10**](https://github.com/userydev/yusage/releases/latest) · macOS 14 or later · Apple silicon and Intel · [First launch](#signing-and-first-launch)
+
+**YUsage reads your Claude quota locally and makes no Claude API calls.** Claude Desktop works without CLI setup. The Claude Code CLI can optionally supply a Status Line snapshot. [Choose a source](docs/guide.en.md#choose-a-claude-quota-source) · [Network and credential use by client](docs/product.en.md#network-and-credential-use)
 
 ![YUsage menu bar with an enlarged Codex quota frame and countdown markers. The popover shows 63% of the 5-hour quota and 39% of the weekly quota left, plus one new reset card.](docs/screenshots/overview.png)
 
@@ -18,7 +20,9 @@ In this example, Codex has 63% of its 5-hour quota and 39% of its weekly quota r
 
 ## Install and connect
 
-1. Open `YUsage-v0.1.9-macOS.dmg` and drag YUsage into Applications. To upgrade, quit the old version first and replace it. Your settings and data stay in place.
+> **Still using v0.1.0 through v0.1.3?** Those builds could use a Claude sign-in token to check quota. Quit the old app and install the latest release. Claude quota checks have been local since v0.1.4.
+
+1. Open `YUsage-v0.1.10-macOS.dmg` and drag YUsage into Applications. To upgrade, quit the old version first and replace it. Your settings and data stay in place.
 2. Sign in to the clients you use and open YUsage. Right-click the menu bar icon, go to **Agent Management**, select a client and enable monitoring.
 3. Open **Quota Overview** to compare quotas, reset times and credits. Click a name with a chevron to expand it. Hover over the name to see the source and time of the reading.
 
@@ -26,18 +30,19 @@ Each agent page includes [quota retrieval steps and a built-in benefits guide](d
 
 ### Signing and first launch
 
-v0.1.9 is signed ad hoc. It lacks a Developer ID distribution signature and Apple notarization, so macOS may block the first launch. [Verify the download](docs/guide.en.md#verify-the-download) first. If macOS only warns about an unidentified developer and you trust the source, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Stop if verification fails or macOS says the app is damaged or will harm your computer.
+v0.1.10 is signed ad hoc. It lacks a Developer ID distribution signature and Apple notarization, so macOS may block the first launch. [Verify the download](docs/guide.en.md#verify-the-download) first. If macOS only warns about an unidentified developer and you trust the source, follow [Apple’s instructions](https://support.apple.com/en-us/102445). Stop if verification fails or macOS says the app is damaged or will harm your computer.
 
 ## Supported clients
 
 | Client | Source | What you can see |
 | --- | --- | --- |
 | Codex | Signed-in Codex App Server | 5-hour and weekly quotas, plan, credits and reset cards |
-| Claude Code | Claude Desktop cache or Claude Code status line | 5-hour, weekly and model quotas. Only Desktop supplies cards |
+| Claude Desktop | Local cache and usage history | 5-hour and weekly quotas. The cache can also supply model limits, extra usage and reset cards |
+| Claude Code CLI | Optional local Status Line snapshot | 5-hour and weekly quotas and reset times |
 | Gemini | [Chrome extension v1.1.2](docs/chrome.en.md), authorized panel or manual import | 5-hour and weekly quotas, Google AI and Flow credits, Colab compute units. No periodic alerts |
 | Antigravity | `agy` 1.1.11 or later | Model group quotas, reset times and separate Google AI credits |
 | Grok Build / Cursor | Grok Build CLI | Shared quota and alert settings, with pay-as-you-go charges listed separately |
-| Kimi Code | Kimi CLI | Rolling 5-hour limit. Check monthly membership credits on Kimi’s site |
+| Kimi Code | YUsage queries Kimi using the access token stored by Kimi CLI | Rolling 5-hour limit. Check monthly membership credits on Kimi’s site |
 | GitHub Copilot | Copilot CLI | Monthly quota |
 | OpenCode | Local authentication settings | Configuration detection only. No quota readings |
 
@@ -50,9 +55,7 @@ Choose **Enable notifications** in **Messages**. In **Quota Overview**, click **
 **YUsage tracks public announcements and personal arrivals separately.** The first reading records the cards already in your account. A new card or an increase in available uses can then trigger an alert. When a quota timer expires, the reset stays pending until a reading confirms a new window and restored quota.
 
 - **Codex** reports cards in `rateLimitResetCredits` from the App Server’s `account/rateLimits/read`. The separate `credits` field supplies the credit balance.
-- **Claude Code** gets remaining uses, activation and expiry from `cedar_ember.grants` in the local Claude Desktop cache. Signing in to the CLI alone won’t populate the card inventory.
-
-**Upgrade to v0.1.8 or later to keep receiving YUsage curated notices.** The curated feed moved to the main branch. The other four public feeds and personal card checks are unchanged.
+- **Claude** gets remaining uses, activation and expiry from `cedar_ember.grants` in the Desktop cache. Choose **Automatic** or **Desktop only** for personal cards. Public notices remain available with **CLI Status Line only**.
 
 The five feeds below cover public resets and card announcements. Check each feed in **Messages**. Turning off **Read public reset messages** in settings leaves personal card checks active.
 
@@ -65,6 +68,8 @@ The five feeds below cover public resets and card announcements. Check each feed
 | All tools | YUsage maintainers | [Curated feed on GitHub](https://raw.githubusercontent.com/userydev/yusage/main/resets.json) | 60 min |
 
 ## Privacy and documentation
+
+For scheduled Claude checks, wake and manual refresh, YUsage reads only the selected local files. It never reads the Keychain or browser cookies for Claude, uses or renews Claude sign-in tokens, or launches the Claude CLI. Missing snapshots never trigger a network fallback. [Local reader](Sources/YUsageCore/ClaudeLocalQuota.swift) · [Offline test](scripts/verify-claude-local.sh)
 
 Settings, quotas and messages stay on your Mac. YUsage reads public feeds anonymously and never scans conversations or analyzes tokens. The optional Chrome extension [can still make requests after you quit the desktop app](docs/chrome.en.md).
 

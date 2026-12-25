@@ -78,11 +78,12 @@ struct UsageSettings: Codable {
     var menuPalette: MenuPalette?
     var menuFrame: MenuFrameShape?
     var language: AppLanguage?
+    var claudeMode: ClaudeQuotaMode = .automatic
     // Preserve the older preference when saving quota settings.
     private(set) var longContextThreshold: Int?
     private enum CodingKeys: String, CodingKey {
         case shape, mode, pinned, group, resets, publicFeeds, mutedPublicNotifications, paused, menuPalette, menuFrame, language
-        case menuQuotaDisplay, mutedArrivals
+        case menuQuotaDisplay, mutedArrivals, claudeMode
         case longContextThreshold
     }
     private enum LegacyKey: CodingKey { case credits }
@@ -113,6 +114,7 @@ struct UsageSettings: Codable {
         menuPalette = try c.decodeIfPresent(MenuPalette.self, forKey: .menuPalette)
         menuFrame = try c.decodeIfPresent(MenuFrameShape.self, forKey: .menuFrame)
         language = try c.decodeIfPresent(AppLanguage.self, forKey: .language)
+        claudeMode = try c.decodeIfPresent(String.self, forKey: .claudeMode).flatMap(ClaudeQuotaMode.init) ?? .automatic
         longContextThreshold = try c.decodeIfPresent(Int.self, forKey: .longContextThreshold)
     }
     var selectedMenuPalette: MenuPalette { menuPalette ?? .color }
@@ -248,7 +250,7 @@ final class UsageStore: ObservableObject {
     private let files: UsageFiles
     var claudeQuotaPaths: ClaudeQuotaPaths { ClaudeQuotaPaths(files: files) }
     private let providers: LocalProviders
-    private let quotaProbe: @Sendable (Agent, Bool) async -> ProbeReport
+    private let quotaProbe: @Sendable (Agent, Bool, ClaudeQuotaMode) async -> ProbeReport
     private lazy var publicCredits = PublicResetPolling()
     private let notifications = SystemNotifications()
     private let permissionAccess: any NotificationPermissionAccess
@@ -267,7 +269,7 @@ final class UsageStore: ObservableObject {
         self.files = files
         let providers = LocalProviders(files: files)
         self.providers = providers
-        self.quotaProbe = { agent, manual in
+        self.quotaProbe = { agent, manual, mode in
             if let quotaProbe { return await quotaProbe(agent) }
             if agent == .gemini {
                 var result = GoogleChrome.read(files: files)
@@ -290,7 +292,7 @@ final class UsageStore: ObservableObject {
                 if result.reading == nil && result.googleBalances.isEmpty { result.issue = .noLocalSnapshot }
                 return result
             }
-            return await providers.read(agent)
+            return await providers.read(agent, claudeMode: mode)
         }
         var cachedQuota = files.read(QuotaLedger.self, from: "quota.json") ?? QuotaLedger()
         cachedQuota.discardUnverifiedKimiWeek()
@@ -377,14 +379,16 @@ final class UsageStore: ObservableObject {
     private func readQuota(_ agent: Agent) async -> ProbeReport? {
         guard !offline || agent == .claude || agent == .opencode else { return nil }
         guard quotaQueue.startProbe(agent, monitoring: isMonitoring(agent)) else { return nil }
-        return await quotaProbe(agent, quotaQueue.active?.manualAgents.contains(agent) == true)
+        return await quotaProbe(agent, quotaQueue.active?.manualAgents.contains(agent) == true, settings.claudeMode)
     }
 
     private func probeQuotas(_ selected: Set<Agent>) async {
+        let mode = settings.claudeMode
         defer { flushQuota() }
         await withTaskGroup(of: (Agent, ProbeReport?).self) { group in
             for agent in selected { group.addTask { (agent, await self.readQuota(agent)) } }
             for await (agent, report) in group {
+                if agent == .claude, mode != settings.claudeMode { continue }
                 let manual = quotaQueue.active?.manualAgents.contains(agent) == true
                 quotaQueue.finishProbe(agent)
                 guard let report else {
@@ -401,6 +405,7 @@ final class UsageStore: ObservableObject {
     }
 
     private func apply(_ report: ProbeReport, for agent: Agent) async -> Bool {
+        let mode = settings.claudeMode
         let previousQuota = quota.readings[agent]?.capturedAt
         let previousCards = credit.readings[agent]?.capturedAt
         refreshPolicy.record(agent, issue: report.issue, now: .now)
@@ -410,6 +415,7 @@ final class UsageStore: ObservableObject {
         // Inventory can change while the quota snapshot stays the same.
         if let cards = report.credits {
             await recordCredit(cards)
+            if agent == .claude, mode != settings.claudeMode { return false }
         } else if agent == .claude, credit.readings[agent] != nil {
             _ = credit.clearMissingClaudeInventory()
             persist(credit, to: "credits.json")
@@ -485,6 +491,26 @@ final class UsageStore: ObservableObject {
     func setMonitoring(_ enabled: Bool, for agent: Agent) {
         settings.setMonitoring(enabled, for: agent)
         sourcesChanged(refresh: false)
+    }
+
+    func setClaudeMode(_ mode: ClaudeQuotaMode) {
+        guard settings.claudeMode != mode else { return }
+        settings.claudeMode = mode
+        saveSettings()
+        // Drop only the current display and reset baseline. Keep history, notices and preferences.
+        quotaQueue.finishProbe(.claude)
+        manualChecks[.claude] = nil
+        issues[.claude] = nil
+        if quota.reconcileClaudeSnapshot(nil) {
+            quotaNeedsSave = true
+            flushQuota()
+        }
+        if mode == .statusLine, credit.clearMissingClaudeInventory() {
+            persist(credit, to: "credits.json")
+        }
+        if isMonitoring(.claude) {
+            Task { await refresh(agent: .claude, monitoringOnly: true) }
+        }
     }
 
     func accountStatus(for agent: Agent, at now: Date) -> AccountStatus {

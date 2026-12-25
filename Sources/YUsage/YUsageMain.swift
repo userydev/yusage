@@ -38,7 +38,7 @@ struct YUsageMain {
             return
         }
         if CommandLine.arguments.contains("--probe-claude-local") {
-            let report = await LocalProviders(files: files).read(.claude)
+            let report = await LocalProviders(files: files).read(.claude, claudeMode: claudeMode(files))
             if let snapshot = report.reading {
                 print(snapshot.source.label, snapshot.capturedAt.formatted(.iso8601))
                 for period in [QuotaPeriod.fiveHours, .week] {
@@ -81,23 +81,28 @@ struct YUsageMain {
         withExtendedLifetime(delegate) {}
     }
 
+    private static func claudeMode(_ files: UsageFiles) -> ClaudeQuotaMode {
+        files.read(UsageSettings.self, from: "settings.json")?.claudeMode ?? .automatic
+    }
+
     private static func captureClaudeInput(_ files: UsageFiles) {
         var input = Data()
-        var overLimit = false
+        var capture = claudeMode(files) != .desktop
         while let chunk = try? FileHandle.standardInput.read(upToCount: 65_536), !chunk.isEmpty {
             try? FileHandle.standardOutput.write(contentsOf: chunk)
-            if !overLimit, input.count + chunk.count <= 1_000_000 { input.append(chunk) }
-            else { overLimit = true }
+            if capture, input.count + chunk.count <= 1_000_000 { input.append(chunk) }
+            else { capture = false }
         }
-        if !overLimit { try? LocalProviders.captureClaudeStatusLine(input, into: files) }
+        if capture { try? LocalProviders.captureClaudeStatusLine(input, into: files) }
     }
 
     private static func probe(_ files: UsageFiles) async {
         let providers = LocalProviders(files: files)
+        let mode = claudeMode(files)
         var lines: [ProbeLine] = []
         await withTaskGroup(of: (Agent, ProbeReport).self) { group in
             for agent in Agent.displayedAgents {
-                group.addTask { (agent, await providers.read(agent)) }
+                group.addTask { (agent, await providers.read(agent, claudeMode: mode)) }
             }
             for await (agent, result) in group {
                 for client in Agent.supportedAgents where client.quotaOwner == agent {

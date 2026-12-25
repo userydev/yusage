@@ -23,6 +23,8 @@ sh scripts/package-release.sh
 
 默认制作临时签名的通用 DMG、Chrome ZIP 和覆盖两者的 SHA-256 清单。脚本最后打印 DMG 路径。用它所在的目录运行 `sh scripts/verify-release.sh <目录>`。脚本会检查校验值、镜像、签名、架构、最低系统版本、Claude 本地读取、Chrome 原生通信和 ZIP 内容。运行安装脚本测试需要本机已有 `/Applications/YUsage.app`，测试只写临时用户目录。
 
+**Claude 本地读取回归**　`verify-release.sh` 在 DMG 内运行 [verify-claude-local.sh](../scripts/verify-claude-local.sh)。沙箱在尝试联网或创建子进程时终止测试进程。测试使用隔离目录和模拟身份，覆盖无 CLI 的 Desktop、仅 CLI、自动选择、连续刷新、快照缺失和切换账号。状态栏原始输入必须原样传递，保存的快照权限为 `0600`，不含原始会话或账号标识。结合缓存解析、跨账号和唤醒单元测试检查。公开消息源可用性另行记录。
+
 **Developer ID 分发**　如有可用的 Developer ID Application 证书和钥匙串中的 notarytool 配置，打包前同时设置 `YUSAGE_DEVELOPER_ID` 和 `YUSAGE_NOTARY_PROFILE`。前者是证书完整名称，后者是配置名。脚本会对应用启用强化运行时、签名应用和 DMG、提交 Apple 公证并装订票据。任一步骤失败即停止。不要把凭据写入项目。[Apple 公证流程](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
 
 **调试符号**　打包脚本只从应用内的可执行文件副本移除本地符号，再签名。SwiftPM 的原始二进制和 `YUsage.dSYM` 留在构建目录。发布前用 `xcrun dwarfdump --uuid` 逐架构核对应用和 dSYM，按版本保存匹配的 dSYM，便于还原崩溃调用栈。

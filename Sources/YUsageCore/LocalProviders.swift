@@ -12,7 +12,7 @@ public actor LocalProviders {
         self.files = files
     }
 
-    public func read(_ agent: Agent) async -> ProbeReport {
+    public func read(_ agent: Agent, claudeMode: ClaudeQuotaMode = .automatic) async -> ProbeReport {
         var login: LoginEvidence?
         do {
             func executable() throws -> URL {
@@ -20,7 +20,7 @@ public actor LocalProviders {
                 return url
             }
             switch agent {
-            case .claude: return ClaudeLocalQuota.read(files: files, home: home, at: .now)
+            case .claude: return ClaudeLocalQuota.read(files: files, home: home, at: .now, mode: claudeMode)
             case .opencode: return openCode()
             case .kimi: return await kimi()
             case .gemini: return ProbeReport(issue: .noLocalSnapshot)

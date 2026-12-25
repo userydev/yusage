@@ -18,6 +18,24 @@ struct QuotaStep: Identifiable {
     }
 }
 
+extension ClaudeQuotaMode {
+    var title: String {
+        switch self {
+        case .automatic: "自动选择"
+        case .desktop: "仅 Desktop"
+        case .statusLine: "仅 CLI 状态栏"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .automatic: "优先读取 Desktop 缓存。Status Line 仅适用于 Claude Code CLI。重置卡来自 Desktop。"
+        case .desktop: "读取 Claude Desktop 的本地缓存和用量历史，包括可用的重置卡。无需配置 CLI 状态栏。"
+        case .statusLine: "只读 Claude Code CLI 传入的 5 小时和周额度。此模式不读取 Desktop 的模型详情和重置卡。"
+        }
+    }
+}
+
 extension Agent {
     var quotaNeedsNetwork: Bool { monitorsQuota && self != .claude && self != .gemini }
 
@@ -35,7 +53,28 @@ extension Agent {
         }
     }
 
-    func quotaSteps(paths: ClaudeQuotaPaths) -> [QuotaStep] {
+    var quotaPrivacy: String {
+        switch self {
+        case .claude:
+            "仅用本机账号与组织信息匹配快照。无需钥匙串、Cookie 或登录令牌。自动检查、唤醒和手动刷新均不启动 Claude CLI。公开公告另行订阅。"
+        case .codex:
+            "Codex App Server 使用自己的登录状态，查询时可能联网。YUsage 通过本机进程接收结果。"
+        case .gemini:
+            "扩展使用 Chrome 默认账号。退出 YUsage 或离线启动后，扩展仍会查询。关闭 Gemini 监控可暂停扩展。"
+        case .antigravity, .grok, .cursor, .copilot:
+            "由客户端管理登录凭据。YUsage 调用本机 CLI 查询额度，客户端可能联网。"
+        case .kimi:
+            "YUsage 使用 Kimi CLI 保存在本机的访问令牌向 Kimi 查询额度。令牌过期后请在 CLI 中重新登录。"
+        case .opencode, .deepseek:
+            "不向供应商发送额度请求。"
+        }
+    }
+
+    func methodSummary(_ mode: ClaudeQuotaMode) -> String {
+        self == .claude && mode != .automatic ? mode.title : quotaMethod
+    }
+
+    func quotaSteps(paths: ClaudeQuotaPaths, mode: ClaudeQuotaMode = .automatic) -> [QuotaStep] {
         switch self {
         case .gemini:
             [
@@ -63,19 +102,19 @@ extension Agent {
             ]
         case .claude:
             [
-                QuotaStep("Claude Desktop 缓存",
+                mode == .statusLine ? nil : QuotaStep("Claude Desktop 缓存",
                           "优先读取 15 分钟内的当前组织额度、模型限制、用量构成及消费设置。重置卡单独读取。",
                           file: paths.cache),
-                QuotaStep("Claude Code Status Line（状态栏）",
-                          "接入后，Claude Code CLI 通过状态栏传入额度，YUsage 保存快照。Desktop 缓存过期或缺失时，使用 30 分钟内的快照。",
+                mode == .desktop ? nil : QuotaStep("Claude Code Status Line（状态栏）",
+                          "Claude Code CLI 更新状态栏时传入额度。YUsage 保存快照，超过 30 分钟会标为上次读数。",
                           file: paths.statusLine),
-                QuotaStep("Claude Desktop 用量历史",
+                mode == .statusLine ? nil : QuotaStep("Claude Desktop 用量历史",
                           "只补充额度比例。同一周期内保留缓存中有效的重置时间。",
                           file: paths.history),
-                QuotaStep("可选接入 · 状态栏命令",
+                mode == .desktop ? nil : QuotaStep("可选接入 · 状态栏命令",
                           "安装到「应用程序」后，可在 Claude Code 现有状态栏管道开头添加此命令。由 Claude Code 传入数据，原始输入继续传给后续命令。",
                           "/Applications/YUsage.app/Contents/MacOS/YUsage --capture-claude-statusline")
-            ]
+            ].compactMap { $0 }
         case .codex:
             [
                 QuotaStep("启动 Codex App Server",
@@ -143,9 +182,9 @@ extension Agent {
         return quotaNeedsNetwork ? "可能联网" : "仅本地读取"
     }
 
-    func refreshHelp(paths: ClaudeQuotaPaths, locale: AppLocale) -> String {
+    func refreshHelp(paths: ClaudeQuotaPaths, locale: AppLocale, mode: ClaudeQuotaMode = .automatic) -> String {
         let header = locale.text(self == .claude ? "只读本地文件，不执行命令，不联网" : quotaAccess)
-        let lines = quotaSteps(paths: paths).map { locale.text($0.title) + "  " + $0.value }
+        let lines = quotaSteps(paths: paths, mode: mode).map { locale.text($0.title) + "  " + $0.value }
         return ([header] + lines).joined(separator: "\n")
     }
 }
@@ -173,7 +212,7 @@ struct QuotaMethodRow: View {
     }
 
     private var method: some View {
-        let description = locale.text(agent.quotaAccess) + " · " + locale.text(agent.quotaMethod)
+        let description = locale.text(agent.quotaAccess) + " · " + locale.text(agent.methodSummary(store.settings.claudeMode))
         return Button(action: showDetails) {
             HStack(spacing: 5) {
                 Image(systemName: agent.quotaNeedsNetwork ? "network" : "internaldrive")
@@ -183,7 +222,7 @@ struct QuotaMethodRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
-        .help(agent.refreshHelp(paths: store.claudeQuotaPaths, locale: locale))
+        .help(agent.refreshHelp(paths: store.claudeQuotaPaths, locale: locale, mode: store.settings.claudeMode))
         .accessibilityLabel(locale.text("额度获取方式") + " · " + description)
     }
 
@@ -210,7 +249,9 @@ struct QuotaRefreshButton: View {
 
     private var locale: AppLocale { store.locale }
     private var owner: Agent { agent.quotaOwner }
-    private var refreshHelp: String { agent.refreshHelp(paths: store.claudeQuotaPaths, locale: locale) }
+    private var refreshHelp: String {
+        agent.refreshHelp(paths: store.claudeQuotaPaths, locale: locale, mode: store.settings.claudeMode)
+    }
     private var blocked: Bool { store.offline && (agent.quotaNeedsNetwork || agent == .gemini) }
     private var checking: Bool {
         if case .checking = store.manualChecks[owner] { return true }
